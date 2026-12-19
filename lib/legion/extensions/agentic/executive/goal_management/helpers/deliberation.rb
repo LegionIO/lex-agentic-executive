@@ -17,6 +17,8 @@ module Legion
           module Helpers
             # One private agenda. Only independent observations affect decisions.
             class Deliberation
+              include Legion::JSON::Helper
+
               SCHEMA_VERSION = 1
               MAX_OPEN = 16
               MAX_CLOSED = 16
@@ -89,7 +91,7 @@ module Legion
               end
 
               def digest(parts)
-                Digest::SHA256.hexdigest(Legion::JSON.dump(parts)).freeze
+                Digest::SHA256.hexdigest(json_dump(parts)).freeze
               end
 
               # Legacy callers can supply string keys. Keep only declared fields

@@ -60,7 +60,7 @@ module Legion
               private
 
               def copy(value)
-                Legion::JSON.load(Legion::JSON.dump(value))
+                json_load(json_dump(value))
               end
 
               def eligible_facts(facts)

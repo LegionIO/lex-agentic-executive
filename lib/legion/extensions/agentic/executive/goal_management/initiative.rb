@@ -13,6 +13,8 @@ module Legion
           # One transaction's view of one relationship and project. The caller
           # owns the snapshot and supplies the selection and budget policies.
           class Initiative
+            include Legion::JSON::Helper
+
             GOAL_OUTCOMES = %w[helpful unhelpful cancelled resolved forgotten kept retry].freeze
             RETRY = { unavailable: :provider_missing, disabled: :provider_missing, invalid_output: :invalid_response,
                       invalid_request: :invalid_response, busy: :busy, timeout: :timeout }.freeze
@@ -64,7 +66,7 @@ module Legion
             end
 
             def invalidate!(token:, **)
-              @context[:work_epoch] = Digest::SHA256.hexdigest(Legion::JSON.dump(['work', @scope, token]))
+              @context[:work_epoch] = Digest::SHA256.hexdigest(json_dump(['work', @scope, token]))
             end
 
             def reconcile!(**)

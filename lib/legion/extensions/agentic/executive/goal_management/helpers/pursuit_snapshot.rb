@@ -11,6 +11,7 @@ module Legion
         module GoalManagement
           module Helpers
             module PursuitSnapshot
+              include Legion::JSON::Helper
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
 
               MAX_GOALS = 16
@@ -48,7 +49,7 @@ module Legion
               end
 
               def digest(parts)
-                Digest::SHA256.hexdigest(Legion::JSON.dump(parts))
+                Digest::SHA256.hexdigest(json_dump(parts))
               end
 
               def digest?(id)

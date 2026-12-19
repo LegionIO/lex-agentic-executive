@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/extensions/agentic/executive/helpers/goal_policy'
 require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
 
@@ -39,7 +40,7 @@ module Legion
               SIGNAL_FIELDS = %i[id source kind domain focus method goal_id at revision veto scope temporary origin replayed
                                  internal quoted generated forwarded document incognito agent_id identity generation].freeze
               GOAL_FIELDS = %i[id kind domain focus method status evidence_ids support revision explicit explicit_at at reason closed_by].freeze
-              BASE_PRIORITY = { 'prevention' => 0.65, 'skill_gap' => 0.60, 'inquiry' => 0.55, 'preparation' => 0.50 }.freeze
+              KINDS = %w[prevention skill_gap inquiry preparation].freeze
 
               def initialize(agent_id:, identity:, generation:, snapshot:, **)
                 @owner = { agent_id: owner_id(agent_id), identity: owner_id(identity), generation: generation.nil? ? nil : owner_id(generation) }.compact
@@ -60,6 +61,7 @@ module Legion
                 raise ArgumentError, 'expected a bounded batch of facts' unless signals.is_a?(Array) && signals.size <= MAX_RECENT
                 raise ArgumentError, 'a ranking describes a single choice' if ranking.key?(:preferred_focus) && signals.size != 1
 
+                @policy = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current
                 changed = false
                 signals.each do |raw|
                   signal = evidence(raw)
@@ -72,13 +74,23 @@ module Legion
                   apply(signal, ranking)
                   changed = true
                 end
-                goals = @goals.map { |record| describe(record) }
+                changed = true if refresh_priorities!
+                goals = visible_goals
                 active = goals.select { |goal| goal[:status] == 'active' && (!domain || domain.to_s == goal[:domain]) }
                 snapshot = { version: SCHEMA_VERSION, scope: @scope, goals: @goals, recent_ids: @recent, withdrawals: @withdrawals, vetoes: @vetoes.values }
                 { snapshot: snapshot, goals: goals, selected: preferred_goal(active), vetoes: active_vetoes, changed: changed }
               end
 
               private
+
+              # Apply any pending human decisions against their saved revisions
+              # before a policy change can move a goal between active and blocked.
+              def refresh_priorities!
+                domains = @goals.map { |goal| goal[:domain] }.uniq
+                changed = false
+                domains.each { |domain| changed = true if choose(domain) }
+                changed
+              end
 
               def owner_id(value)
                 raise ArgumentError, 'missing goal owner' unless value.is_a?(String) || value.is_a?(Symbol) || value.is_a?(Integer)
@@ -187,7 +199,7 @@ module Legion
               end
 
               def valid_record?(goal)
-                return false unless BASE_PRIORITY.key?(goal[:kind]) && label?(goal[:domain]) && label?(goal[:focus])
+                return false unless KINDS.include?(goal[:kind]) && label?(goal[:domain]) && label?(goal[:focus])
                 return false unless references?(goal[:evidence_ids], MAX_EVIDENCE) && !goal[:evidence_ids].empty?
                 return false unless goal[:revision].is_a?(Integer) && goal[:revision].positive?
                 return false unless [true, false].include?(goal[:explicit]) && valid_time?(goal[:at])
@@ -207,7 +219,9 @@ module Legion
 
                 return false if goal[:reason] || goal[:closed_by]
 
-                %w[proposed blocked].include?(goal[:status]) || (goal[:status] == 'active' && qualified?(goal))
+                # Version 1 requires two independent observations. A deployment
+                # can require more for activation without invalidating old rows.
+                %w[proposed blocked].include?(goal[:status]) || (goal[:status] == 'active' && (goal[:explicit] || support_count(goal) >= 2))
               end
 
               def label?(value)
@@ -408,6 +422,10 @@ module Legion
 
               def new_record(key, signal)
                 open = @goals.reject { |goal| closed?(goal) }
+                # A narrower limit pauses new inferred goals. Never discard a
+                # standing preference after it superseded a previous one.
+                return if signal[:kind] != 'preference' && @policy[:max_open] < MAX_OPEN && open.size >= @policy[:max_open]
+
                 if open.size >= MAX_OPEN
                   candidate = open.find { |goal| goal[:status] == 'proposed' }
                   return unless candidate
@@ -476,7 +494,7 @@ module Legion
               end
 
               def qualified?(goal)
-                goal[:explicit] || support_count(goal) >= 2
+                goal[:explicit] || support_count(goal) >= @policy[:min_support]
               end
 
               def support_count(goal)
@@ -501,12 +519,15 @@ module Legion
               end
 
               def priority(goal)
-                return 0.95 if goal[:explicit]
+                return @policy[:explicit_priority] if goal[:explicit]
 
-                (BASE_PRIORITY.fetch(goal[:kind]) + ((support_count(goal) - 1) * 0.04)).round(2)
+                base = @policy[:base_priority].fetch(goal[:kind].to_sym)
+                votes = [support_count(goal), @policy[:max_evidence]].min
+                (base + ((votes - 1) * @policy[:support_boost])).round(2).clamp(0, 1)
               end
 
               def preferred_goal(candidates)
+                candidates = candidates.select { |goal| goal[:explicit] } if candidates.any? { |goal| goal[:explicit] }
                 best = candidates.max_by { |goal| priority(goal) }
                 best if candidates.one? { |goal| priority(goal) == priority(best) }
               end
@@ -515,21 +536,37 @@ module Legion
                 candidates = @goals.select { |goal| !closed?(goal) && goal[:domain] == domain }
                 current = candidates.find { |goal| goal[:status] == 'active' }
                 winner = preferred_goal(candidates.select { |goal| qualified?(goal) })
-                return if current.equal?(winner)
+                return false if current.equal?(winner)
 
                 if current
                   transition(current, :block!)
                   current[:revision] += 1
                 end
-                return unless winner
+                return true unless winner
 
                 transition(winner, :activate!)
                 winner[:revision] += 1
+                true
               end
 
               def trim_closed
                 closed = @goals.select { |goal| closed?(goal) }
                 closed.first(closed.size - MAX_CLOSED).each { |goal| @goals.delete(goal) } if closed.size > MAX_CLOSED
+              end
+
+              # Limit the projection, never the replay and withdrawal history.
+              def visible_goals
+                closed = @goals.select { |record| closed?(record) }.last(@policy[:max_closed])
+                @goals.filter_map do |record|
+                  next if closed?(record) && !closed.include?(record)
+
+                  goal = describe(record)
+                  ids = goal[:evidence_ids]
+                  limit = @policy[:max_evidence]
+                  goal[:evidence_ids] = [ids.first, *ids.last(limit - 1)] if ids.size > limit
+                  goal[:support] = [goal[:support], limit].min if goal.key?(:support)
+                  goal
+                end
               end
 
               def describe(record)

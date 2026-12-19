@@ -64,7 +64,7 @@ module Legion
               def memory_preference?(row)
                 return false unless row.is_a?(Hash) && row[:kind] == 'preference' && row[:source] == 'explicit'
                 return false unless (row.keys - MEMORY_FIELDS).empty? && owner_matches?(row) && digest?(row[:id]) && ids?(row[:evidence_ids], 6)
-                return false unless %w[standing project].include?(row[:scope]) && supported?(row)
+                return false unless %w[standing project].include?(row[:scope]) && supported?(row, policy: @policy[:baseline])
 
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: row)
               end
@@ -111,6 +111,18 @@ module Legion
                   rows = (unambiguous(direct) + unambiguous(matched)).first(LIMIT)
                   rows.sort_by { |row| [row[:topic], row[:id]] }
                 end
+              end
+
+              # Keep all authorized markers for withdrawal checks. Narrow only
+              # the topic/value pairs disclosed to the model, preferring direct settings.
+              def prompt_preferences(fact)
+                rows = constraints_for(fact)
+                limit = @policy[:prompt][:max_preferences]
+                return rows if rows.size <= limit
+
+                direct_ids = @direct.map { |item| item[:id] }
+                direct, remembered = rows.partition { |item| direct_ids.include?(item[:id]) }
+                (direct + remembered).first(limit)
               end
 
               def unambiguous(rows)

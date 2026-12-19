@@ -15,6 +15,101 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.deliber
     Legion::JSON.load(Legion::JSON.dump(result.fetch(:snapshot)))
   end
 
+  describe 'goal settings' do
+    include_context 'with Executive goal settings'
+
+    it 're-ranks restored goals using the current priorities while preserving observations' do
+      signals = [fact(id: 'a'), fact(id: 'b'), fact(id: 'c', kind: :question), fact(id: 'd', kind: :question)]
+      prior = consider(signals: signals)
+      expect(prior[:selected][:kind]).to eq('inquiry')
+      policy.merge!(base_priority: { preparation: 0.7 }, support_boost: 0.06)
+      next_review = consider(snapshot: saved(result: prior))
+      expect(next_review[:selected]).to include(kind: 'preparation', evidence_ids: %w[a b], priority: 0.76)
+      expect(consider(snapshot: saved(result: next_review))).to include(changed: false, selected: next_review[:selected])
+    end
+
+    it 'keeps old records readable when requiring more votes and honors standing preferences' do
+      prior = consider(signals: [fact(id: 'a'), fact(id: 'b')])
+      policy.merge!(min_support: 3, explicit_priority: 0.99)
+      held = consider(snapshot: saved(result: prior))
+      expect(held).to include(changed: true, selected: nil)
+      renewed = consider(snapshot: saved(result: held), signals: [fact(id: 'c')])
+      expect(renewed[:selected][:id]).to eq(prior[:selected][:id])
+      explicit = consider(signals: [fact(id: 'setting', kind: :preference)])
+      expect(explicit[:selected]).to include(explicit: true, priority: 0.99)
+    end
+
+    it 'accepts a withdrawal against the saved revision before applying stricter support settings' do
+      prior = consider(signals: [fact(id: 'a'), fact(id: 'b')])
+      goal = prior[:selected]
+      policy[:min_support] = 4
+      withdrawal = fact(id: 'stop', kind: :revoked, goal_id: goal[:id], revision: goal[:revision])
+      result = consider(snapshot: saved(result: prior), signals: [withdrawal])
+      expect(result[:goals].first).to include(reason: 'revoked', closed_by: 'stop')
+    end
+
+    it 'updates every affected domain in one review' do
+      signals = %i[review incident].flat_map do |domain|
+        [fact(id: "#{domain}-one", domain: domain), fact(id: "#{domain}-two", domain: domain)]
+      end
+      prior = consider(signals: signals)
+      expect(prior[:goals].map { |goal| goal[:status] }).to eq(%w[active active])
+      policy[:min_support] = 3
+      held = consider(snapshot: saved(result: prior))
+      expect(held[:goals].map { |goal| goal[:status] }).to eq(%w[blocked blocked])
+      expect(consider(snapshot: saved(result: held))[:changed]).to be(false)
+    end
+
+    it 'limits new admissions without evicting existing open goals' do
+      prior = consider(signals: [fact(id: 'a'), fact(id: 'b', kind: :question)])
+      policy[:max_open] = 1
+      extra = fact(id: 'other', kind: :friction, focus: :coverage)
+      held = consider(snapshot: saved(result: prior), signals: [extra])
+      expect(held[:goals]).to eq(prior[:goals])
+      expect(held[:snapshot][:goals]).to eq(prior[:snapshot][:goals])
+      policy[:max_open] = 3
+      expect(consider(snapshot: saved(result: held), signals: [extra.merge(id: 'new')])[:goals].size).to eq(3)
+    end
+
+    it 'does not lose a standing preference replaced while the agenda exceeds a reduced limit' do
+      prior = consider(signals: [fact(id: 'one', kind: :preference), fact(id: 'other', domain: :release)])
+      policy[:max_open] = 1
+      replacement = fact(id: 'two', kind: :preference, focus: :audit)
+      changed = consider(snapshot: saved(result: prior), signals: [replacement])
+      expect(changed[:selected]).to include(focus: 'audit', explicit: true)
+      expect(changed[:goals]).to include(include(domain: 'release', evidence_ids: ['other']))
+    end
+
+    it 'limits evidence ranking and disclosure while retaining the anchor and all replay IDs' do
+      observations = %w[a b c d e].map { |id| fact(id: id, kind: :friction) }
+      prior = consider(signals: observations)
+      policy[:max_evidence] = 2
+      limited = consider(snapshot: saved(result: prior), signals: observations)
+      expect(limited[:selected]).to include(priority: 0.69, evidence_ids: %w[a e])
+      expect(limited).to include(snapshot: prior[:snapshot], changed: false)
+      policy.clear
+      expect(consider(snapshot: saved(result: limited))[:selected]).to eq(prior[:selected])
+    end
+
+    it 'limits visible closures without forgetting earlier withdrawals, stops or replay markers' do
+      signals = %w[one two].flat_map do |name|
+        [fact(id: name, domain: name, kind: :preference), fact(id: "stop-#{name}", domain: name, kind: :revoked)]
+      end
+      signals << fact(id: 'hold', focus: :deploy, kind: :rejected, veto: true)
+      prior = consider(signals: signals)
+      policy[:max_closed] = 1
+      limited = consider(snapshot: saved(result: prior), signals: signals)
+      expect(limited[:goals]).to contain_exactly(include(closed_by: 'stop-two'))
+      expect(limited).to include(snapshot: prior[:snapshot], changed: false, vetoes: prior[:vetoes])
+      attempts = %w[first second].flat_map do |id|
+        [fact(id: id, domain: 'one'), fact(id: "again-#{id}", focus: :deploy)]
+      end
+      expect(consider(snapshot: saved(result: limited), signals: attempts)[:selected]).to be_nil
+      policy.clear
+      expect(consider(snapshot: saved(result: limited))[:goals]).to eq(prior[:goals])
+    end
+  end
+
   describe 'forming an agenda' do
     it 'keeps the owner and evidence out of inspection' do
       agenda = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliberation.new(

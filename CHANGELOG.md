@@ -2,10 +2,15 @@
 
 ## [0.2.7] - 2026-12-18
 ### Changed
+- Configure goal priorities, evidence requirements, candidate and review limits, attempt budgets, retry delays and grounding stop words under `extensions.agentic.executive.goal_management`. Settings changes preserve existing snapshots and issued lease deadlines.
+- Limit admissions and evidence shown in the agenda without shortening replay or withdrawal history. Apply `goal_management.prompt` budgets to preferences, response schemas, delivery bytes and retry instructions.
 - Keep the local route policy in a separate helper so only `advance` is registered as a goal operation.
 - Let the LegionIO host provide the runner DSL. Standalone tests can exercise the same goal operation without booting the host.
 - Register `Runners::Goals.advance` for triggered goal work through LegionIO Runner.
 - Keep reservation, inference and completion in Executive. Preserve original exceptions and report deferred or stale work separately from successful progress.
+
+### Dependencies
+- Require `legion-settings` 1.4.5 or later to merge nested defaults for hosted and standalone clients.
 
 ## [0.2.6] - 2026-12-18
 

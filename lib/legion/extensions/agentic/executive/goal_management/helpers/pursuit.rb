@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/extensions/agentic/executive/helpers/goal_policy'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
@@ -25,7 +26,6 @@ module Legion
                 'opportunity' => %w[draft comparison checklist diagnostic_questions].freeze
               }.freeze
               FEEDBACK = %w[helpful unhelpful resolved cancelled forgotten retry].freeze
-              MAX_WAITING = 4
 
               def initialize(agent_id:, identity:, generation:, **)
                 @owner = { agent_id: agent_id, identity: identity, generation: generation }
@@ -41,6 +41,7 @@ module Legion
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
 
+                @policy = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
@@ -81,16 +82,16 @@ module Legion
                 return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
 
-                supported?(fact)
+                supported?(fact, policy: @policy[:baseline])
               end
 
-              def supported?(fact)
+              def supported?(fact, policy: @policy)
                 confidence = fact[:confidence]
                 return false unless (confidence.is_a?(Integer) || confidence.is_a?(Float)) && confidence.finite? && confidence.between?(0, 1)
 
                 case fact[:source]
-                when 'explicit' then confidence >= 0.8 && fact[:evidence_ids].any?
-                when 'inferred' then confidence >= 0.7 && fact[:evidence_ids].length >= 2
+                when 'explicit' then confidence >= policy[:min_explicit_confidence] && fact[:evidence_ids].any?
+                when 'inferred' then confidence >= policy[:min_inferred_confidence] && fact[:evidence_ids].length >= policy[:min_inferred_evidence]
                 else false
                 end
               end
@@ -162,12 +163,13 @@ module Legion
               end
 
               def needs
-                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= MAX_WAITING
+                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= @policy[:max_waiting]
 
                 used = @state[:goals].map { |goal| goal[:source] }
-                @facts.values.reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
+                @facts.values.select { |fact| supported?(fact) }
+                      .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
                       .uniq { |fact| fingerprint(fact) }
-                      .sort_by { |fact| -fact[:confidence] }.first(32)
+                      .sort_by { |fact| -fact[:confidence] }.first(@policy[:candidate_limit])
                       .map do |fact|
                   fact.slice(:id, :kind, :source, :confidence, :evidence_ids).merge(
                     scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
@@ -222,16 +224,25 @@ module Legion
               end
 
               def next_step(goal)
+                return unless permitted_step?(goal)
+
                 fact = @facts.fetch(goal[:need_id])
                 step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
                          need: fact.slice(:kind, :topic, :value) }
-                preferences = constraints_for(fact)
+                preferences = prompt_preferences(fact)
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
                 step[:artifact] = goal[:draft] if goal[:draft]
                 step[:revision_note] = goal[:note] if goal[:note]
                 step[:retry_reason] = goal[:retry_reason] if goal[:retry_reason]
                 step
+              end
+
+              # Pause work without inventing a failure or changing a receipt.
+              def permitted_step?(goal)
+                return false unless goal[:attempts] < @policy[:attempt_limit] && supported?(@facts.fetch(goal[:need_id]))
+
+                fits_prompt?(plan: goal[:plan], artifact: goal[:draft], note: goal[:note], limits: @policy[:prompt])
               end
 
               def receive(event)
@@ -245,7 +256,8 @@ module Legion
                 return :duplicate if @state[:goals].any? { |record| record[:receipts].include?(receipt) }
 
                 return feedback(goal, event, receipt) if event[:stage].to_s == 'feedback'
-                return :stale_event unless goal[:status] == 'active' && goal[:stage] == event[:stage].to_s && event[:attempt_id] == attempt_id(goal)
+                return :stale_event unless goal[:status] == 'active' && permitted_step?(goal)
+                return :stale_event unless goal[:stage] == event[:stage].to_s && event[:attempt_id] == attempt_id(goal)
 
                 process_response(goal, event, receipt)
               end
@@ -254,7 +266,7 @@ module Legion
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
-                invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data)
+                invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @policy[:prompt])
                 return retry_or_block(goal, invalid) if invalid
                 return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && echo?(goal, data)
 
@@ -327,7 +339,7 @@ module Legion
 
                 return block(goal) if goal[:replans].positive?
 
-                goal[:note] = data[:passed] ? 'Address the specific need and cite relevant, checkable evidence for every criterion.' : data[:reason]
+                goal[:note] = data[:passed] ? Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest::CITATION_GUIDANCE : data[:reason]
                 goal.delete(:draft)
                 goal.delete(:plan)
                 goal[:replans] += 1

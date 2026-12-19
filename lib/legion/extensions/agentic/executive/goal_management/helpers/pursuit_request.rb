@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/helpers/goal_policy'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 
 module Legion
@@ -19,15 +20,15 @@ module Legion
               STAGES = [PLAN, WORK, VERIFY].freeze
               # Legion::Extensions::Agentic::Integration::Helpers::AnswerContext sends the full title, a newline, then
               # the entire body as a single bounded item, without truncation.
-              ITEM_BYTES = 4096
-              BODY_BYTES = 3500
+              PROTOCOL = Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS
+              ITEM_BYTES = PROTOCOL[:item_bytes]
+              BODY_BYTES = PROTOCOL[:body_bytes]
               MIN_BODY = 24
-              MAX_TITLE = 160
-              DELIVERY = "Use 3–#{MAX_TITLE} characters for the title and #{MIN_BODY}–#{BODY_BYTES} characters for the body. " \
-                         "The body must fit #{BODY_BYTES} UTF-8 bytes. The title, one newline and the body together must fit #{ITEM_BYTES} UTF-8 bytes.".freeze
+              MAX_TITLE = PROTOCOL[:title_characters]
+              CITATION_GUIDANCE = 'Address the specific need and cite relevant, checkable evidence for every criterion.'
               RETRIES = {
                 'schema'    => 'The previous response did not match the required structure. Return only the declared fields, types and lengths.',
-                'delivery'  => "The work exceeded the byte budget. Shorten it while preserving each criterion. #{DELIVERY}".freeze,
+                'delivery'  => 'The work exceeded the byte budget. Shorten it while preserving each criterion.',
                 'substance' => 'Create the requested content itself. Do not copy the need, repeat the plan or pad the text with filler.'
               }.freeze
               INSTRUCTIONS = <<~TEXT
@@ -50,10 +51,10 @@ module Legion
                   Use the topic's concrete terms in the objective. Plan observable criteria that a reviewer can test in the text.
                   Address the revision note if supplied. Never invent approval or permission.
                 TEXT
-                WORK   => <<~TEXT.freeze,
+                WORK   => <<~TEXT,
                   Produce the actual finished deliverable described in the plan, with a short title and substantive
                   body. Apply every criterion. Use the need's concrete terms. Write directly usable content.
-                  #{DELIVERY} Character limits count Unicode code points. Use fewer characters for multibyte writing and do not add padding.
+                  %<delivery>s Character limits count Unicode code points. Use fewer characters for multibyte writing and do not add padding.
                   State limits honestly. Do not fabricate facts about the person, sources, experiments or outcomes.
                 TEXT
                 VERIFY => <<~TEXT
@@ -69,21 +70,45 @@ module Legion
                 stage = step.fetch(:stage).to_s
                 raise ArgumentError, 'invalid pursuit stage' unless STAGES.include?(stage)
 
+                limits = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current[:prompt]
                 need = step.fetch(:need).slice(:kind, :topic, :value)
                 input = { stage: stage, need: need, approach: step.fetch(:approach) }
-                system = INSTRUCTIONS + TASKS.fetch(stage)
+                task = TASKS.fetch(stage)
+                task = format(task, delivery: delivery(limits: limits)) if stage == WORK
+                system = INSTRUCTIONS + task
                 if step[:constraints]
-                  input[:constraints] = safe_preferences(rows: step[:constraints])
-                  system += PREFERENCES
+                  rows = safe_preferences(rows: step[:constraints]).first(limits[:max_preferences])
+                  if rows.any?
+                    input[:constraints] = rows
+                    system += PREFERENCES
+                  end
                 end
                 input[:revision_note] = step[:revision_note] if stage == PLAN && step[:revision_note]
                 if step[:retry_reason]
-                  input[:retry_note] = retry_note(stage: stage, reason: step[:retry_reason])
+                  input[:retry_note] = retry_note(stage: stage, reason: step[:retry_reason], limits: limits)
                   system += "Correct the validation issue described in retry_note.\n"
                 end
                 input[:plan] = step.fetch(:plan).slice(:objective, :benefit, :steps, :criteria) if stage != PLAN
                 input[:artifact] = step.fetch(:artifact).slice(:title, :body) if stage == VERIFY
-                { system: system, input: input, schema: schema(stage: stage) }
+                unless fits_prompt?(plan: input[:plan], artifact: input[:artifact], note: input[:revision_note], limits: limits)
+                  raise ArgumentError, 'the saved step exceeds the current prompt limits'
+                end
+
+                { system: system, input: input, schema: schema(stage: stage, limits: limits) }
+              end
+
+              def fits_prompt?(plan:, artifact:, note:, limits:, **)
+                return false if plan && invalid_reason(stage: PLAN, data: plan, limits: limits)
+                return false if artifact && invalid_reason(stage: WORK, data: artifact, limits: limits)
+
+                # This fixed correction is written by Executive, outside the
+                # model's review-reason allowance.
+                !note || note == CITATION_GUIDANCE || model_text?(value: note, minimum: 8, maximum: limits[:detail_characters])
+              end
+
+              def delivery(limits:, **)
+                "Use 3–#{limits[:title_characters]} characters for the title and #{MIN_BODY}–#{limits[:body_bytes]} characters for the body. " \
+                  "The body must fit #{limits[:body_bytes]} UTF-8 bytes. The title, one newline and the body together must fit #{limits[:item_bytes]} UTF-8 bytes."
               end
 
               def safe_preferences(rows:, **)
@@ -100,21 +125,24 @@ module Legion
                 end
               end
 
-              def schema(stage:, **)
+              # Stored records use the immutable format. Only a new request or
+              # its response is constrained by the operator's current budget.
+              def schema(stage:, limits: PROTOCOL, **)
+                detail = limits[:detail_characters]
                 fields = case stage
                          when PLAN
-                           { objective: string(minimum: 8, maximum: 320), benefit: string(minimum: 8, maximum: 320),
-                             steps: list(minimum: 1), criteria: list(minimum: 1) }
+                           { objective: string(minimum: 8, maximum: detail), benefit: string(minimum: 8, maximum: detail),
+                             steps: list(minimum: 1, limits: limits), criteria: list(minimum: 1, limits: limits) }
                          when WORK
-                           { title: string(minimum: 3, maximum: MAX_TITLE), body: string(minimum: MIN_BODY, maximum: BODY_BYTES) }
+                           { title: string(minimum: 3, maximum: limits[:title_characters]), body: string(minimum: MIN_BODY, maximum: limits[:body_bytes]) }
                          when VERIFY
-                           { passed: { type: 'boolean' }, quotes: list(minimum: 0), reason: string(minimum: 8, maximum: 320) }
+                           { passed: { type: 'boolean' }, quotes: list(minimum: 0, limits: limits), reason: string(minimum: 8, maximum: detail) }
                          end
                 { type: 'object', properties: fields, required: fields.keys.map(&:to_s), additionalProperties: false }
               end
 
-              def list(minimum:, **)
-                { type: 'array', minItems: minimum, maxItems: 4, items: string(minimum: 8, maximum: 240) }
+              def list(minimum:, limits: PROTOCOL, **)
+                { type: 'array', minItems: minimum, maxItems: limits[:list_items], items: string(minimum: 8, maximum: limits[:list_item_characters]) }
               end
 
               def string(minimum:, maximum:, **)
@@ -125,22 +153,22 @@ module Legion
                 invalid_reason(stage: stage, data: data).nil?
               end
 
-              def invalid_reason(stage:, data:, **)
+              def invalid_reason(stage:, data:, limits: PROTOCOL, **)
                 return 'schema' unless STAGES.include?(stage) && data.is_a?(Hash)
 
-                fields = schema(stage: stage).fetch(:properties)
+                fields = schema(stage: stage, limits: limits).fetch(:properties)
                 return 'schema' unless data.size == fields.size && (fields.keys - data.keys).empty?
 
                 invalid = fields.find { |field, rule| !valid_field?(value: data[field], rule: rule) }
                 return invalid.first.to_s if invalid
-                return 'delivery' if stage == WORK && !deliverable?(data: data)
+                return 'delivery' if stage == WORK && !deliverable?(data: data, limits: limits)
 
                 nil
               end
 
-              def deliverable?(data:, **)
+              def deliverable?(data:, limits: PROTOCOL, **)
                 body_bytes = data.fetch(:body).bytesize
-                body_bytes <= BODY_BYTES && data.fetch(:title).bytesize + 1 + body_bytes <= ITEM_BYTES
+                body_bytes <= limits[:body_bytes] && data.fetch(:title).bytesize + 1 + body_bytes <= limits[:item_bytes]
               end
 
               def valid_retry?(stage:, reason:, **)
@@ -150,8 +178,9 @@ module Legion
                 schema(stage: stage)[:required].include?(reason)
               end
 
-              def retry_note(stage:, reason:, **)
+              def retry_note(stage:, reason:, limits: PROTOCOL, **)
                 raise ArgumentError, 'invalid retry reason' unless valid_retry?(stage: stage, reason: reason)
+                return "#{RETRIES.fetch(reason)} #{delivery(limits: limits)}" if reason == 'delivery'
                 return RETRIES.fetch(reason) if RETRIES.key?(reason)
                 return 'The passed field must be a boolean.' if reason == 'passed'
 

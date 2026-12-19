@@ -62,6 +62,99 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     run_review(current: current, event: event.merge(options))
   end
 
+  describe 'goal settings' do
+    include_context 'with Executive goal settings'
+
+    it 'limits the candidate list and paused review queue independently of the saved record count' do
+      other = fact.merge(id: '2' * 64, topic: 'Preparación de pastas', confidence: 0.9)
+      rows = [other, fact]
+      policy[:candidate_limit] = 1
+      expect(run_review(facts: rows)[:needs].map { |need| need[:id] }).to eq([fact[:id]])
+      prior = ready
+      policy[:max_waiting] = 1
+      expect(run_review(current: prior, facts: rows)).to include(needs: [], snapshot: prior[:snapshot])
+      policy[:max_waiting] = 2
+      expect(run_review(current: prior, facts: rows)[:needs].first[:id]).to eq(other[:id])
+    end
+
+    it 'applies explicit and inferred confidence and evidence gates without dropping withdrawal markers' do
+      retired = feedback(current: new_goal, outcome: 'cancelled')
+      inferred = fact.merge(source: 'inferred', confidence: 0.76, evidence_ids: ['d' * 64, 'e' * 64])
+      policy.merge!(min_explicit_confidence: 0.99, min_inferred_confidence: 0.80, min_inferred_evidence: 3)
+      expect(run_review[:needs]).to be_empty
+      expect(run_review(current: retired)).to include(snapshot: retired[:snapshot])
+      expect(run_review(facts: [inferred.merge(confidence: 0.81)])[:needs]).to be_empty
+      inferred[:evidence_ids] << ('f' * 64)
+      expect(run_review(facts: [inferred])[:needs]).to be_empty
+      expect(run_review(facts: [inferred.merge(confidence: 0.81)])[:needs].length).to eq(1)
+    end
+
+    it 'pauses a stored attempt at a lowered ceiling and resumes the same step without reissuing a receipt' do
+      prior = step(current: drafted, data: negative)
+      policy[:attempt_limit] = 3
+      expect(valid_context?(snapshot: prior[:snapshot])).to be(true)
+      expect(run_review(current: prior)).to include(next_step: nil, snapshot: prior[:snapshot])
+      expect(step(current: prior, data: plan)).to include(reason: :stale_event, changed: false)
+      policy[:attempt_limit] = 6
+      expect(run_review(current: prior)).to include(next_step: prior[:next_step], snapshot: prior[:snapshot])
+    end
+
+    it 'uses additional stop words for new verdicts without regrading an existing verification' do
+      verified = ready
+      policy[:stop_words] = %w[CUADÉRNO muestras comparar esmaltes distintas cocciones]
+      expect(step(current: drafted, data: positive)).to include(reason: :replan)
+      expect(run_review(current: verified)).to include(goals: verified[:goals], changed: false)
+    end
+
+    it 'applies the configured schema, byte budget and retry guidance through all three stages' do
+      policy[:prompt] = { list_items: 1, detail_characters: 120, list_item_characters: 100, title_characters: 12, body_bytes: 64, item_bytes: 68 }
+      request = described_class.pursuit_request(step: new_goal[:next_step])
+      fields = request[:schema][:properties]
+      expect(fields[:objective][:maxLength]).to eq(120)
+      expect(fields[:criteria]).to include(maxItems: 1, items: include(maxLength: 100))
+      expect(step(current: new_goal, data: plan)[:reason]).to eq(:retry)
+
+      short = plan.merge(steps: plan[:steps].first(1), criteria: plan[:criteria].first(1))
+      writing = step(current: new_goal, data: short)
+      request = described_class.pursuit_request(step: writing[:next_step])
+      expect(request[:schema][:properties]).to include(title: include(maxLength: 12), body: include(maxLength: 64))
+      expect(request[:system]).to include('64 UTF-8 bytes', '68 UTF-8 bytes')
+
+      oversized = { title: 'Ficha', body: '光' * 24 }
+      retrying = step(current: writing, data: oversized)
+      request = described_class.pursuit_request(step: retrying[:next_step])
+      expect(request[:input][:retry_note]).to include('64 UTF-8 bytes', '68 UTF-8 bytes')
+      expect(Legion::JSON.dump(retrying)).not_to include(oversized[:body])
+      excerpt = 'Asigna un código a la muestra.'
+      checking = step(current: retrying, data: { title: 'Ficha', body: excerpt })
+      schema = described_class.pursuit_request(step: checking[:next_step])[:schema][:properties]
+      expect(schema[:quotes]).to include(maxItems: 1, items: include(maxLength: 100))
+      expect(schema[:reason][:maxLength]).to eq(120)
+      expect(step(current: checking, data: positive.merge(quotes: [excerpt]))[:reason]).to eq(:ready)
+    end
+
+    it 'keeps full saved drafts and grades but withholds steps exceeding a reduced prompt budget' do
+      prior = [planned, drafted, ready]
+      policy[:prompt] = { list_items: 1, body_bytes: 48 }
+      prior.each { |result| expect(valid_context?(snapshot: restart(value: result[:snapshot]))).to be(true) }
+      prior.first(2).each do |result|
+        expect(run_review(current: result)).to include(next_step: nil, snapshot: result[:snapshot], changed: false)
+        expect { described_class.pursuit_request(step: result[:next_step]) }.to raise_error(ArgumentError, /prompt limits/)
+      end
+      expect(run_review(current: ready)).to include(goals: ready[:goals], history: ready[:history], changed: false)
+      policy.clear
+      expect(run_review(current: drafted)[:next_step]).to eq(drafted[:next_step])
+    end
+
+    it 'still allows Executive to ask for better citations under a short review-reason budget' do
+      policy[:prompt] = { detail_characters: 64 }
+      revised = step(current: drafted, data: positive.merge(quotes: ['Missing evidence']))
+      expect(revised).to include(reason: :replan)
+      request = described_class.pursuit_request(step: revised[:next_step])
+      expect(request[:input][:revision_note]).to include('cite relevant')
+    end
+  end
+
   describe 'admission' do
     it 'does not expose the private owner or draft during inspection' do
       agenda = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit.new(
@@ -306,6 +399,25 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     let(:facts) { [fact, preference] }
     let(:style) { { id: '1' * 64, source: 'explicit', domain: 'verbosity', value: 'concise', scope: 'project' } }
     let(:direct) { [style] }
+
+    context 'when the prompt budget changes' do
+      include_context 'with Executive goal settings'
+
+      it 'limits model disclosure without weakening the withdrawal checks for other bound preferences' do
+        prior = new_goal
+        expect(prior[:next_step][:constraints].size).to eq(2)
+        policy[:prompt] = { max_preferences: 1 }
+        limited = run_review(current: prior)
+        expect(limited).to include(changed: false, snapshot: prior[:snapshot])
+        expect(limited[:next_step][:constraints]).to eq([{ topic: 'verbosity', value: 'concise' }])
+        limited_request = described_class.pursuit_request(step: limited[:next_step])
+        expect(Legion::JSON.dump(limited_request)).not_to include(preference[:value])
+        policy[:prompt] = { max_preferences: 0 }
+        expect(run_review(current: prior)[:next_step]).not_to have_key(:constraints)
+        expect(described_class.pursuit_request(step: prior[:next_step])[:input]).not_to have_key(:constraints)
+        expect(run_review(current: limited, facts: [fact])).to include(changed: true, goals: [])
+      end
+    end
 
     it 'starts no work from a preference by itself' do
       expect(run_review(facts: [preference])).to include(goals: [], needs: [], next_step: nil)

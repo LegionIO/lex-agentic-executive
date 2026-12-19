@@ -113,6 +113,44 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(debits.map { |row| row[:event] }).to eq(%i[reserve finish] * 3)
   end
 
+  describe 'retry settings' do
+    include_context 'with Executive goal settings'
+
+    it 'honors the budget provider deadline and never revives an expired lease after a policy change' do
+      policy[:retry_seconds] = 8
+      claim = start_work
+      expect(claim[:expires_at]).to eq(220)
+      policy[:retry_seconds] = 20
+      expect(work.reserve_work(now: 220) { false }).to be_nil
+      expect(context[:work_due]).to eq(240)
+      expect(work.current_work?(claim: claim, now: 225)).to be(false)
+      expect(debits.size).to eq(1)
+    end
+
+    it 'reschedules a denied request only when no budget deadline was supplied' do
+      policy[:retry_seconds] = 17
+      allow(budget).to receive(:call).and_return(allowed: false)
+      expect(start_work).to be_nil
+      expect(context[:work_due]).to eq(117)
+      expect(context[:budget]).to be_nil
+    end
+
+    it 'rejects a response under an obsolete schema and waits for the issued lease to expire' do
+      policy[:prompt] = { list_items: 3 }
+      claim = start_work
+      expect(claim.dig(:request, :schema, :properties, :criteria, :maxItems)).to eq(3)
+      expect(work.current_work?(claim: claim, now: 101)).to be(true)
+      policy[:prompt] = { list_items: 2 }
+      expect(work.current_work?(claim: claim, now: 102)).to be(false)
+      expect(work.finish_work(now: 102, claim: claim, response: { success: true, data: plan })).to be_nil
+      expect(work.reserve_work(now: 219)).to be_nil
+      replacement = work.reserve_work(now: 220)
+      expect(replacement.dig(:request, :schema, :properties, :criteria, :maxItems)).to eq(2)
+      expect(replacement[:lease]).not_to eq(claim[:lease])
+      expect(work.finish_work(now: 221, claim: replacement, response: { success: true, data: plan })).to include(status: :planned)
+    end
+  end
+
   it 'holds the earliest due context when the caller denies access without debiting a lease' do
     initiative.select_work
     context[:work_due] = 55

@@ -80,6 +80,68 @@ Each snapshot retains up to 16 open goals, 16 recent closures, eight evidence ID
 
 `result[:vetoes]` lists exact `{ domain:, focus: }` pairs under standing stops for the scoped relationship. Active stops never expire. The snapshot can store 256 such pairs. If all are active, a new pair raises `RangeError` so the caller can report that it could not record the stop.
 
+### Goal settings
+
+Override individual values under `extensions.agentic.executive.goal_management`.
+The host and standalone clients use the same [defaults](lib/legion/extensions/agentic/executive/settings.rb).
+For example, this configuration requires three observations and pauses new work when two reviews are waiting.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "executive": {
+        "goal_management": {
+          "min_support": 3,
+          "max_waiting": 2,
+          "base_priority": { "inquiry": 0.7 },
+          "prompt": { "max_preferences": 3, "body_bytes": 1200 }
+        }
+      }
+    }
+  }
+}
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `base_priority` | prevention 0.65, skill_gap 0.60, inquiry 0.55, preparation 0.50 | Initial scores for the four goal kinds. Each score must be between 0 and 1. |
+| `support_boost`, `explicit_priority` | 0.04, 0.95 | Each additional observation raises the score up to 1. A standing preference takes precedence. Both settings accept 0 to 1. |
+| `min_support` | 2 | Require 2 to 8 independent observations for goals without a standing preference. |
+| `max_open` | 16 | Pause new inferred goals at 1 to 16 open agenda entries. Existing goals and explicit preferences retain the fixed 16-entry storage capacity. |
+| `max_closed` | 16 | Show the latest 1 to 16 closed agenda entries. |
+| `max_evidence` | 8 | Count and show 2 to 8 evidence IDs per agenda goal, keeping the first ID and most recent observations. Must cover `min_support`. |
+| `min_explicit_confidence`, `min_inferred_confidence` | 0.8, 0.7 | Minimum confidence to propose or advance a need or opportunity. Operators can raise each threshold up to 1. |
+| `min_inferred_evidence` | 2 | Require 2 to 64 distinct evidence IDs for inferred work. |
+| `max_waiting`, `candidate_limit` | 4, 32 | Pause new work at 1 to 16 pending reviews. Offer 1 to 32 candidates at a time. |
+| `attempt_limit` | 12 | Allow 3 to 12 attempts across planning, drafting and verification. The original per-stage failure and revision limits still apply. |
+| `retry_seconds` | 60 | Positive integer delay after access denial or when the budget supplies no deadline. A supplied deadline always wins. |
+| `stop_words` | [Built-in words](lib/legion/extensions/agentic/executive/settings.rb) | Additional words to ignore when checking new drafts. Each word must be 1 to 64 UTF-8 bytes. The original grounding checks still apply. |
+
+Invalid settings raise `ArgumentError`. A review applies human decisions against the saved revision, then refreshes priorities.
+Stricter confidence or attempt limits withhold the next step while retaining the current goal and receipts.
+Restoring eligibility resumes that step on the next review. A settings change cannot extend a lease, erase a withdrawal or regrade an already verified draft.
+
+The `max_closed` and `max_evidence` limits affect the returned agenda. Executive retains the original records for duplicate checks.
+The 256 recent event IDs, 128 withdrawal markers and 256 stops remain fixed so reducing a budget cannot make old events or denied work eligible again.
+
+### Model request limits
+
+Set these values under `extensions.agentic.executive.goal_management.prompt`.
+Each default is also the maximum accepted by the stored record and delivery formats.
+
+| Setting | Range | Effect |
+|---|---|---|
+| `max_preferences` | 0–6 | Bound the topic and value pairs sent to the model. Direct settings take priority. All bound preferences still participate in withdrawal checks. |
+| `title_characters` | 3–160 | Maximum title length in Unicode code points. |
+| `body_bytes` | 24–3500 | Maximum UTF-8 body size. The body still needs at least 24 characters. |
+| `item_bytes` | 28–4096 | Maximum UTF-8 size of the complete title, newline and body. Each field leaves room for the other field's minimum length. |
+| `list_items` | 1–4 | Maximum steps, criteria or review quotes per list. |
+| `detail_characters` | 8–320 | Maximum length of the objective, benefit and review reason. |
+| `list_item_characters` | 8–240 | Maximum length of each step, criterion and review quote. |
+
+Each request and its response checks use the same field and byte budgets. A saved plan or draft that exceeds a new budget waits intact for a compatible limit. A changed request invalidates an outstanding model response. Its lease still expires at the original deadline.
+
 ## Pursuing a private initiative
 
 `Legion::Extensions::Agentic::Executive::GoalManagement.pursue` turns a continuing need or opportunity into a private work product. For example, someone comparing glazes between firings might benefit from a reusable record sheet. Executive can plan, draft and review that sheet on successive idle ticks.
@@ -111,9 +173,9 @@ The host supplies a stable `agent_id`, a SHA-256 `identity` key and a SHA-256 `g
 
 For a technically blocked pursuit, an explicit human `outcome: 'retry'` returns the need to Self for a new decision. A changed, relevant preference can also justify another proposal. Neither case starts work directly or refunds the host's budget. A new pursuit receives a new goal ID. Human closures and cancellations remain closed.
 
-Model field lengths count Unicode code points. The title can contain 3–160 characters and the body 24–3,500 characters. To fit the answer channel, the body must also fit 3,500 UTF-8 bytes, and the title, one newline and body must fit 4,096 UTF-8 bytes together. Oversized work is returned for revision without clipping the text.
+Model field lengths count Unicode code points. By default the title can contain 3–160 characters and the body 24–3,500 characters. To fit the answer channel, the body must also fit 3,500 UTF-8 bytes, and the title, one newline and body must fit 4,096 UTF-8 bytes together. Oversized work is returned for revision without clipping the text.
 
-The agenda admits one active pursuit at a time. Four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
+The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
 
 ### Shaping work for one person
 

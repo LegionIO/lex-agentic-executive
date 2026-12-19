@@ -52,6 +52,24 @@ Legion::Logging.setup(log_file: File::NULL, level: 'fatal')
 
 require 'legion/extensions/agentic/executive'
 
+RSpec.shared_context 'with Executive goal settings' do
+  let(:policy) { {} }
+
+  around do |example|
+    extensions = Legion::Settings[:extensions]
+    present = extensions.key?(:agentic)
+    previous = extensions[:agentic]
+    extensions[:agentic] = { executive: { goal_management: policy } }
+    example.run
+  ensure
+    if present
+      extensions[:agentic] = previous
+    else
+      extensions.delete(:agentic)
+    end
+  end
+end
+
 RSpec.configure do |config|
   config.example_status_persistence_file_path = '.rspec_status'
   config.disable_monkey_patching!

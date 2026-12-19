@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"2b3dedc018fb070a7cbda1cd2b75b59dc387561b"},"lex-mesh":{"repository":"LegionIO/lex-mesh","ref":"5e198157a46411960ca70041b37070a3bd5b9177"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"82b9f8dec8b3398ed33e0a4f0bd07f37e17b9f03"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"39ac157cdf9f81719b4fddb403b1b6a854d921cd"},"lex-mesh":{"repository":"LegionIO/lex-mesh","ref":"472a38aac9b17781a7a6f08c3e475f0390e9a204"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"cf19349e97d348d8c89e3e4a346333e3ea89df8d"}}' || '{}' }}
 
   lint:
     uses: LegionIO/.github/.github/workflows/lint-patterns.yml@main
@@ -20,7 +20,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"2b3dedc018fb070a7cbda1cd2b75b59dc387561b"},"lex-mesh":{"repository":"LegionIO/lex-mesh","ref":"5e198157a46411960ca70041b37070a3bd5b9177"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"82b9f8dec8b3398ed33e0a4f0bd07f37e17b9f03"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"39ac157cdf9f81719b4fddb403b1b6a854d921cd"},"lex-mesh":{"repository":"LegionIO/lex-mesh","ref":"472a38aac9b17781a7a6f08c3e475f0390e9a204"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"cf19349e97d348d8c89e3e4a346333e3ea89df8d"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

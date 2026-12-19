@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'executive/version'
+require 'legion/extensions/agentic/executive/settings'
 require_relative 'executive/control'
 require_relative 'executive/flexibility'
 require_relative 'executive/flexibility_training'

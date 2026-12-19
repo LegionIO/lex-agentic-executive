@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/helpers/goal_policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -23,7 +25,7 @@ module Legion
                 next unless context
 
                 if block_given? && !yield(state[:owner])
-                  context[:work_due] = now + 60
+                  context[:work_due] = now + Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current[:retry_seconds]
                   next
                 end
 

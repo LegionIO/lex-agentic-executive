@@ -11,25 +11,27 @@ module Legion
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, **)
-                drives = Helpers::DriveSynthesizer.synthesize(
+                drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(
                   tick_results:    tick_results,
                   cognitive_state: cognitive_state
                 )
 
-                new_intentions = Helpers::DriveSynthesizer.generate_intentions(drives, cognitive_state: cognitive_state)
+                new_intentions = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.generate_intentions(
+                  drives, cognitive_state: cognitive_state
+                )
                 pushed_intentions = []
                 new_intentions.each do |intention|
-                  outcome = intention_stack.push(intention)
+                  outcome = intention_stack.push!(intention: intention)
                   pushed_intentions << intention if outcome == :pushed
                 end
 
                 expired = intention_stack.decay_all
-                dominant = Helpers::DriveSynthesizer.dominant_drive(drives)
+                dominant = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.dominant_drive(drives)
                 current = intention_stack.top
                 proactive = evaluate_proactive_outreach(tick_results, bond_state)
 
                 log.debug "[volition] drives=#{format_drives(drives)} pushed=#{pushed_intentions.size} expired=#{expired} " \
-                          "active=#{intention_stack.active_count} top=#{current&.dig(:goal)}"
+                          "active=#{intention_stack.active_count} has_current=#{!current.nil?}"
 
                 result = {
                   drives:             drives,
@@ -63,20 +65,20 @@ module Legion
               end
 
               def complete_intention(intention_id:, **)
-                result = intention_stack.complete(intention_id)
-                log.info "[volition] complete intention=#{intention_id} result=#{result}"
+                result = intention_stack.complete!(intention_id: intention_id)
+                log.info "[volition] complete result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
               def suspend_intention(intention_id:, **)
-                result = intention_stack.suspend(intention_id)
-                log.info "[volition] suspend intention=#{intention_id} result=#{result}"
+                result = intention_stack.suspend!(intention_id: intention_id)
+                log.info "[volition] suspend result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
               def resume_intention(intention_id:, **)
-                result = intention_stack.resume(intention_id)
-                log.info "[volition] resume intention=#{intention_id} result=#{result}"
+                result = intention_stack.resume!(intention_id: intention_id)
+                log.info "[volition] resume result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
@@ -94,7 +96,7 @@ module Legion
                 base_salience = severity.to_sym == :critical ? 0.85 : 0.55
                 salience = [base_salience + (domains.size * 0.05), 1.0].min
 
-                intention = Helpers::Intention.new_intention(
+                intention = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
                   drive:    :epistemic,
                   domain:   :knowledge,
                   goal:     "absorb knowledge for domains: #{domains.join(', ')}",
@@ -103,8 +105,8 @@ module Legion
                              triggered_by: :knowledge_vulnerability }
                 )
 
-                result = intention_stack.push(intention)
-                log.info "[volition] absorption intention formed: domains=#{domains.join(',')} " \
+                result = intention_stack.push!(intention: intention)
+                log.info "[volition] absorption intention formed domain_count=#{domains.size} " \
                          "neighbors=#{neighbors.size} salience=#{salience.round(2)} result=#{result}"
 
                 {

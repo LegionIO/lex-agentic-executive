@@ -3,6 +3,24 @@
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine do
   subject(:engine) { described_class.new }
 
+  it 'reports an unavailable cache without retaining the payload or a synthetic driver backtrace' do
+    failure = IOError.new('private caching failure')
+    failure.set_backtrace(['/private/unsafe-origin.rb:1'])
+    failure.instance_variable_set(:@data, 'private-cache-data')
+    persistence = instance_double(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence)
+    allow(persistence).to receive(:load_all).and_raise(failure)
+    allow(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence).to receive(:new).and_return(persistence)
+    expect_any_instance_of(described_class).to receive(:handle_exception) do |_engine, error, level:, operation:, **|
+      expect(error).to be_a(IOError)
+      expect(error.cause).to be_nil
+      expect(error.backtrace).not_to be_empty
+      expect(Marshal.dump(error)).not_to include('private-cache-data', 'unsafe-origin')
+      expect(level).to eq(:warn)
+      expect(operation).to eq(:rehydrate_from_cache)
+    end
+    expect(engine.goals).to be_empty
+  end
+
   def add_active_goal(content: 'goal', domain: :general, priority: 0.5)
     result = engine.add_goal(content: content, domain: domain, priority: priority)
     engine.activate_goal(goal_id: result[:goal][:id])

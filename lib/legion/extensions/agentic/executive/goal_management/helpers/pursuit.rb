@@ -1,0 +1,424 @@
+# frozen_string_literal: true
+
+require 'digest/sha2'
+require 'legion/json'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_snapshot'
+
+module Legion
+  module Extensions
+    module Agentic
+      module Executive
+        module GoalManagement
+          module Helpers
+            # A single private context. The host owns authorisation, durable writes, retries
+            # after process loss and model execution. This reducer never calls a tool or model.
+            class Pursuit
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
+
+              APPROACHES = {
+                'need'        => %w[checklist draft comparison diagnostic_questions].freeze,
+                'opportunity' => %w[draft comparison checklist diagnostic_questions].freeze
+              }.freeze
+              FEEDBACK = %w[helpful unhelpful resolved cancelled forgotten retry].freeze
+              MAX_WAITING = 4
+
+              def initialize(agent_id:, identity:, generation:, **)
+                @owner = { agent_id: agent_id, identity: identity, generation: generation }
+                @scope = digest(@owner.values) if valid_owner?
+              end
+
+              def inspect(**)
+                "#<#{self.class.name}>"
+              end
+
+              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], **)
+                raise ArgumentError, 'invalid pursuit owner or state' unless valid?(snapshot: snapshot)
+                raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
+                raise ArgumentError, 'supply an adoption or an event' if selection && event
+
+                @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
+                @facts = eligible_facts(facts)
+                prepare_preferences(facts, constraints)
+                @changed = reconcile
+                reason = if event
+                           receive(event)
+                         elsif selection
+                           adopt(selection)
+                         elsif @changed
+                           :source_changed
+                         else
+                           :review
+                         end
+                result(reason)
+              end
+
+              private
+
+              def copy(value)
+                Legion::JSON.load(Legion::JSON.dump(value))
+              end
+
+              def eligible_facts(facts)
+                unless facts.is_a?(Array) && facts.size <= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_FACTS
+                  raise ArgumentError, 'invalid fact collection'
+                end
+
+                facts.select { |fact| eligible?(fact) }
+                     .group_by { |fact| fact[:id] }
+                     .filter_map { |_id, rows| rows.first if rows.uniq.one? }
+                     .to_h { |fact| [fact[:id], fact] }
+              end
+
+              def eligible?(fact)
+                return false unless fact.is_a?(Hash) && owner_matches?(fact)
+                return false if fact.values_at(:replayed, :quoted, :internal, :temporary, :revoked, :resolved, :incognito, :generated).any?
+                return false unless APPROACHES.key?(fact[:kind]) && %w[standing project].include?(fact.fetch(:scope, 'standing'))
+                return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
+                return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
+
+                supported?(fact)
+              end
+
+              def supported?(fact)
+                confidence = fact[:confidence]
+                return false unless (confidence.is_a?(Integer) || confidence.is_a?(Float)) && confidence.finite? && confidence.between?(0, 1)
+
+                case fact[:source]
+                when 'explicit' then confidence >= 0.8 && fact[:evidence_ids].any?
+                when 'inferred' then confidence >= 0.7 && fact[:evidence_ids].length >= 2
+                else false
+                end
+              end
+
+              def canonical(text)
+                text.encode(Encoding::UTF_8).unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
+              end
+
+              def fingerprint(fact)
+                digest([@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])])
+              end
+
+              # Removing a source also removes its work and all derived credit. Neither
+              # a late completion nor a second copy of the retired evidence reopens work.
+              def reconcile
+                eligible = @facts.keys.map { |id| retirement_key(id) }
+                pruned = @state[:retired].select! { |key| eligible.include?(key) }
+                changed = !pruned.nil?
+                @state[:goals].dup.each do |goal|
+                  fact = @facts[goal[:need_id]]
+                  if !fact || goal[:source] != fingerprint(fact) || !(goal[:evidence_ids] - fact[:evidence_ids]).empty?
+                    @state[:goals].delete(goal)
+                    changed = true
+                  elsif goal[:seal] && !grounded?(goal, goal[:review])
+                    goal[:stage] == 'closed' ? remove(goal) : @state[:goals].delete(goal)
+                    changed = true
+                  elsif reconcile_constraints(goal, fact)
+                    changed = true
+                  end
+                end
+                changed
+              end
+
+              def reconcile_constraints(goal, fact)
+                previous = goal.fetch(:constraint_marks, [])
+                current = constraint_marks(fact)
+                ids = constraints_for(fact).map { |row| row[:id] }.uniq
+                if previous == current && goal.fetch(:constraint_ids, []) == ids
+                  # Older snapshots inferred a match from the words alone.
+                  return false unless goal[:basis] == 'preference_fit' && goal[:approach] != preferred_approach(fact)
+                  return goal.delete(:basis) if goal[:stage] == 'closed'
+                end
+
+                if goal[:status] == 'blocked' && (current - previous).any?
+                  # A new supporting instruction can justify a fresh proposal.
+                  # Reissuing the same preference with a new ID cannot.
+                  if goal[:constraint_signature] == constraint_signature(fact)
+                    bind_preferences(goal, fact)
+                  else
+                    @state[:goals].delete(goal)
+                  end
+                elsif goal[:stage] != 'closed'
+                  @state[:goals].delete(goal)
+                elsif (previous - current).empty?
+                  return false
+                elsif %w[helpful unhelpful].include?(goal[:outcome])
+                  # Keep the person's actual assessment while removing text derived
+                  # from withdrawn evidence. This goal cannot be proposed again.
+                  %i[plan note draft review seal constraint_ids constraint_marks constraint_signature].each { |key| goal.delete(key) }
+                  goal[:redacted] = true
+                else
+                  remove(goal)
+                end
+                true
+              end
+
+              def active
+                @state[:goals].find { |goal| goal[:status] == 'active' }
+              end
+
+              def needs
+                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= MAX_WAITING
+
+                used = @state[:goals].map { |goal| goal[:source] }
+                @facts.values.reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
+                      .uniq { |fact| fingerprint(fact) }
+                      .sort_by { |fact| -fact[:confidence] }.first(32)
+                      .map do |fact|
+                  fact.slice(:id, :kind, :source, :confidence, :evidence_ids).merge(
+                    scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
+                    explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
+                    options: approach_order(fact), clarifying_options: ['diagnostic_questions']
+                  )
+                end
+              end
+
+              def adopt(selection)
+                return :busy if active
+                return :abstained unless selection.is_a?(Hash) && selection[:status].to_s == 'chosen' && owner_matches?(selection)
+
+                need = needs.find { |entry| entry[:id] == selection[:need_id] }
+                return :stale_selection unless need && eligible_selection?(need, selection)
+
+                make_room
+                @state[:sequence] += 1
+                record = {
+                  id: goal_id(need[:id], @state[:sequence]), number: @state[:sequence], need_id: need[:id],
+                  focus: need[:focus], source: fingerprint(@facts.fetch(need[:id])), evidence_ids: need[:evidence_ids],
+                  approach: selection[:approach], basis: reason_for(selection), status: 'active', stage: 'plan', attempts: 0, revision: 1,
+                  failures: 0, replans: 0, receipts: [], history: []
+                }
+                bind_preferences(record, @facts.fetch(need[:id]))
+                @state[:goals] << record
+                @changed = true
+                :adopted
+              end
+
+              def eligible_selection?(need, selection)
+                return false unless need[:options].include?(selection[:approach])
+                return false if selection.key?(:scope) && selection[:scope] != @scope
+                return false unless %i[domain focus evidence_ids].all? { |k| need[k] == selection[k] }
+
+                refs = selection.fetch(:outcome_ids, [])
+                ids?(refs, 128) && (refs - history.map { |item| item[:id] }).empty?
+              end
+
+              def make_room
+                return if @state[:goals].size < Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
+
+                oldest = @state[:goals].find { |entry| entry[:stage] == 'closed' }
+                raise RangeError, 'no private pursuit slots available' unless oldest
+
+                remove(oldest)
+              end
+
+              def remove(goal)
+                @state[:retired] |= [retirement_key(goal[:need_id])]
+                @state[:goals].delete(goal)
+              end
+
+              def next_step(goal)
+                fact = @facts.fetch(goal[:need_id])
+                step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
+                         need: fact.slice(:kind, :topic, :value) }
+                preferences = constraints_for(fact)
+                step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
+                step[:plan] = goal[:plan] if goal[:plan]
+                step[:artifact] = goal[:draft] if goal[:draft]
+                step[:revision_note] = goal[:note] if goal[:note]
+                step[:retry_reason] = goal[:retry_reason] if goal[:retry_reason]
+                step
+              end
+
+              def receive(event)
+                return :invalid_event unless event.is_a?(Hash) && owner_matches?(event) && event_id?(event[:id])
+                return :invalid_event if event.key?(:scope) && event[:scope] != @scope
+
+                goal = @state[:goals].find { |entry| entry[:id] == event[:goal_id] }
+                return :stale_event unless goal
+
+                receipt = digest([@scope, 'event', event[:id]])
+                return :duplicate if @state[:goals].any? { |record| record[:receipts].include?(receipt) }
+
+                return feedback(goal, event, receipt) if event[:stage].to_s == 'feedback'
+                return :stale_event unless goal[:status] == 'active' && goal[:stage] == event[:stage].to_s && event[:attempt_id] == attempt_id(goal)
+
+                process_response(goal, event, receipt)
+              end
+
+              def process_response(goal, event, receipt)
+                acknowledge(goal, receipt)
+                goal[:attempts] += 1
+                data = event[:result]
+                invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data)
+                return retry_or_block(goal, invalid) if invalid
+                return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && echo?(goal, data)
+
+                goal[:failures] = 0
+                goal.delete(:retry_reason)
+                case goal[:stage]
+                when 'plan' then planned(goal, data)
+                when 'work' then drafted(goal, data, event[:attempt_id])
+                when 'verify' then assessed(goal, data, receipt)
+                end
+              end
+
+              def acknowledge(goal, receipt)
+                @state[:sequence] += 1
+                goal[:receipts] << receipt
+                goal[:revision] += 1
+                @changed = true
+              end
+
+              def retry_or_block(goal, reason)
+                goal[:failures] += 1
+                return block(goal) if goal[:failures] >= 2
+
+                goal[:retry_reason] = reason
+                :retry
+              end
+
+              def block(goal)
+                goal[:stage] = 'closed'
+                goal[:status] = 'blocked'
+                goal.delete(:draft)
+                goal.delete(:note)
+                goal.delete(:retry_reason)
+                :blocked
+              end
+
+              def planned(goal, data)
+                goal[:plan] = data
+                goal.delete(:note)
+                goal[:stage] = 'work'
+                :planned
+              end
+
+              def echo?(goal, data)
+                need = @facts.fetch(goal[:need_id])
+                body = canonical(data[:body])
+                return true if body.scan(/[[:alnum:]]/).uniq.size < 8
+
+                candidates = [need[:topic], need[:value], *goal[:plan].values_at(:objective, :benefit), goal[:plan][:steps].join(' ')]
+                candidates.any? { |input| body == canonical(input) }
+              end
+
+              def drafted(goal, data, operation)
+                goal[:history] << { id: operation, kind: 'attempt', order: @state[:sequence] }
+                goal[:draft] = data
+                goal[:stage] = 'verify'
+                :drafted
+              end
+
+              def assessed(goal, data, receipt)
+                valid = verified?(plan: goal[:plan], artifact: goal[:draft], verdict: data) && grounded?(goal, data)
+                record_grade(goal, 'check', valid, receipt)
+                if valid
+                  goal[:status] = 'ready'
+                  goal[:stage] = 'feedback'
+                  goal[:review] = data
+                  goal[:seal] = seal(goal)
+                  return :ready
+                end
+
+                return block(goal) if goal[:replans].positive?
+
+                goal[:note] = data[:passed] ? 'Address the specific need and cite relevant, checkable evidence for every criterion.' : data[:reason]
+                goal.delete(:draft)
+                goal.delete(:plan)
+                goal[:replans] += 1
+                goal[:stage] = 'plan'
+                :replan
+              end
+
+              def feedback(goal, event, receipt)
+                outcome = event[:outcome].to_s
+                return :invalid_event unless FEEDBACK.include?(outcome) && human?(event)
+                return :stale_event if event[:revision] && goal[:revision] != event[:revision]
+
+                return retry_blocked(goal) if outcome == 'retry'
+
+                if %w[cancelled forgotten].include?(outcome)
+                  remove(goal)
+                  @changed = true
+                  return outcome.to_sym
+                end
+                return :stale_event if goal[:stage] == 'closed' || (goal[:status] != 'ready' && outcome != 'resolved')
+
+                acknowledge(goal, receipt)
+                record_grade(goal, 'benefit', outcome == 'helpful', receipt) unless outcome == 'resolved'
+                goal[:stage] = 'closed'
+                goal[:status] = outcome == 'unhelpful' ? 'abandoned' : 'completed'
+                goal[:outcome] = outcome
+                goal.delete(:note)
+                goal.delete(:retry_reason)
+                %i[draft review seal].each { |key| goal.delete(key) } if goal[:status] == 'abandoned' || !goal[:seal]
+                outcome.to_sym
+              end
+
+              # The host still owns the spent budget. A fresh Self choice
+              # must precede any further work and receives a new goal ID.
+              def retry_blocked(goal)
+                return :stale_event unless goal[:status] == 'blocked'
+
+                @state[:goals].delete(goal)
+                @changed = true
+                :retry
+              end
+
+              def human?(event)
+                event.fetch(:source, 'human').to_s == 'human' &&
+                  event.values_at(:internal, :replayed, :temporary, :quoted, :generated, :incognito).none?
+              end
+
+              def record_grade(goal, kind, success, receipt)
+                attempt = goal[:history].reverse.find { |entry| entry[:kind] == 'attempt' }
+                goal[:history] << { kind: kind, attempt_id: attempt.fetch(:id), id: receipt, order: @state[:sequence], success: success }
+              end
+
+              def history
+                events = @state[:goals].flat_map do |goal|
+                  goal[:history].map do |event|
+                    if event[:kind] == 'attempt'
+                      event.merge(scope: @scope, domain: @state[:domain], focus: goal[:focus], need_id: goal[:need_id], approach: goal[:approach])
+                    else
+                      event.merge(scope: @scope, source: event[:kind] == 'benefit' ? 'human' : 'verified')
+                    end
+                  end
+                end
+                events.sort_by { |item| item[:order] }.map { |item| item.except(:order) }
+              end
+
+              def describe(goal)
+                fact = @facts.fetch(goal[:need_id])
+                plan = goal[:plan] || {}
+                result = goal.slice(:id, :need_id, :approach, :status, :stage, :attempts, :revision, :replans, :evidence_ids, :outcome)
+                result.merge!(explain(goal))
+                result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,
+                              objective: plan[:objective] || "Prepare a private #{goal[:approach].tr('_', ' ')} for #{fact[:topic]}.",
+                              benefit: plan[:benefit] || fact[:value])
+                result.merge!(plan.slice(:steps, :criteria))
+                if goal[:seal]
+                  result[:artifact] = goal[:draft].merge(evidence_ids: goal[:evidence_ids])
+                  result[:review_basis] = 'model_and_text_checks'
+                end
+                result
+              end
+
+              def result(reason)
+                current = active
+                values = { snapshot: @state, goals: @state[:goals].map { |goal| describe(goal) }, history: history, needs: needs,
+                           selected: current && describe(current), next_step: current && next_step(current) }
+                copy(values).merge(changed: @changed, reason: reason)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,207 @@
+# frozen_string_literal: true
+
+require 'digest/sha2'
+require 'securerandom'
+require 'legion/json'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit'
+
+module Legion
+  module Extensions
+    module Agentic
+      module Executive
+        module GoalManagement
+          # One transaction's view of one relationship and project. The caller
+          # owns the snapshot and supplies the selection and budget policies.
+          class Initiative
+            GOAL_OUTCOMES = %w[helpful unhelpful cancelled resolved forgotten kept retry].freeze
+            RETRY = { unavailable: :provider_missing, disabled: :provider_missing, invalid_output: :invalid_response,
+                      invalid_request: :invalid_response, busy: :busy, timeout: :timeout }.freeze
+
+            def initialize(owner:, context:, scope:, knowledge:, selector:, budget:, imprint:, **)
+              @agent_id = owner.fetch(:agent_id)
+              @identity = owner.fetch(:identity)
+              @generation = owner.fetch(:generation)
+              @context = context
+              @scope = scope
+              @knowledge = knowledge
+              @selector = selector
+              @budget = budget
+              @imprint = imprint
+              @planner = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit.new(
+                agent_id: @agent_id, identity: @identity, generation: scope
+              )
+            end
+
+            def inspect(**)
+              "#<#{self.class.name}>"
+            end
+
+            def goals(**)
+              review[:goals]
+            end
+
+            # A query never creates a commitment or runs an inference.
+            def decision(task:, options:, methods:, **)
+              rows = goals.select do |goal|
+                %w[active ready].include?(goal[:status]) && !paused?(goal: goal) &&
+                  topic_label(goal[:topic]) == topic_label(task)
+              end
+              return { status: :abstained, reason: :unknown_topic } if rows.empty?
+              return { status: :abstained, reason: :ambiguous_topic } unless rows.one?
+
+              goal = rows.first
+              return { status: :abstained, reason: :unavailable_option } if options && !options.include?(goal[:topic])
+              return { status: :abstained, reason: :unavailable_method } if methods && !methods.map(&:to_s).include?(goal[:approach])
+
+              { status: :chosen, reason: :initiative, task: task, goal_id: goal[:id], focus: goal[:topic],
+                method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids], reasons: [goal[:why]] }
+            end
+
+            def paused?(goal:, **)
+              return false unless goal
+
+              [goal[:id], goal[:need_id], *goal[:constraint_ids]].any? { |id| held?(id) }
+            end
+
+            def invalidate!(token:, **)
+              @context[:work_epoch] = Digest::SHA256.hexdigest(Legion::JSON.dump(['work', @scope, token]))
+            end
+
+            def reconcile!(**)
+              remember(review)
+            end
+
+            def select_work(imprint: nil, **)
+              plan = reconcile!
+              return if plan[:needs].empty?
+
+              needs = plan[:needs].reject { |need| held?(need[:id]) }
+              option = @selector.call(
+                agent_id: @agent_id, identity: @identity, generation: @scope,
+                needs: needs, history: plan[:history], imprint: imprint || @imprint.call
+              )
+              return unless option[:status] == :chosen
+
+              remember(review(selection: option))
+            end
+
+            def record_feedback(goal_id:, outcome:, token:, **)
+              return { recorded: false, reason: :unknown_goal } unless @context[:pursuit] && GOAL_OUTCOMES.include?(outcome)
+
+              goal = goals.find { |entry| entry[:id] == goal_id }
+              return { recorded: false, reason: :confirmation_required } if paused?(goal: goal) && outcome != 'forgotten'
+
+              event = { stage: 'feedback', goal_id: goal_id, outcome: outcome, id: token }
+              result = review(event: event)
+              return { recorded: false, reason: :unknown_goal } unless result[:changed] && result[:reason].to_s == outcome
+
+              @context[:pending_removals]&.delete(goal_id)
+              remember(result)
+              select_work
+              revised = result[:goals].find { |entry| entry[:id] == goal_id }
+              { recorded: true, reason: result[:reason], goal: revised || { id: goal_id, status: outcome } }
+            end
+
+            def reserve(now:, **)
+              plan = review
+              step = plan[:next_step] unless paused?(goal: plan[:selected])
+              unless step
+                @context.delete(:work_due)
+                return
+              end
+
+              lease = SecureRandom.hex(32)
+              limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
+              @context[:work_due] = limit[:retry_at] || (now + 60)
+              return unless limit[:allowed]
+
+              @context[:budget] = limit[:state]
+              { owner: @identity, generation: @generation, key: @context[:key], lease: lease, expires_at: @context[:work_due],
+                epoch: @context[:work_epoch], request: request_for(step), step: step.slice(:goal_id, :attempt_id, :stage) }
+            end
+
+            def current?(claim:, now: Time.now.to_i, **)
+              return false unless claim.is_a?(Hash) && claim[:epoch] == @context[:work_epoch]
+              return false unless claim.values_at(:owner, :generation, :key) == [@identity, @generation, @context[:key]]
+              return false unless claim[:expires_at] == @context[:work_due] && @context[:work_due] && now < @context[:work_due]
+              return false unless @context.dig(:budget, :leased) && @context.dig(:budget, :debits)&.last&.last == claim[:lease]
+              return false if now < @context[:budget][:at]
+
+              plan = review
+              step = plan[:next_step]
+              return false unless step && !paused?(goal: plan[:selected])
+
+              step.slice(:goal_id, :attempt_id, :stage) == claim[:step] && request_for(step) == claim[:request]
+            end
+
+            # A completion only advances the exact leased step. Provider
+            # availability changes the retry time without grading the goal.
+            def finish(claim:, response:, now:, **)
+              return unless current?(claim: claim, now: now)
+
+              step = claim.fetch(:step)
+              outcome = response[:success] == true ? :success : RETRY.fetch(response[:reason], :error)
+              limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
+              return unless limit[:allowed]
+
+              @context[:budget] = limit[:state]
+              @context[:work_due] = limit[:retry_at] || now
+              return { status: :deferred, reason: outcome } unless %i[success invalid_response].include?(outcome)
+
+              event = step.merge(id: claim[:lease])
+              event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
+              result = remember(review(event: event))
+              select_work if result[:needs].any?
+              { status: result[:reason], stage: step[:stage] }
+            end
+
+            private
+
+            def request_for(step)
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.build(step: step)
+            end
+
+            def held?(id)
+              Array(@context[:pending_removals]).include?(id)
+            end
+
+            def topic_label(value)
+              value.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
+            end
+
+            def review(selection: nil, event: nil)
+              @planner.review(
+                domain: 'general', facts: @knowledge.call[:facts], snapshot: @context[:pursuit],
+                constraints: constraints, selection: selection, event: event
+              )
+            end
+
+            def constraints
+              @context[:preferences].filter_map do |item|
+                next if item[:task] || item[:operation] != 'set'
+
+                item.slice(:id, :domain, :value).merge(source: 'explicit', scope: @context[:key] == 'global' ? 'standing' : 'project')
+              end
+            end
+
+            def remember(result)
+              @context[:pursuit] = result.fetch(:snapshot) if result[:changed]
+              prune_withdrawals(result) if @context[:pending_removals]&.any?
+              if result[:next_step] && !paused?(goal: result[:selected])
+                @context[:work_due] ||= 0
+              else
+                @context.delete(:work_due)
+              end
+              result
+            end
+
+            def prune_withdrawals(result)
+              ids = (@knowledge.call.values_at(:facts, :hypotheses).flatten + result[:goals]).map { |row| row[:id] }
+              @context[:pending_removals].select! { |id| ids.include?(id) }
+            end
+          end
+        end
+      end
+    end
+  end
+end

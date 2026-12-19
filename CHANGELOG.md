@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.2.7] - 2026-12-18
+### Changed
+- Register `Runners::Goals.advance` for triggered goal work through LegionIO Runner.
+- Keep reservation, inference and completion in Executive. Preserve original exceptions and report deferred or stale work separately from successful progress.
+
+## [0.2.6] - 2026-12-18
+
+### Added
+- Executive selects a private initiative, reserves one budgeted step and screens its structured response. The local caller supplies authorization, storage and inference. A changed owner, generation, project, withdrawal, lease or request invalidates a pending result.
+- The private work cycle runs without an HTTP route, subscription, tool or task carrying the request.
+
+## [0.2.5] - 2026-12-18
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Changed
+- The intention stack now takes `intention:` for `push!` and `intention_id:` for `complete!`, `suspend!` and `resume!`. The goal serializer accepts `hash:`. The Volition runner API is unchanged.
+
+### Added
+- Caller code can catch `Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot` for corrupt or mismatched saved agendas while allowing argument errors in new requests to propagate.
+- Private initiative planning, drafting and independent text checks for scoped needs and opportunities. Each attempt is bounded, correlated and resumable from the caller's snapshot. Human benefit is recorded separately from the draft check. Source removal invalidates the goal and its learning evidence.
+- Carry bounded, explicit preferences into relevant private planning, drafting and review. A changed preference invalidates stale work. Closed goals retain their human evaluations without reopening. The owner can inspect why an approach was chosen.
+- Use a single reviewed `approach` label to order equivalent choices. A format mentioned in free text may have been rejected. Missing, unsupported and conflicting labels leave the ordinary choice order intact.
+- Require lexical support between the need, plan, artifact, review excerpts and criteria before releasing a private draft. Verified text identifies its review basis as `model_and_text_checks`.
+- Honor a reviewed format supplied with a single explicit need in the same observation. A changed relevant constraint or explicit human retry can return technically blocked work to Self for a fresh decision.
+- Count model text by Unicode code point, enforce the complete 4,096-byte delivery limit and give the model a specific correction on a bounded retry.
+
+## [0.2.4] - 2026-12-18
+### Added
+- `Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` forms and revises private, evidence-backed goals for a specific agent and person. The caller owns the bounded snapshot and authorizes any subsequent work.
+- Explicit human stops cover all goal kinds in one domain and focus, including future goals. The scoped stop survives restart and history compaction until a new explicit preference restores that focus. Ordinary negative feedback retires only inferred preparation and allows recovery on new evidence.
+
+### Fixed
+- Preserve the 0.2.3 task feedback and intention capacity safeguards. Ignore missing task IDs and late feedback on completed or abandoned goals. Reclaim completed intentions before refusing new work at capacity.
+- Volition logs activity counts and outcomes without exposing goal text, domain names or caller-supplied intention IDs.
+
 ## [0.2.3] - 2026-10-29
 ### Fixed
 - Reject unattributed goal feedback and preserve terminal goals and ancestor state when delayed task outcomes arrive.

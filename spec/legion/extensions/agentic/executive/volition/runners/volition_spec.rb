@@ -3,6 +3,23 @@
 RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Volition do
   let(:client) { Legion::Extensions::Agentic::Executive::Volition::Client.new }
 
+  it 'returns the current goal to its caller while keeping private details out of activity logs' do
+    messages = []
+    allow(client.log).to receive(:debug) { |message| messages << message }
+    allow(client.log).to receive(:info) { |message| messages << message }
+
+    question = 'private-sample-question'
+    result = client.form_intentions(cognitive_state: { curiosity: { intensity: 0.9, active_count: 5, top_question: question } })
+    expect(result.dig(:current_intention, :goal)).to eq(question)
+    client.form_absorption_intention(domains_at_risk: ['private-sample-domain'])
+    client.suspend_intention(intention_id: 'private-sample-id')
+    client.resume_intention(intention_id: 'private-sample-id')
+    client.complete_intention(intention_id: 'private-sample-id')
+
+    expect(messages.join(' ')).to include('has_current=true', 'domain_count=1', 'complete result=not_found')
+    expect(messages.join(' ')).not_to include('private-sample')
+  end
+
   describe '#form_intentions' do
     it 'synthesizes drives and forms intentions' do
       result = client.form_intentions(
@@ -87,7 +104,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
       intention = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
         drive: :curiosity, domain: :general, goal: 'test suspend', salience: 0.8
       )
-      client.intention_stack.push(intention)
+      client.intention_stack.push!(intention: intention)
       id = intention[:intention_id]
 
       expect(client.suspend_intention(intention_id: id)[:status]).to eq(:suspended)

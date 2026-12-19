@@ -3,37 +3,10 @@
 require 'bundler/setup'
 require 'legion/logging'
 require 'legion/settings'
-require 'legion/cache/helper'
-require 'legion/crypt/helper'
-require 'legion/data/helper'
-require 'legion/json/helper'
-require 'legion/transport/helper'
+require 'legion/extensions/core'
 
-module Legion
-  module Extensions
-    module Helpers
-      module Lex
-        include Legion::Logging::Helper
-        include Legion::Settings::Helper
-        include Legion::Cache::Helper
-        include Legion::Crypt::Helper
-        include Legion::Data::Helper
-        include Legion::JSON::Helper
-        include Legion::Transport::Helper
-      end
-    end
-
-    module Actors
-      class Every
-        include Helpers::Lex
-      end
-
-      class Once
-        include Helpers::Lex
-      end
-    end
-  end
-end
+Legion::Settings.load
+Legion::Logging.setup(log_file: File::NULL, level: 'fatal')
 
 require 'legion/extensions/agentic/executive'
 

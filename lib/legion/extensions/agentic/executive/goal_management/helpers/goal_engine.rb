@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_persistence'
 
 module Legion
@@ -9,15 +11,16 @@ module Legion
         module GoalManagement
           module Helpers
             class GoalEngine
-              include Constants
+              include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants
 
               attr_reader :goals, :root_goal_ids
 
-              def initialize
+              def initialize(**)
                 @goals         = {}
                 @root_goal_ids = []
                 @mutex         = Mutex.new
-                @persistence   = GoalPersistence.new
+                @persistence   = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence.new
                 rehydrate_from_cache
               end
 
@@ -212,7 +215,7 @@ module Legion
                 { decayed: inactive.size }
               end
 
-              def update_from_task_event(task_id:, status:, result: nil)
+              def update_from_task_event(task_id:, status:, result: nil, **)
                 return { found: false } if task_id.nil?
 
                 @mutex.synchronize do
@@ -226,15 +229,15 @@ module Legion
                   case status
                   when 'task.completed'
                     goal.advance_progress!(1.0 - goal.progress)
-                    goal.complete! if goal.progress >= Constants::PROGRESS_THRESHOLD
+                    goal.complete! if goal.progress >= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PROGRESS_THRESHOLD
                     propagate_progress_to_parent(goal.id) if goal.parent_id
                     persist_goal(goal)
-                    log.info "[goal_engine] goal status change goal=#{goal.id} transition=completed"
+                    log.info "[goal_engine] task completed transition=#{goal.status}"
                     { found: true, goal_id: goal.id, new_status: goal.status, progress: goal.progress }
                   when 'task.exception', 'task.failed'
                     goal.block!
                     persist_goal(goal)
-                    log.info "[goal_engine] goal status change goal=#{goal.id} transition=#{goal.status}"
+                    log.info "[goal_engine] task failed transition=#{goal.status}"
                     { found: true, goal_id: goal.id, new_status: goal.status, error: result }
                   else
                     { found: true, goal_id: goal.id, unhandled_status: status }
@@ -264,10 +267,6 @@ module Legion
 
               private
 
-              def log
-                Legion::Logging
-              end
-
               def persist_goal(goal)
                 @persistence.save_goal(goal.to_h)
               end
@@ -277,13 +276,19 @@ module Legion
                 return if cached.empty?
 
                 cached.each do |id, goal_hash|
-                  goal = Goal.from_h(goal_hash)
+                  goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.from_h(hash: goal_hash)
                   @goals[id] = goal
                   @root_goal_ids << id if goal.root?
                 end
                 log.info "[goal_engine] rehydrated #{cached.size} goals from cache"
-              rescue StandardError => e
-                log.error "GoalEngine: rehydration failed: #{e.message}"
+              rescue IOError, SystemCallError => e
+                failure = IOError.new('Unable to restore cached goals')
+                frames = caller_locations(0, 32).filter_map do |location|
+                  source = location.absolute_path&.match(%r{/lib/(legion/extensions/[a-z0-9_/-]+\.rb)\z})
+                  "#{source[1]}:#{location.lineno}" if source
+                end
+                failure.set_backtrace(frames)
+                handle_exception(failure, level: :warn, operation: :rehydrate_from_cache, error_class: e.class.name)
               end
 
               def depth_of(goal_id, current_depth = 0)

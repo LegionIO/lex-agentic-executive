@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/volition/helpers/constants'
+require 'legion/extensions/agentic/executive/volition/helpers/intention'
+
 module Legion
   module Extensions
     module Agentic
@@ -13,15 +16,15 @@ module Legion
                 @intentions = []
               end
 
-              def push(intention)
+              def push!(intention:, **)
                 return :duplicate if duplicate?(intention)
 
-                if @intentions.size >= Constants::MAX_INTENTIONS
+                if @intentions.size >= Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS
                   completed_index = @intentions.index { |entry| entry[:state] == :completed }
                   @intentions.delete_at(completed_index) if completed_index
                 end
 
-                return :capacity_full if @intentions.size >= Constants::MAX_INTENTIONS
+                return :capacity_full if @intentions.size >= Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS
 
                 @intentions << intention
                 sort!
@@ -48,7 +51,7 @@ module Legion
                 @intentions.find { |i| i[:intention_id] == intention_id }
               end
 
-              def complete(intention_id)
+              def complete!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
 
@@ -57,7 +60,7 @@ module Legion
                 :completed
               end
 
-              def suspend(intention_id)
+              def suspend!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
 
@@ -65,7 +68,7 @@ module Legion
                 :suspended
               end
 
-              def resume(intention_id)
+              def resume!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
                 return :not_suspended unless intention[:state] == :suspended

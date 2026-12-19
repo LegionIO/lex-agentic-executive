@@ -110,7 +110,7 @@ module Legion
               def persistence_available?
                 respond_to?(:cache_connected?) && cache_connected?
               rescue StandardError => e
-                log.debug "[goal_persistence] cache not available: #{e.message}"
+                log.warn "[goal_persistence] cache not available: #{e.message}"
                 false
               end
 

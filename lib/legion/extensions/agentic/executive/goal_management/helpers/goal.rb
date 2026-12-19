@@ -2,6 +2,7 @@
 
 require 'securerandom'
 require 'time'
+require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
 
 module Legion
   module Extensions
@@ -10,13 +11,13 @@ module Legion
         module GoalManagement
           module Helpers
             class Goal
-              include Constants
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants
 
               attr_reader :id, :content, :parent_id, :sub_goal_ids, :status,
                           :priority, :progress, :domain, :deadline,
                           :created_at, :updated_at, :task_id, :runner_mapping
 
-              def self.from_h(hash)
+              def self.from_h(hash:, **)
                 goal = allocate
                 goal.instance_variable_set(:@id, hash[:id])
                 goal.instance_variable_set(:@content, hash[:content])

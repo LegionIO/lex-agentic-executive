@@ -75,6 +75,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(result).to include(new_status: :abandoned, ignored: :terminal_goal)
       expect(engine.goal_tree(goal_id: parent)[:tree]).to eq(before)
     end
+
+    it 'reports the actual disposition when blocking a proposed goal is not allowed' do
+      goal_id = engine.add_goal(content: 'proposal')[:goal][:id]
+      engine.assign_task_to_goal(goal_id: goal_id, task_id: 'proposed-task', runner_mapping: 'TestRunner')
+      result = listener.handle_task_event(task_id: 'proposed-task', status: 'task.exception')
+      expect(result).to include(found: true, new_status: :proposed)
+      expect(engine.goals.fetch(goal_id).status).to eq(:proposed)
+    end
   end
 
   describe '#start_listening' do

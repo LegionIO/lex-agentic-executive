@@ -1,0 +1,114 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'monitor'
+require 'legion/extensions/agentic/executive/goal_management/work_cycle'
+
+RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle do
+  let(:lock) { Monitor.new }
+  let(:state) { { ready: true, revision: 'v1', owner: 'owner', current: true } }
+  let(:mind) { double('local mind') }
+  let(:request) { { system: 'Plan the next check.', input: { text: 'local only' }, schema: {} } }
+  let(:claim) { { owner: 'owner', request: request } }
+  let(:stage) { { status: :planned, stage: 'plan' } }
+  let(:calls) { [] }
+  let(:model) do
+    lambda do |request:, **|
+      raise 'provider under write lock' if lock.mon_owned?
+
+      calls << request
+      state[:during]&.call
+      { success: true, data: { text: 'Prepare a small sample.' } }
+    end
+  end
+  let(:cycle) do
+    Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(
+      mind: mind, lock: lock, ready: -> { state[:ready] }, revision: -> { state[:revision] },
+      owner: ->(owner:) { owner == state[:owner] }, ask: model
+    )
+  end
+
+  before do
+    allow(mind).to receive(:prepare_next).and_return({ status: :prepared })
+    allow(mind).to receive(:reserve_work) do |&authorized|
+      raise 'unprotected reservation' unless lock.mon_owned?
+
+      claim if authorized.call(claim[:owner])
+    end
+    allow(mind).to receive(:current_work?) { |claim:| state[:current] && claim[:owner] == 'owner' }
+    allow(mind).to receive(:finish_work) do |claim:, response:, &permitted|
+      raise 'unprotected completion' unless lock.mon_owned?
+
+      state[:before_save]&.call
+      stage if claim[:owner] == 'owner' && response[:success] && permitted.call
+    end
+  end
+
+  it 'runs one leased step outside both transactions and returns a receipt without its payload' do
+    expect(cycle.call).to eq(preparation: { status: :prepared }, initiative: stage)
+    expect(calls).to eq([request])
+    expect(mind).to have_received(:finish_work).once
+    expect(cycle.inspect).not_to include('local only')
+  end
+
+  it 'avoids reservation while a signal is waiting' do
+    state[:ready] = false
+    expect(cycle.call).to eq({})
+    expect(mind).not_to have_received(:prepare_next)
+    expect(mind).not_to have_received(:reserve_work)
+  end
+
+  it 'performs local preparation without dispatching during memory audit or disabled reasoning' do
+    expect(cycle.call(prepare_only: true)).to eq(preparation: { status: :prepared })
+    state[:revision] = nil
+    expect(cycle.call).to eq(preparation: { status: :prepared })
+    expect(mind).not_to have_received(:reserve_work)
+    expect(calls).to be_empty
+  end
+
+  it 'refuses to dispatch for an inaccessible owner or outdated claim' do
+    state[:owner] = 'other'
+    cycle.call
+    state.merge!(owner: 'owner', current: false)
+    cycle.call
+    expect(calls).to be_empty
+    expect(mind).not_to have_received(:finish_work)
+  end
+
+  it 'discards an in-flight result on changed consent, lease or policy' do
+    { owner: 'other', current: false, revision: 'v2' }.each do |key, value|
+      original = state[key]
+      state[:during] = -> { state[key] = value }
+      expect(cycle.call).not_to have_key(:initiative)
+      state[key] = original
+    end
+    expect(calls.size).to eq(3)
+    expect(mind).not_to have_received(:finish_work)
+  end
+
+  it 'checks the policy again in the completion transaction' do
+    state[:before_save] = -> { state[:revision] = 'v2' }
+    expect(cycle.call).not_to have_key(:initiative)
+    expect(mind).to have_received(:finish_work).once
+  end
+
+  it 'does not credit a provider exception as completed work' do
+    state[:during] = -> { raise ArgumentError, 'bad keyword' }
+    expect { cycle.call }.to raise_error(ArgumentError, 'bad keyword')
+    expect(mind).not_to have_received(:finish_work)
+  end
+
+  it 'selects one highest-priority pending check, then skips prepared items' do
+    rows = [1, 2].map { |i| { id: i, priority: i, status: 'active', domain: 'docs', focus: 'sources' } }
+    context = { prepared: [], pending: true }
+    agenda = double('agenda', review: { goals: rows })
+    allow(agenda).to receive(:decide).with(task: 'docs').and_return({ focus: 'sources' })
+    render = ->(goal:, decision:) { { goal_id: goal[:id], focus: decision[:focus] } }
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.prepare(context: context, agenda: agenda, render: render)).to include(goal_id: 2)
+    expect(context[:pending]).to be(true)
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.prepare(context: context, agenda: agenda, render: render)).to include(goal_id: 1)
+    expect(context[:pending]).to be(false)
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.prepare(context: context, agenda: agenda, render: render)).to be_nil
+    expect(context[:prepared].size).to eq(2)
+  end
+end

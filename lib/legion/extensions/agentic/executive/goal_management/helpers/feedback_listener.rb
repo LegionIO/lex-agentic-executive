@@ -54,7 +54,7 @@ module Legion
                 @handlers.each do |entry|
                   Legion::Events.off(entry[:event], entry[:block])
                 rescue StandardError => e
-                  log.debug "[feedback_listener] stop_listening cleanup failed: #{e.message}"
+                  log.warn "[feedback_listener] stop_listening cleanup failed: #{e.message}"
                 end
                 @handlers.clear
                 @listening = false

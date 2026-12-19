@@ -42,7 +42,7 @@ module Legion
                 Kernel.const_get(class_name)
                 true
               rescue NameError => e
-                log.debug "[task_dispatcher] runner not loaded: #{e.message}"
+                log.warn "[task_dispatcher] runner not loaded: #{e.message}"
                 false
               end
 

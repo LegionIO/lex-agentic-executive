@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/executive/goal_management/work_cycle'
-require 'legion/extensions/definitions'
-require 'legion/extensions/helpers/lex'
 
 module Legion
   module Extensions
@@ -15,23 +13,26 @@ module Legion
               def skip_routes(**) = [:advance]
             end
 
-            include Legion::Extensions::Helpers::Lex
-            extend Legion::Extensions::Definitions
+            include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
             extend Legion::Extensions::Agentic::Executive::Runners::Goals::LocalOnly
 
-            definition :advance,
-                       desc:             'Advance one due goal for the running agent after an idle tick.',
-                       remote_invocable: false,
-                       mcp_exposed:      false,
-                       inputs:           {
-                         tick:         { type: :integer, required: true, desc: 'Idle heartbeat number.' },
-                         started_at:   { type: :string, required: true, desc: 'Agent startup time in ISO 8601.' },
-                         prepare_only: { type: :boolean, required: false, desc: 'Skip inference on memory audit ticks.' }
-                       },
-                       outputs:          {
-                         success: { type: :boolean }, status: { type: :symbol },
-                         preparation: { type: :hash }, initiative: { type: :hash }
-                       }
+            if Legion::Extensions.const_defined?(:Definitions, false)
+              extend Legion::Extensions::Definitions
+
+              definition :advance,
+                         desc:             'Advance one due goal for the running agent after an idle tick.',
+                         remote_invocable: false,
+                         mcp_exposed:      false,
+                         inputs:           {
+                           tick:         { type: :integer, required: true, desc: 'Idle heartbeat number.' },
+                           started_at:   { type: :string, required: true, desc: 'Agent startup time in ISO 8601.' },
+                           prepare_only: { type: :boolean, required: false, desc: 'Skip inference on memory audit ticks.' }
+                         },
+                         outputs:          {
+                           success: { type: :boolean }, status: { type: :symbol },
+                           preparation: { type: :hash }, initiative: { type: :hash }
+                         }
+            end
 
             def advance(tick:, started_at:, prepare_only: false, **)
               valid = tick.is_a?(Integer) && tick.positive? && started_at.is_a?(String) && [true, false].include?(prepare_only)

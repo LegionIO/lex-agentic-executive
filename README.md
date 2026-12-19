@@ -87,6 +87,8 @@ Each snapshot retains up to 16 open goals, 16 recent closures, eight evidence ID
 ### Goal execution
 
 `Legion::Extensions::Agentic::Executive::Runners::Goals.advance` is the registered job.
+The LegionIO host supplies runner registration and dispatch. Standalone callers
+can exercise the runner module with their own local receiver.
 The local Tick trigger supplies `tick:`, `started_at:` and `prepare_only:`.
 The runner is excluded from HTTP routing, remote subscriptions and model tools.
 It obtains the active agent and policy from GAIA when the job runs.

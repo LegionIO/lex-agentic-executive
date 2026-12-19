@@ -16,5 +16,4 @@ companions = File.expand_path('.ci-dependencies', __dir__)
   gem name, path: path, require: false if File.directory?(File.expand_path(path, __dir__))
 end
 
-gem 'legionio', '>= 1.9.52', require: false
 gem 'rubocop-legion'

@@ -2,6 +2,7 @@
 
 ## [0.2.7] - 2026-12-18
 ### Changed
+- Let the LegionIO host provide the runner DSL. Standalone tests can exercise the same goal operation without booting the host.
 - Register `Runners::Goals.advance` for triggered goal work through LegionIO Runner.
 - Keep reservation, inference and completion in Executive. Preserve original exceptions and report deferred or stale work separately from successful progress.
 

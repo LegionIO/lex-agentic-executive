@@ -17,7 +17,7 @@ module Legion
               WORK = 'work'
               VERIFY = 'verify'
               STAGES = [PLAN, WORK, VERIFY].freeze
-              # Legion::Extensions::Agentic::Integration::AnswerContext sends the full title, a newline, then
+              # Legion::Extensions::Agentic::Integration::Helpers::AnswerContext sends the full title, a newline, then
               # the entire body as a single bounded item, without truncation.
               ITEM_BYTES = 4096
               BODY_BYTES = 3500

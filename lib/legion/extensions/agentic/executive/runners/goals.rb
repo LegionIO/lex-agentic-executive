@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/executive/goal_management/work_cycle'
+require 'legion/extensions/agentic/executive/helpers/goal_routes'
 
 module Legion
   module Extensions
@@ -8,13 +9,8 @@ module Legion
       module Executive
         module Runners
           module Goals
-            # Route policy must not be registered as a callable function.
-            module LocalOnly
-              def skip_routes(**) = [:advance]
-            end
-
             include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-            extend Legion::Extensions::Agentic::Executive::Runners::Goals::LocalOnly
+            extend Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes
 
             if Legion::Extensions.const_defined?(:Definitions, false)
               extend Legion::Extensions::Definitions

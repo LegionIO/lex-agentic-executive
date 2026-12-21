@@ -2,7 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
-require 'legion/extensions/agentic/executive/helpers/goal_policy'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
 
@@ -61,7 +61,8 @@ module Legion
                 raise ArgumentError, 'expected a bounded batch of facts' unless signals.is_a?(Array) && signals.size <= MAX_RECENT
                 raise ArgumentError, 'a ranking describes a single choice' if ranking.key?(:preferred_focus) && signals.size != 1
 
-                @policy = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current
+                @goal_settings = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: @goal_settings)
                 changed = false
                 signals.each do |raw|
                   signal = evidence(raw)
@@ -424,7 +425,7 @@ module Legion
                 open = @goals.reject { |goal| closed?(goal) }
                 # A narrower limit pauses new inferred goals. Never discard a
                 # standing preference after it superseded a previous one.
-                return if signal[:kind] != 'preference' && @policy[:max_open] < MAX_OPEN && open.size >= @policy[:max_open]
+                return if signal[:kind] != 'preference' && @goal_settings[:max_open] < MAX_OPEN && open.size >= @goal_settings[:max_open]
 
                 if open.size >= MAX_OPEN
                   candidate = open.find { |goal| goal[:status] == 'proposed' }
@@ -494,7 +495,7 @@ module Legion
               end
 
               def qualified?(goal)
-                goal[:explicit] || support_count(goal) >= @policy[:min_support]
+                goal[:explicit] || support_count(goal) >= @goal_settings[:min_support]
               end
 
               def support_count(goal)
@@ -519,11 +520,11 @@ module Legion
               end
 
               def priority(goal)
-                return @policy[:explicit_priority] if goal[:explicit]
+                return @goal_settings[:explicit_priority] if goal[:explicit]
 
-                base = @policy[:base_priority].fetch(goal[:kind].to_sym)
-                votes = [support_count(goal), @policy[:max_evidence]].min
-                (base + ((votes - 1) * @policy[:support_boost])).round(2).clamp(0, 1)
+                base = @goal_settings[:base_priority].fetch(goal[:kind].to_sym)
+                votes = [support_count(goal), @goal_settings[:max_evidence]].min
+                (base + ((votes - 1) * @goal_settings[:support_boost])).round(2).clamp(0, 1)
               end
 
               def preferred_goal(candidates)
@@ -556,13 +557,13 @@ module Legion
 
               # Limit the projection, never the replay and withdrawal history.
               def visible_goals
-                closed = @goals.select { |record| closed?(record) }.last(@policy[:max_closed])
+                closed = @goals.select { |record| closed?(record) }.last(@goal_settings[:max_closed])
                 @goals.filter_map do |record|
                   next if closed?(record) && !closed.include?(record)
 
                   goal = describe(record)
                   ids = goal[:evidence_ids]
-                  limit = @policy[:max_evidence]
+                  limit = @goal_settings[:max_evidence]
                   goal[:evidence_ids] = [ids.first, *ids.last(limit - 1)] if ids.size > limit
                   goal[:support] = [goal[:support], limit].min if goal.key?(:support)
                   goal

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,24 +9,24 @@ module Legion
         module WorkingMemory
           module Runners
             module WorkingMemory
-              include Legion::Extensions::Helpers::Lex
+              include Legion::Logging::Helper
 
-              def buffer
-                @buffer ||= Helpers::Buffer.new
+              def buffer(**)
+                @buffer ||= Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Buffer.new
               end
 
               def update_working_memory(**)
                 buffer.tick_decay
                 candidates = buffer.consolidation_candidates
-                Legion::Logging.debug "[working_memory] tick: size=#{buffer.size} load=#{buffer.load_level} candidates=#{candidates.size}"
+                log.debug "[working_memory] tick: size=#{buffer.size} load=#{buffer.load_level} candidates=#{candidates.size}"
                 { success: true, status: buffer.to_h, consolidation_candidates: candidates.map(&:to_h) }
               end
 
               def store_item(content:, buffer_type: :episodic, priority: :normal, tags: [], **)
-                Legion::Logging.debug '[working_memory] buffer full, eviction will occur' if buffer.full?
+                log.debug '[working_memory] buffer full, eviction will occur' if buffer.full?
 
                 item = buffer.store(content: content, buffer_type: buffer_type, priority: priority, tags: tags)
-                Legion::Logging.debug "[working_memory] stored item=#{item.id} type=#{buffer_type} priority=#{priority}"
+                log.debug "[working_memory] stored item=#{item.id} type=#{buffer_type} priority=#{priority}"
                 { success: true, item: item.to_h }
               end
 
@@ -39,7 +41,7 @@ module Legion
                 item = buffer.rehearse(id)
                 return { success: false, reason: :not_found } unless item
 
-                Legion::Logging.debug "[working_memory] rehearsed item=#{id} activation=#{item.activation.round(4)}"
+                log.debug "[working_memory] rehearsed item=#{id} activation=#{item.activation.round(4)}"
                 { success: true, item: item.to_h }
               end
 
@@ -55,7 +57,7 @@ module Legion
 
               def remove_item(id:, **)
                 buffer.remove(id)
-                Legion::Logging.debug "[working_memory] removed item=#{id}"
+                log.debug "[working_memory] removed item=#{id}"
                 { success: true }
               end
 
@@ -82,7 +84,7 @@ module Legion
 
               def clear_buffer(**)
                 buffer.clear
-                Legion::Logging.debug '[working_memory] buffer cleared'
+                log.debug '[working_memory] buffer cleared'
                 { success: true }
               end
 

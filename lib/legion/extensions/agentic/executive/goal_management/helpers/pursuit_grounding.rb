@@ -19,7 +19,8 @@ module Legion
                 artifact = goal.fetch(:draft)
                 # Extra stop words apply to new assessments. Sealed reviews
                 # still have to meet the original grounding contract.
-                words = goal[:seal] ? @policy[:baseline][:stop_words] : @policy[:stop_words]
+                words = Legion::Extensions::Agentic::Executive::GROUNDING_WORDS
+                words |= normalized_words(words: @goal_settings[:stop_words]) unless goal[:seal]
                 source = terms([fact[:topic], fact[:value]], words)
                 proposed = terms([plan[:objective], plan[:benefit], *plan[:steps], *plan[:criteria]], words)
                 body = terms([artifact[:body]], words)
@@ -29,6 +30,12 @@ module Legion
                 return false unless quotes.intersect?(source) || quotes.intersect?(proposed)
 
                 criteria_supported?(plan[:criteria], verdict, words)
+              end
+
+              def normalized_words(words:)
+                words.map do |word|
+                  canonical(word).unicode_normalize(:nfd).gsub(/\p{Mn}/, '').unicode_normalize(:nfc)
+                end
               end
 
               def linked_draft?(source, proposed, body, title)

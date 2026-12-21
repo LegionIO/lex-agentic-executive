@@ -9,7 +9,8 @@ module Legion
       module Executive
         module Runners
           module Goals
-            include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+            # The host builder adds Lex. The offline demo can invoke this same receiver.
+            extend self
             extend Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes
 
             if Legion::Extensions.const_defined?(:Definitions, false)
@@ -31,10 +32,10 @@ module Legion
             end
 
             def advance(tick:, started_at:, prepare_only: false, **)
-              valid = tick.is_a?(Integer) && tick.positive? && started_at.is_a?(String) && [true, false].include?(prepare_only)
-              return { success: false, status: :invalid } unless valid
+              return { success: false, status: :invalid } unless tick.is_a?(Integer) && tick.positive? && [true, false].include?(prepare_only)
+              return { success: false, status: :invalid } unless started_at.is_a?(String) && started_at.ascii_only? && !started_at.strip.empty?
 
-              # Executive can also run without an active GAIA host.
+              # GAIA is an optional host. A standalone runner has no active mind.
               return { success: false, status: :inactive } unless defined?(Legion::Gaia) && Legion::Gaia.respond_to?(:with_goal_context)
 
               # Resolve current state locally. Task arguments never supply a mind, identity, prompt or operation.
@@ -45,7 +46,17 @@ module Legion
 
               stage = outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
               advanced = %i[prepared planned drafted ready replan].include?(stage)
-              { success: advanced, status: stage }.merge(outcome.slice(:preparation, :initiative))
+              { success: advanced, status: stage }.merge(receipt(outcome))
+            end
+
+            private
+
+            # A host can attach private material to an in-process result.
+            # Only the work disposition belongs in a tracked task or relationship.
+            def receipt(outcome)
+              outcome.slice(:preparation, :initiative).transform_values do |entry|
+                entry.slice(:status, :reason, :stage)
+              end
             end
           end
         end

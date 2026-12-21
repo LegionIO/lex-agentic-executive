@@ -104,7 +104,10 @@ module Legion
               def valid_goal?(goal, sequence)
                 return false unless goal.is_a?(Hash) && (goal.keys - KEYS).empty?
                 return false unless integer?(goal[:number], 1, sequence) && %i[need_id focus source].all? { |k| digest?(goal[k]) }
-                return false unless goal[:id] == goal_id(goal[:need_id], goal[:number]) && token?(goal[:approach])
+                return false unless goal[:id] == goal_id(goal[:need_id], goal[:number])
+
+                choices = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit::APPROACHES.values
+                return false unless choices.any? { |options| options.include?(goal[:approach]) }
                 return false unless ids?(goal[:evidence_ids], 64) && goal[:evidence_ids].any?
 
                 valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) && valid_schedule?(goal)

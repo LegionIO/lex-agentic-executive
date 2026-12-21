@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,14 +9,16 @@ module Legion
         module GoalManagement
           module Helpers
             class FeedbackListener
-              def initialize(engine:)
+              include Legion::Logging::Helper
+
+              def initialize(engine:, **)
                 @engine    = engine
                 @listening = false
                 @handlers  = []
               end
 
-              def handle_task_event(task_id:, status:, result: nil)
-                update = @engine.update_from_task_event(task_id: task_id, status: status, result: result)
+              def handle_task_event(task_id:, status:, result: nil, runner_class: nil, **)
+                update = @engine.update_from_task_event(task_id: task_id, status: status, result: result, runner_class: runner_class)
                 goal_id = update[:goal_id] if update.is_a?(Hash)
                 new_status = update[:new_status] if update.is_a?(Hash)
                 unhandled_status = update[:unhandled_status] if update.is_a?(Hash)
@@ -25,21 +29,24 @@ module Legion
 
               def start_listening
                 return if @listening
+                # The optional LegionIO host owns the event bus.
                 return unless defined?(Legion::Events)
 
                 handler_completed = Legion::Events.on('task.completed') do |event|
                   handle_task_event(
-                    task_id: event[:task_id],
-                    status:  event[:status] || 'task.completed',
-                    result:  event[:result]
+                    task_id:      event[:task_id],
+                    status:       event[:status] || 'task.completed',
+                    runner_class: event[:runner_class],
+                    result:       event[:result]
                   )
                 end
 
                 handler_failed = Legion::Events.on('task.failed') do |event|
                   handle_task_event(
-                    task_id: event[:task_id],
-                    status:  event[:status] || 'task.failed',
-                    result:  event[:result]
+                    task_id:      event[:task_id],
+                    status:       event[:status] || 'task.failed',
+                    runner_class: event[:runner_class],
+                    result:       event[:result]
                   )
                 end
 
@@ -53,8 +60,8 @@ module Legion
 
                 @handlers.each do |entry|
                   Legion::Events.off(entry[:event], entry[:block])
-                rescue StandardError => e
-                  log.warn "[feedback_listener] stop_listening cleanup failed: #{e.message}"
+                rescue IOError, SystemCallError => e
+                  handle_exception(e, level: :warn, operation: :stop_listening)
                 end
                 @handlers.clear
                 @listening = false
@@ -67,12 +74,6 @@ module Legion
 
               def listening?
                 @listening
-              end
-
-              private
-
-              def log
-                Legion::Logging
               end
             end
           end

@@ -3,7 +3,7 @@
 require 'digest/sha2'
 require 'securerandom'
 require 'legion/json'
-require 'legion/extensions/agentic/executive/helpers/goal_policy'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit'
 
 module Legion
@@ -115,7 +115,7 @@ module Legion
 
               lease = SecureRandom.hex(32)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
-              @context[:work_due] = limit[:retry_at] || (now + Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current[:retry_seconds])
+              @context[:work_due] = limit[:retry_at] || (now + Legion::Extensions::Agentic::Executive.settings[:goal_management][:retry_seconds])
               return unless limit[:allowed]
 
               @context[:budget] = limit[:state]

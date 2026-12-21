@@ -8,9 +8,26 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     before do
       result = engine.add_goal(content: 'test goal', domain: :general, priority: 0.5, parent_id: nil, deadline: nil)
       @goal_id = result[:goal][:id]
-      goal = engine.goals[@goal_id]
-      goal.activate!
-      goal.instance_variable_set(:@task_id, 'task-123')
+      engine.activate_goal(goal_id: @goal_id)
+      engine.assign_task_to_goal(goal_id: @goal_id, task_id: 'task-123', runner_mapping: 'TestRunner')
+    end
+
+    it 'rejects duplicate task ownership, invalid IDs and outcomes from a different runner' do
+      other = engine.add_goal(content: 'another goal')[:goal][:id]
+      [nil, false, ' ', 0, 'task-123'].each do |id|
+        expect(engine.assign_task_to_goal(goal_id: other, task_id: id, runner_mapping: 'Other')).to include(success: false)
+      end
+      expect(engine.assign_task_to_goal(goal_id: @goal_id, task_id: 'replacement', runner_mapping: 'Other')).to include(success: false)
+      expect(listener.handle_task_event(task_id: 'task-123', runner_class: 'Other', status: 'task.completed')).to eq(found: false)
+      expect(engine.goals.fetch(@goal_id).status).to eq(:active)
+      expect(engine.goals.fetch(other).task_id).to be_nil
+      expect(listener.handle_task_event(task_id: 'task-123', runner_class: 'TestRunner', status: 'task.completed')).to include(new_status: :completed)
+    end
+
+    it 'does not credit an explicitly rejected business result' do
+      result = listener.handle_task_event(task_id: 'task-123', status: 'task.completed', result: { success: false })
+      expect(result).to include(new_status: :blocked)
+      expect(engine.goals.fetch(@goal_id).progress).to eq(0.0)
     end
 
     it 'completes goal on task.completed' do

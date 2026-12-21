@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/executive/helpers/goal_policy'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 
 module Legion
@@ -20,11 +20,7 @@ module Legion
               STAGES = [PLAN, WORK, VERIFY].freeze
               # Legion::Extensions::Agentic::Integration::Helpers::AnswerContext sends the full title, a newline, then
               # the entire body as a single bounded item, without truncation.
-              PROTOCOL = Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS
-              ITEM_BYTES = PROTOCOL[:item_bytes]
-              BODY_BYTES = PROTOCOL[:body_bytes]
               MIN_BODY = 24
-              MAX_TITLE = PROTOCOL[:title_characters]
               CITATION_GUIDANCE = 'Address the specific need and cite relevant, checkable evidence for every criterion.'
               RETRIES = {
                 'schema'    => 'The previous response did not match the required structure. Return only the declared fields, types and lengths.',
@@ -70,7 +66,9 @@ module Legion
                 stage = step.fetch(:stage).to_s
                 raise ArgumentError, 'invalid pursuit stage' unless STAGES.include?(stage)
 
-                limits = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current[:prompt]
+                values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: values)
+                limits = values[:prompt]
                 need = step.fetch(:need).slice(:kind, :topic, :value)
                 input = { stage: stage, need: need, approach: step.fetch(:approach) }
                 task = TASKS.fetch(stage)
@@ -107,8 +105,11 @@ module Legion
               end
 
               def delivery(limits:, **)
-                "Use 3–#{limits[:title_characters]} characters for the title and #{MIN_BODY}–#{limits[:body_bytes]} characters for the body. " \
-                  "The body must fit #{limits[:body_bytes]} UTF-8 bytes. The title, one newline and the body together must fit #{limits[:item_bytes]} UTF-8 bytes."
+                fields = schema(stage: WORK, limits: limits)[:properties]
+                title = fields[:title][:maxLength]
+                body = fields[:body][:maxLength]
+                "Use 3–#{title} characters for the title and #{MIN_BODY}–#{body} characters for the body. " \
+                  "The body must fit #{body} UTF-8 bytes. The title, one newline and the body together must fit #{limits[:item_bytes]} UTF-8 bytes."
               end
 
               def safe_preferences(rows:, **)
@@ -127,21 +128,24 @@ module Legion
 
               # Stored records use the immutable format. Only a new request or
               # its response is constrained by the operator's current budget.
-              def schema(stage:, limits: PROTOCOL, **)
+              def schema(stage:, limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS, **)
                 detail = limits[:detail_characters]
                 fields = case stage
                          when PLAN
                            { objective: string(minimum: 8, maximum: detail), benefit: string(minimum: 8, maximum: detail),
                              steps: list(minimum: 1, limits: limits), criteria: list(minimum: 1, limits: limits) }
                          when WORK
-                           { title: string(minimum: 3, maximum: limits[:title_characters]), body: string(minimum: MIN_BODY, maximum: limits[:body_bytes]) }
+                           # Allow a newline and the minimum size of the other field.
+                           title = [limits[:title_characters], limits[:item_bytes] - MIN_BODY - 1].min
+                           body = [limits[:body_bytes], limits[:item_bytes] - 4].min
+                           { title: string(minimum: 3, maximum: title), body: string(minimum: MIN_BODY, maximum: body) }
                          when VERIFY
                            { passed: { type: 'boolean' }, quotes: list(minimum: 0, limits: limits), reason: string(minimum: 8, maximum: detail) }
                          end
                 { type: 'object', properties: fields, required: fields.keys.map(&:to_s), additionalProperties: false }
               end
 
-              def list(minimum:, limits: PROTOCOL, **)
+              def list(minimum:, limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS, **)
                 { type: 'array', minItems: minimum, maxItems: limits[:list_items], items: string(minimum: 8, maximum: limits[:list_item_characters]) }
               end
 
@@ -153,7 +157,7 @@ module Legion
                 invalid_reason(stage: stage, data: data).nil?
               end
 
-              def invalid_reason(stage:, data:, limits: PROTOCOL, **)
+              def invalid_reason(stage:, data:, limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS, **)
                 return 'schema' unless STAGES.include?(stage) && data.is_a?(Hash)
 
                 fields = schema(stage: stage, limits: limits).fetch(:properties)
@@ -166,7 +170,7 @@ module Legion
                 nil
               end
 
-              def deliverable?(data:, limits: PROTOCOL, **)
+              def deliverable?(data:, limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS, **)
                 body_bytes = data.fetch(:body).bytesize
                 body_bytes <= limits[:body_bytes] && data.fetch(:title).bytesize + 1 + body_bytes <= limits[:item_bytes]
               end
@@ -178,7 +182,7 @@ module Legion
                 schema(stage: stage)[:required].include?(reason)
               end
 
-              def retry_note(stage:, reason:, limits: PROTOCOL, **)
+              def retry_note(stage:, reason:, limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS, **)
                 raise ArgumentError, 'invalid retry reason' unless valid_retry?(stage: stage, reason: reason)
                 return "#{RETRIES.fetch(reason)} #{delivery(limits: limits)}" if reason == 'delivery'
                 return RETRIES.fetch(reason) if RETRIES.key?(reason)

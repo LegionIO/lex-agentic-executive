@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'working_memory/version'
-require_relative 'working_memory/helpers/constants'
-require_relative 'working_memory/helpers/buffer_item'
-require_relative 'working_memory/helpers/buffer'
-require_relative 'working_memory/runners/working_memory'
-require_relative 'working_memory/client'
+require 'legion/extensions/agentic/executive/working_memory/version'
+require 'legion/extensions/agentic/executive/working_memory/helpers/constants'
+require 'legion/extensions/agentic/executive/working_memory/helpers/buffer_item'
+require 'legion/extensions/agentic/executive/working_memory/helpers/buffer'
+require 'legion/extensions/agentic/executive/working_memory/runners/working_memory'
+require 'legion/extensions/agentic/executive/working_memory/client'
 
 module Legion
   module Extensions

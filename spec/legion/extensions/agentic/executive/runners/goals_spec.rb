@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'legion/extensions/agentic/executive/runners/goals'
 
 RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
-  subject(:runner) { Object.new.extend(described_class) }
+  subject(:runner) { described_class }
 
   let(:extension) { Legion::Extensions::Agentic::Executive }
   let(:cycle) { Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle }
@@ -16,7 +16,21 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
     expect(described_class.skip_routes).to eq([:advance])
     expect(extension.remote_invocable?).to be(false)
     expect(extension.mcp_tools?).to be(false)
-    expect(described_class.definition_for(:advance)).to include(
+  end
+
+  it 'declares the local operation when the host supplies the definition DSL' do
+    declarations = {}
+    dsl = Module.new do
+      define_method(:definition) { |name, **metadata| declarations[name] = metadata }
+    end
+    stub_const('Legion::Extensions::Definitions', dsl)
+    local_runner = stub_const('Legion::Extensions::Agentic::Executive::Runners::Goals', Module.new)
+    load 'legion/extensions/agentic/executive/runners/goals.rb'
+    expect(local_runner.public_instance_methods(false)).to eq([:advance])
+    expect(local_runner.methods(false)).to be_empty
+    expect(local_runner.skip_routes).to eq([:advance])
+    expect(declarations.keys).to eq([:advance])
+    expect(declarations[:advance]).to include(
       remote_invocable: false, mcp_exposed: false,
       inputs: { tick: hash_including(required: true), started_at: hash_including(required: true), prepare_only: hash_including(required: false) }
     )
@@ -27,6 +41,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
     expect(cycle).not_to receive(:new)
     expect(runner.advance(**args)).to eq(success: false, status: :inactive)
     expect(runner.advance(**args, tick: 'bad')).to include(success: false)
+    expect(runner.advance(**args, started_at: ' ')).to eq(success: false, status: :invalid)
     expect(runner.advance(**args, prepare_only: 'false')).to include(success: false)
   end
 
@@ -37,14 +52,22 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
     end
 
     it 'forwards only timing and mode from the job and returns the outcome of Executive' do
-      work = instance_double(cycle)
+      mind = double('active mind')
+      expect(mind).to receive(:prepare_next).once.and_return(status: :prepared, private_body: 'local content')
+      expect(mind).not_to receive(:reserve_work)
       expect(Legion::Gaia).to receive(:with_goal_context).with(tick: 3, started_at: args[:started_at]) do |&operation|
-        operation.call(mind: :active)
+        operation.call(mind: mind, lock: Mutex.new, ready: -> { true }, revision: -> { 'current' },
+                       owner: ->(**) { raise 'unexpected authorization' }, ask: ->(**) { raise 'unexpected inference' })
       end
-      expect(cycle).to receive(:new).with(mind: :active).and_return(work)
-      expect(work).to receive(:call).with(prepare_only: false).and_return(initiative: { status: :planned, stage: 'plan' })
-      result = runner.advance(**args, task_id: 21, owner: 'forged', ask: :forged, mind: 'forged')
-      expect(result).to eq(success: true, status: :planned, initiative: { status: :planned, stage: 'plan' })
+      result = runner.advance(**args, prepare_only: true, task_id: 21, owner: 'forged', ask: :forged, mind: 'forged')
+      expect(result).to eq(success: true, status: :prepared, preparation: { status: :prepared })
+    end
+
+    it 'limits completion data to the stage receipt' do
+      allow(Legion::Gaia).to receive(:with_goal_context).and_return(
+        initiative: { status: :planned, stage: 'plan', request: 'private', claim: 'lease' }, raw: 'private'
+      )
+      expect(runner.advance(**args)).to eq(success: true, status: :planned, initiative: { status: :planned, stage: 'plan' })
     end
 
     it 'does nothing when the tick is no longer current' do

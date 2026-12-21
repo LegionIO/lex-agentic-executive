@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -8,7 +10,10 @@ module Legion
           module Actor
             class Tick < Legion::Extensions::Actors::Every
               def time
-                10
+                seconds = Legion::Extensions::Agentic::Executive.settings[:flexibility][:tick_seconds]
+                raise ArgumentError, 'flexibility.tick_seconds must be a positive integer' unless seconds.is_a?(Integer) && seconds.positive?
+
+                seconds
               end
 
               def use_runner?

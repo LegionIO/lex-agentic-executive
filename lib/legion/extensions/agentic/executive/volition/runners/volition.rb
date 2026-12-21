@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,8 +9,8 @@ module Legion
         module Volition
           module Runners
             module Volition
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex)
+              include Legion::Logging::Helper
+              extend self
 
               def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, **)
                 drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(
@@ -43,7 +45,7 @@ module Legion
                   proactive_outreach: proactive
                 }
 
-                if defined?(@goal_bridge) && @goal_bridge
+                if @goal_bridge
                   bridge_result = @goal_bridge.bridge_intentions(pushed_intentions)
                   result[:bridge_result] = bridge_result
                 end
@@ -121,13 +123,14 @@ module Legion
 
               def volition_status(**)
                 stats = intention_stack.stats
-                drives = Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
+                drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
 
                 {
+                  success:         true,
                   intention_stats: stats,
                   current_drives:  drives,
                   has_will:        stats[:active].positive?,
-                  dominant_drive:  Helpers::DriveSynthesizer.dominant_drive(drives)
+                  dominant_drive:  Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.dominant_drive(drives)
                 }
               end
 
@@ -142,7 +145,7 @@ module Legion
               private
 
               def intention_stack
-                @intention_stack ||= Helpers::IntentionStack.new
+                @intention_stack ||= Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new
               end
 
               def format_intention(intention)
@@ -151,7 +154,7 @@ module Legion
                 {
                   intention_id: intention[:intention_id],
                   drive:        intention[:drive],
-                  drive_label:  Helpers::Intention.drive_label(intention[:drive]),
+                  drive_label:  Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.drive_label(intention[:drive]),
                   domain:       intention[:domain],
                   goal:         intention[:goal],
                   salience:     intention[:salience].round(3),
@@ -173,8 +176,8 @@ module Legion
                 triggers = collect_proactive_triggers(tick_results, partner)
                 return nil if triggers.empty?
 
-                best = triggers.min_by { |t| Helpers::Constants::PRIORITY_ORDER.fetch(t[:priority], 99) }
-                { type: Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
+                best = triggers.min_by { |t| Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PRIORITY_ORDER.fetch(t[:priority], 99) }
+                { type: Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
               end
 
               def collect_proactive_triggers(tick_results, partner)

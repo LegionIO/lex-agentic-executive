@@ -64,7 +64,7 @@ module Legion
               def memory_preference?(row)
                 return false unless row.is_a?(Hash) && row[:kind] == 'preference' && row[:source] == 'explicit'
                 return false unless (row.keys - MEMORY_FIELDS).empty? && owner_matches?(row) && digest?(row[:id]) && ids?(row[:evidence_ids], 6)
-                return false unless %w[standing project].include?(row[:scope]) && supported?(row, policy: @policy[:baseline])
+                return false unless %w[standing project].include?(row[:scope]) && supported?(row, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
 
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: row)
               end
@@ -117,7 +117,7 @@ module Legion
               # the topic/value pairs disclosed to the model, preferring direct settings.
               def prompt_preferences(fact)
                 rows = constraints_for(fact)
-                limit = @policy[:prompt][:max_preferences]
+                limit = @goal_settings[:prompt][:max_preferences]
                 return rows if rows.size <= limit
 
                 direct_ids = @direct.map { |item| item[:id] }

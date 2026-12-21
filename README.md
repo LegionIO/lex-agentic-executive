@@ -83,7 +83,7 @@ Each snapshot retains up to 16 open goals, 16 recent closures, eight evidence ID
 ### Goal settings
 
 Override individual values under `extensions.agentic.executive.goal_management`.
-The host and standalone clients use the same [defaults](lib/legion/extensions/agentic/executive/settings.rb).
+Executive registers [defaults](lib/legion/extensions/agentic/executive/settings.rb) when loaded. Both standalone and hosted clients read the current settings on each review. Partial overrides and reloads preserve sibling extensions and unspecified keys.
 For example, this configuration requires three observations and pauses new work when two reviews are waiting.
 
 ```json
@@ -187,10 +187,16 @@ Changing a relevant preference invalidates pending drafts and stale ready artifa
 
 The `why` field summarizes the evidence and selection basis. The owner-facing view should expose `constraint_count` and keep `constraint_ids` private to the host. A verified artifact reports `review_basis: 'model_and_text_checks'`. Unicode word and character matches supplement the model verdict and exact quote check. They may reject valid paraphrases or miss a semantic mismatch. They cannot establish factual correctness, permission or user benefit.
 
+## Local task feedback
+
+The ordinary goal client can dispatch active leaf goals. MindGrowth runners receive a separate task identity when the host can create one. Executive applies the returned outcome even when the completion event arrives before task assignment. A queued task stays active until its own completion or failure. Local clients such as Volition return their business result directly.
+
+The optional shared goal cache uses `extensions.agentic.executive.goal_cache_ttl`, a positive lifetime in seconds that defaults to 86,400. Private initiative snapshots remain with their caller.
+
 ## Actors
 
 - `Executive::ExecutiveFunction::Actor::Recovery` collects executive function statistics every 30 seconds.
-- `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds.
+- `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds by default. Set `extensions.agentic.executive.flexibility.tick_seconds` to a positive integer before the host starts the timer.
 
 ## Installation
 

@@ -20,6 +20,7 @@ module Legion
                 @goals         = {}
                 @root_goal_ids = []
                 @mutex         = Mutex.new
+                @dispatching   = {}
                 @persistence   = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence.new
                 rehydrate_from_cache
               end
@@ -34,8 +35,8 @@ module Legion
                 end
 
                 prune_if_needed
-                goal = Goal.new(content: content, parent_id: parent_id, domain: domain,
-                                priority: priority, deadline: deadline)
+                goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.new(content: content, parent_id: parent_id, domain: domain,
+                                                                                                 priority: priority, deadline: deadline)
                 @goals[goal.id] = goal
 
                 if parent_id
@@ -188,7 +189,7 @@ module Legion
                 @goals.each_value do |goal|
                   next unless goal.domain == domain && goal.active?
 
-                  times = (boost / Constants::PRIORITY_BOOST).ceil
+                  times = (boost / Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PRIORITY_BOOST).ceil
                   times.times { goal.boost_priority! }
                   persist_goal(goal)
                   adjusted += 1
@@ -198,14 +199,39 @@ module Legion
                 { adjusted: adjusted, domain: domain, boost: boost }
               end
 
-              def assign_task_to_goal(goal_id:, task_id:, runner_mapping:)
-                goal = @goals[goal_id]
-                return { success: false, error: "goal #{goal_id} not found" } unless goal
+              def assign_task_to_goal(goal_id:, task_id:, runner_mapping:, **)
+                @mutex.synchronize do
+                  goal = @goals[goal_id]
+                  return { success: false, error: "goal #{goal_id} not found" } unless goal
+                  return { success: false, error: :invalid_task } unless task_id?(task_id)
+                  return { success: false, error: :terminal_goal } if goal.completed? || goal.status == :abandoned
+                  return { success: false, error: :task_assigned } if goal.task_id && [goal.task_id, goal.runner_mapping] != [task_id, runner_mapping]
+                  return { success: false, error: :task_assigned } if @goals.values.any? { |other| other != goal && other.task_id == task_id }
 
-                goal.assign_task!(task_id: task_id, runner_mapping: runner_mapping)
-                persist_goal(goal)
-                log.debug "[goal_management] assign_task goal=#{goal_id} task_id=#{task_id}"
-                { success: true, goal_id: goal_id, task_id: task_id }
+                  goal.assign_task!(task_id: task_id, runner_mapping: runner_mapping)
+                  persist_goal(goal)
+                  { success: true, goal_id: goal_id, task_id: task_id }
+                end
+              end
+
+              def dispatch_leaf(goal_id:, dispatcher:, **)
+                goal = @mutex.synchronize do
+                  candidate = @goals[goal_id]
+                  return unless candidate&.active? && candidate.leaf? && !candidate.task_id && !@dispatching[goal_id]
+
+                  @dispatching[goal_id] = true
+                  candidate
+                end
+
+                # Runner emits its terminal event before returning the generated task ID.
+                # Keep the event lock free during invocation and consume the returned outcome once.
+                begin
+                  dispatch = dispatcher.dispatch_goal(goal: goal.to_h)
+                  record_dispatch(goal, dispatch) if dispatch[:dispatched]
+                  dispatch
+                ensure
+                  @mutex.synchronize { @dispatching.delete(goal_id) }
+                end
               end
 
               def decay_all_priorities!
@@ -215,33 +241,17 @@ module Legion
                 { decayed: inactive.size }
               end
 
-              def update_from_task_event(task_id:, status:, result: nil, **)
-                return { found: false } if task_id.nil?
+              def update_from_task_event(task_id:, status:, result: nil, runner_class: nil, **)
+                return { found: false } unless task_id?(task_id)
 
                 @mutex.synchronize do
-                  goal = @goals.values.find { |g| g.task_id == task_id }
-                  return { found: false } unless goal
-                  if %i[completed abandoned].include?(goal.status)
-                    return { found: true, goal_id: goal.id, new_status: goal.status, progress: goal.progress,
-                             ignored: :terminal_goal }
-                  end
+                  matches = @goals.values.select { |candidate| candidate.task_id == task_id }
+                  return { found: false } unless matches.one?
 
-                  case status
-                  when 'task.completed'
-                    goal.advance_progress!(1.0 - goal.progress)
-                    goal.complete! if goal.progress >= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PROGRESS_THRESHOLD
-                    propagate_progress_to_parent(goal.id) if goal.parent_id
-                    persist_goal(goal)
-                    log.info "[goal_engine] task completed transition=#{goal.status}"
-                    { found: true, goal_id: goal.id, new_status: goal.status, progress: goal.progress }
-                  when 'task.exception', 'task.failed'
-                    goal.block!
-                    persist_goal(goal)
-                    log.info "[goal_engine] task failed transition=#{goal.status}"
-                    { found: true, goal_id: goal.id, new_status: goal.status, error: result }
-                  else
-                    { found: true, goal_id: goal.id, unhandled_status: status }
-                  end
+                  goal = matches.first
+                  return { found: false } if runner_class && goal.runner_mapping != runner_class.to_s
+
+                  apply_outcome(goal, status, result)
                 end
               end
 
@@ -266,6 +276,59 @@ module Legion
               end
 
               private
+
+              def task_id?(value)
+                (value.is_a?(String) && !value.strip.empty?) || (value.is_a?(Integer) && value.positive?)
+              end
+
+              def record_dispatch(goal, dispatch)
+                task_id = dispatch[:task_id]
+                status = dispatch[:result][:status] if dispatch[:result].is_a?(Hash)
+                if task_id
+                  assigned = assign_task_to_goal(goal_id: goal.id, task_id: task_id, runner_mapping: dispatch[:runner_mapping])
+                  return unless assigned[:success]
+                end
+
+                # A queued task remains active. Synchronous clients return business
+                # data without a task ID, while Runner supplies the destination status.
+                return if status && !%w[task.completed task.exception task.failed task.blocked task.expired].include?(status)
+
+                @mutex.synchronize do
+                  next unless goal.task_id == task_id && goal.active?
+
+                  dispatch[:success] ? complete_from_execution(goal) : block_from_execution(goal)
+                end
+              end
+
+              def apply_outcome(goal, status, result)
+                if goal.completed? || goal.status == :abandoned
+                  return { found: true, goal_id: goal.id, new_status: goal.status, progress: goal.progress, ignored: :terminal_goal }
+                end
+
+                case status
+                when 'task.completed'
+                  return block_from_execution(goal, result) if result.is_a?(Hash) && result[:success] == false
+
+                  complete_from_execution(goal)
+                when 'task.exception', 'task.failed', 'task.blocked', 'task.expired'
+                  block_from_execution(goal, result)
+                else
+                  { found: true, goal_id: goal.id, unhandled_status: status }
+                end
+              end
+
+              def complete_from_execution(goal)
+                if goal.complete!
+                  propagate_progress_to_parent(goal.id) if goal.parent_id
+                  persist_goal(goal)
+                end
+                { found: true, goal_id: goal.id, new_status: goal.status, progress: goal.progress }
+              end
+
+              def block_from_execution(goal, result = nil)
+                persist_goal(goal) if goal.block!
+                { found: true, goal_id: goal.id, new_status: goal.status, error: result }
+              end
 
               def persist_goal(goal)
                 @persistence.save_goal(goal.to_h)
@@ -322,7 +385,9 @@ module Legion
               end
 
               def conflict_label(score)
-                Constants::CONFLICT_LABELS.find { |l| l[:range].cover?(score) }&.fetch(:label, :none) || :none
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::CONFLICT_LABELS.find do |l|
+                  l[:range].cover?(score)
+                end&.fetch(:label, :none) || :none
               end
 
               def build_tree(goal_id)

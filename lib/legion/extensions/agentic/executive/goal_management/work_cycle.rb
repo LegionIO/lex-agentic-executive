@@ -96,7 +96,15 @@ module Legion
                 system = request[:system]
                 schema = request[:schema]
                 system.is_a?(String) && system.valid_encoding? && !system.strip.empty? &&
-                  schema.is_a?(Hash) && schema.fetch(:properties, {}).is_a?(Hash)
+                  valid_schema?(schema)
+              end
+
+              def valid_schema?(schema)
+                return false unless schema.is_a?(Hash) && schema[:type] == 'object' && schema[:additionalProperties] == false
+
+                fields = schema[:properties]
+                fields.is_a?(Hash) && !fields.empty? && schema[:required] == fields.keys.map(&:to_s) &&
+                  fields.values.all? { |field| field.is_a?(Hash) && %w[string array boolean].include?(field[:type]) }
               end
 
               # The three supported response schemas contain text, lists of
@@ -105,13 +113,13 @@ module Legion
                 return false unless data.is_a?(Hash) && !data.empty?
 
                 fields = schema[:properties]
-                return false if fields && (data.size != fields.size || (data.keys - fields.keys).any?)
+                return false if data.size != fields.size || (data.keys - fields.keys).any?
 
                 data.all? do |key, value|
-                  case value
-                  when String then safe_text?(value)
-                  when Array then value.all? { |item| safe_text?(item) }
-                  when true, false then key == :passed
+                  case fields.fetch(key)[:type]
+                  when 'string' then value.is_a?(String) && safe_text?(value)
+                  when 'array' then value.is_a?(Array) && value.all? { |item| item.is_a?(String) && safe_text?(item) }
+                  when 'boolean' then key == :passed && [true, false].include?(value)
                   else false
                   end
                 end

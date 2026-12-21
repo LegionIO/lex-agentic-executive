@@ -2,7 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
-require 'legion/extensions/agentic/executive/helpers/goal_policy'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
@@ -41,7 +41,8 @@ module Legion
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
 
-                @policy = Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current
+                @goal_settings = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: @goal_settings)
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
@@ -82,10 +83,10 @@ module Legion
                 return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
 
-                supported?(fact, policy: @policy[:baseline])
+                supported?(fact, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
               end
 
-              def supported?(fact, policy: @policy)
+              def supported?(fact, policy: @goal_settings)
                 confidence = fact[:confidence]
                 return false unless (confidence.is_a?(Integer) || confidence.is_a?(Float)) && confidence.finite? && confidence.between?(0, 1)
 
@@ -163,13 +164,13 @@ module Legion
               end
 
               def needs
-                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= @policy[:max_waiting]
+                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= @goal_settings[:max_waiting]
 
                 used = @state[:goals].map { |goal| goal[:source] }
                 @facts.values.select { |fact| supported?(fact) }
                       .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
                       .uniq { |fact| fingerprint(fact) }
-                      .sort_by { |fact| -fact[:confidence] }.first(@policy[:candidate_limit])
+                      .sort_by { |fact| -fact[:confidence] }.first(@goal_settings[:candidate_limit])
                       .map do |fact|
                   fact.slice(:id, :kind, :source, :confidence, :evidence_ids).merge(
                     scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
@@ -240,9 +241,9 @@ module Legion
 
               # Pause work without inventing a failure or changing a receipt.
               def permitted_step?(goal)
-                return false unless goal[:attempts] < @policy[:attempt_limit] && supported?(@facts.fetch(goal[:need_id]))
+                return false unless goal[:attempts] < @goal_settings[:attempt_limit] && supported?(@facts.fetch(goal[:need_id]))
 
-                fits_prompt?(plan: goal[:plan], artifact: goal[:draft], note: goal[:note], limits: @policy[:prompt])
+                fits_prompt?(plan: goal[:plan], artifact: goal[:draft], note: goal[:note], limits: @goal_settings[:prompt])
               end
 
               def receive(event)
@@ -266,7 +267,7 @@ module Legion
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
-                invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @policy[:prompt])
+                invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @goal_settings[:prompt])
                 return retry_or_block(goal, invalid) if invalid
                 return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && echo?(goal, data)
 

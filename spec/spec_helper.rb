@@ -11,18 +11,6 @@ require 'legion/transport/helper'
 
 module Legion
   module Extensions
-    # Record the declarations that would be read by the host's runner builder.
-    module Definitions
-      def definition(function, **metadata)
-        @definitions ||= {}
-        @definitions[function] = metadata
-      end
-
-      def definition_for(function)
-        @definitions.fetch(function)
-      end
-    end
-
     module Helpers
       module Lex
         include Legion::Logging::Helper
@@ -37,11 +25,11 @@ module Legion
 
     module Actors
       class Every
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
 
       class Once
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
     end
   end
@@ -56,17 +44,7 @@ RSpec.shared_context 'with Executive goal settings' do
   let(:policy) { {} }
 
   around do |example|
-    extensions = Legion::Settings[:extensions]
-    present = extensions.key?(:agentic)
-    previous = extensions[:agentic]
-    extensions[:agentic] = { executive: { goal_management: policy } }
-    example.run
-  ensure
-    if present
-      extensions[:agentic] = previous
-    else
-      extensions.delete(:agentic)
-    end
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { goal_management: policy } } }) { example.run }
   end
 end
 

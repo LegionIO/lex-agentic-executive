@@ -3,17 +3,54 @@
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence do
   let(:persistence) { described_class.new(namespace: 'test_goals') }
 
-  before do
-    stub_const('Legion::Cache', Class.new do
-      def self.connected? = true
-      def self.get(key) = (@store ||= {})[key]
-      def self.set(key, value, **_opts) = ((@store ||= {})[key] = value)
-      def self.set_sync(key, value, **_opts) = ((@store ||= {})[key] = value)
-      def self.delete(key, **_opts) = (@store ||= {}).delete(key)
-      def self.delete_sync(key) = (@store ||= {}).delete(key)
-      def self.flush = (@store = {})
-    end)
-    Legion::Cache.flush
+  around do |example|
+    previous = ENV.fetch('LEGION_MODE', nil)
+    ENV['LEGION_MODE'] = 'lite'
+    Legion::Cache.setup
+    raise 'Expected isolated in-memory cache' unless Legion::Cache.using_memory?
+
+    example.run
+  ensure
+    Legion::Cache.shutdown
+    ENV['LEGION_MODE'] = previous
+  end
+
+  it 'uses the native TTL from the gem namespace and reports failed writes' do
+    expect(persistence.cache_default_ttl).to eq(86_400)
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { goal_cache_ttl: 20 } } }) do
+      expect(persistence.cache_default_ttl).to eq(20)
+      expect(persistence.save_goal({ id: 'g-ttl' })).to be_truthy
+    end
+    expect(persistence.cache_default_ttl).to eq(86_400)
+    allow(persistence).to receive(:cache_set).and_return(false)
+    expect(persistence.save_goal({ id: 'g-failed' })).to be(false)
+    expect(persistence.load_all.keys).to eq(['g-ttl'])
+  end
+
+  it 'rehydrates deadlines and goals through a native in-memory cache' do
+    engine = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
+    id = engine.add_goal(content: 'example', deadline: Time.now - 30)[:goal][:id]
+    restored = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
+    expect(restored.overdue_goals.map(&:id)).to eq([id])
+    expect(restored.goal_tree(goal_id: id)[:tree]).to include(content: 'example', overdue: true)
+  end
+
+  it 'does not reissue an intention after restoring the serialized bridge' do
+    client = Legion::Extensions::Agentic::Executive::GoalManagement::Client.new
+    bridge = Legion::Extensions::Agentic::Executive::Volition::Helpers::GoalBridge
+    intention = { drive: :curiosity, domain: :research, goal: 'review source', salience: 0.6, state: :active }
+    expect(bridge.new(goal_client: client).bridge_intentions([intention])).to include(bridged: 1)
+    expect(bridge.new(goal_client: client).bridge_intentions([intention])).to include(bridged: 0, duplicates: 1)
+  end
+
+  it 'reports invalid JSON without leaking the stored payload' do
+    persistence.cache_set('test_goals:goal:invalid', 'private-example broken record')
+    expect(persistence).to receive(:handle_exception) do |error, level:, operation:, **|
+      expect(operation).to eq(:load_goal)
+      expect(level).to eq(:warn)
+      expect(Marshal.dump(error)).not_to include('private-example')
+    end
+    expect(persistence.load_goal('invalid')).to be_nil
   end
 
   describe '#save_goal / #load_goal' do
@@ -90,7 +127,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   end
 
   describe 'when cache unavailable' do
-    before { allow(Legion::Cache).to receive(:connected?).and_return(false) }
+    before { Legion::Cache.shutdown }
 
     it 'returns nil on load_goal' do
       expect(persistence.load_goal('g-001')).to be_nil

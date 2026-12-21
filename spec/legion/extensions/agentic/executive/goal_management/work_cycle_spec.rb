@@ -8,7 +8,11 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   let(:lock) { Monitor.new }
   let(:state) { { ready: true, revision: 'v1', owner: 'owner', current: true } }
   let(:mind) { double('local mind') }
-  let(:request) { { system: 'Plan the next check.', input: { text: 'local only' }, schema: {} } }
+  let(:request) do
+    Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(
+      step: { stage: 'plan', need: { kind: 'need', topic: 'local only', value: 'Review the sample.' }, approach: 'draft' }
+    )
+  end
   let(:claim) { { owner: 'owner', request: request } }
   let(:stage) { { status: :planned, stage: 'plan' } }
   let(:calls) { [] }
@@ -18,7 +22,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
 
       calls << request
       state[:during]&.call
-      { success: true, data: { text: 'Prepare a small sample.' } }
+      { success: true, data: { objective: 'Review a small sample.', benefit: 'Find missing entries.',
+                               steps: ['Compare the first two entries.'], criteria: ['Each entry has a date.'] } }
     end
   end
   let(:cycle) do

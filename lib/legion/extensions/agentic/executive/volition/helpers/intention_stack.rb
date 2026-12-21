@@ -32,7 +32,7 @@ module Legion
               end
 
               def active
-                @intentions.select { |i| Intention.active?(i) }
+                @intentions.select { |i| Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def top
@@ -40,11 +40,11 @@ module Legion
               end
 
               def by_drive(drive)
-                @intentions.select { |i| i[:drive] == drive.to_sym && Intention.active?(i) }
+                @intentions.select { |i| i[:drive] == drive.to_sym && Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def by_domain(domain)
-                @intentions.select { |i| i[:domain] == domain.to_sym && Intention.active?(i) }
+                @intentions.select { |i| i[:domain] == domain.to_sym && Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def find(intention_id)
@@ -79,12 +79,12 @@ module Legion
 
               def decay_all
                 @intentions.each do |intention|
-                  next unless Intention.active?(intention)
+                  next unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(intention)
 
-                  updated = Intention.decay(intention)
+                  updated = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.decay(intention)
                   intention.merge!(updated)
 
-                  intention[:state] = :expired if Intention.expired?(intention)
+                  intention[:state] = :expired if Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.expired?(intention)
                 end
 
                 expired_count = @intentions.count { |i| i[:state] == :expired }
@@ -96,7 +96,7 @@ module Legion
                 intention = find(intention_id)
                 return :not_found unless intention
 
-                updated = Intention.reinforce(intention, amount: amount)
+                updated = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.reinforce(intention, amount: amount)
                 intention.merge!(updated)
                 sort!
                 :reinforced
@@ -130,7 +130,7 @@ module Legion
 
               def duplicate?(intention)
                 @intentions.any? do |existing|
-                  Intention.active?(existing) &&
+                  Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(existing) &&
                     existing[:drive] == intention[:drive] &&
                     existing[:domain] == intention[:domain] &&
                     existing[:goal] == intention[:goal]

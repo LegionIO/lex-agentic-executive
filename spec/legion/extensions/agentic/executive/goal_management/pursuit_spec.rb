@@ -764,6 +764,9 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     end
 
     it 'fails closed on a corrupt private snapshot or a modified verified artifact' do
+      pending = new_goal[:snapshot]
+      replaced = pending[:goals].first.merge(approach: 'external_task')
+      expect(valid_context?(snapshot: pending.merge(goals: [replaced]))).to be(false)
       record = ready[:snapshot][:goals].first
       [record.merge(approach: 'other'), record.merge(draft: artifact.merge(body: "#{artifact[:body]} ¿Qué?")),
        record.merge(history: []), record.merge(attempts: 13), record.merge(stage: 'plan')].each do |bad|

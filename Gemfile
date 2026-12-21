@@ -8,6 +8,7 @@ gemspec
 companions = File.expand_path('.ci-dependencies', __dir__)
 
 {
+  'legion-data'         => '../../legion-data',
   'lex-agentic-defense' => '../lex-agentic-defense',
   'lex-mesh'            => '../../extensions/lex-mesh',
   'lex-privatecore'     => '../../extensions/lex-privatecore'

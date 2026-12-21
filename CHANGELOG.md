@@ -3,9 +3,14 @@
 ## [0.2.7] - 2026-12-18
 
 ### Fixed
+- Load Executive defaults once through Legion Settings and preserve partial overrides, independent request profiles and reloads without mutating caller data.
+- Restore standalone loading of the full extension. Keep model inputs, drafts and claims out of task receipts and validate structured responses against the expected field types.
+- Bind feedback to a unique task and destination. Handle synchronous results that arrive before assignment, prevent overlapping leaf dispatch and leave queued tasks pending.
+- Use the native shared cache for ordinary goals, recover deadlines and suppress duplicate intention bridges after a restart.
 - Register the cognitive flexibility timer under `Flexibility::Actor::Tick` so the host discovers and dispatches it.
 
 ### Changed
+- Configure the flexibility timer and shared goal cache lifetime under `extensions.agentic.executive.flexibility.tick_seconds` and `extensions.agentic.executive.goal_cache_ttl`.
 - Configure goal priorities, evidence requirements, candidate and review limits, attempt budgets, retry delays and grounding stop words under `extensions.agentic.executive.goal_management`. Settings changes preserve existing snapshots and issued lease deadlines.
 - Limit admissions and evidence shown in the agenda without shortening replay or withdrawal history. Apply `goal_management.prompt` budgets to preferences, response schemas, delivery bytes and retry instructions.
 - Keep the local route policy in a separate helper so only `advance` is registered as a goal operation.
@@ -14,6 +19,7 @@
 - Keep reservation, inference and completion in Executive. Preserve original exceptions and report deferred or stale work separately from successful progress.
 
 ### Dependencies
+- Require `lex-mesh` 0.4.12 or later for typed preference normalization.
 - Require `legion-settings` 1.4.5 or later to merge nested defaults for hosted and standalone clients.
 
 ## [0.2.6] - 2026-12-18

@@ -27,7 +27,8 @@ module Legion
                 goal.instance_variable_set(:@priority, hash[:priority]&.to_f || 0.5)
                 goal.instance_variable_set(:@progress, (hash[:progress] || 0.0).to_f)
                 goal.instance_variable_set(:@domain, hash[:domain]&.to_sym || :general)
-                goal.instance_variable_set(:@deadline, hash[:deadline])
+                deadline = hash[:deadline]
+                goal.instance_variable_set(:@deadline, deadline.is_a?(String) ? Time.parse(deadline) : deadline)
                 goal.instance_variable_set(:@task_id, hash[:task_id])
                 goal.instance_variable_set(:@runner_mapping, hash[:runner_mapping])
                 goal.instance_variable_set(:@created_at, hash[:created_at] ? Time.parse(hash[:created_at].to_s) : Time.now)

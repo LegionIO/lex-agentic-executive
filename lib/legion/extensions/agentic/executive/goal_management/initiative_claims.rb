@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/executive/helpers/goal_policy'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 
 module Legion
   module Extensions
@@ -25,7 +25,9 @@ module Legion
                 next unless context
 
                 if block_given? && !yield(state[:owner])
-                  context[:work_due] = now + Legion::Extensions::Agentic::Executive::Helpers::GoalPolicy.current[:retry_seconds]
+                  values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                  Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: values)
+                  context[:work_due] = now + values[:retry_seconds]
                   next
                 end
 

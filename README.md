@@ -189,8 +189,8 @@ The `why` field summarizes the evidence and selection basis. The owner-facing vi
 
 ## Actors
 
-- `Executive::ExecutiveFunction::Actors::Recovery` — interval actor, runs executive function recovery cycle
-- `Executive::Flexibility::Actors::Tick` — interval actor, processes cognitive flexibility tick
+- `Executive::ExecutiveFunction::Actor::Recovery` collects executive function statistics every 30 seconds.
+- `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds.
 
 ## Installation
 

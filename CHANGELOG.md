@@ -1,6 +1,10 @@
 # Changelog
 
 ## [0.2.7] - 2026-12-18
+
+### Fixed
+- Register the cognitive flexibility timer under `Flexibility::Actor::Tick` so the host discovers and dispatches it.
+
 ### Changed
 - Configure goal priorities, evidence requirements, candidate and review limits, attempt budgets, retry delays and grounding stop words under `extensions.agentic.executive.goal_management`. Settings changes preserve existing snapshots and issued lease deadlines.
 - Limit admissions and evidence shown in the agenda without shortening replay or withdrawal history. Apply `goal_management.prompt` budgets to preferences, response schemas, delivery bytes and retry instructions.

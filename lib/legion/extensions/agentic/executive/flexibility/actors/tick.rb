@@ -5,7 +5,7 @@ module Legion
     module Agentic
       module Executive
         module Flexibility
-          module Actors
+          module Actor
             class Tick < Legion::Extensions::Actors::Every
               def time
                 10

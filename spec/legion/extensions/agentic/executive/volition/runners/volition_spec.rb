@@ -332,4 +332,21 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
       expect(result).not_to have_key(:bridge_result)
     end
   end
+
+  it 'uses configured urgency, history and outreach priorities without overriding partner boundaries' do
+    values = { absorption: { critical: 0.7, per_domain: 0 }, history_limit: 0, insight_threshold: 3, priority_order: { low: 0 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: values } } }) do
+      response = client.form_absorption_intention(domains_at_risk: %w[review planning], severity: :critical)
+      expect(response).to include(success: true, salience: 0.7)
+      expect(client.intention_history[:count]).to eq(0)
+      expect(client.intention_history(limit: 1)[:count]).to eq(1)
+      tick = { dream_reflection: { insight: 'brief insight' } }
+      partner = { absence_exceeds_pattern: true }
+      outreach = client.form_intentions(tick_results: tick, bond_state: { partner_bond: partner })
+      expect(outreach.dig(:proactive_outreach, :trigger, :reason)).to eq(:insight)
+      blocked = client.form_intentions(tick_results: tick, bond_state: { partner_bond: partner.merge(style: :avoidant) })
+      expect(blocked[:proactive_outreach]).to be_nil
+    end
+    expect(client.intention_history[:count]).to eq(1)
+  end
 end

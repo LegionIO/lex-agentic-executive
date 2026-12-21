@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Executive::Flexibility::Helpers::TaskSet do
   subject(:ts) { described_class.new(id: :set_one, name: 'sort_by_color', domain: :visual) }
 
-  let(:constants) { Legion::Extensions::Agentic::Executive::Flexibility::Helpers::Constants }
+  let(:defaults) { Legion::Extensions::Agentic::Executive.settings[:flexibility] }
 
   describe '#initialize' do
     it 'sets id, name, and domain' do
@@ -29,7 +29,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Flexibility::Helpers::Tas
     end
 
     it 'enforces MAX_RULES_PER_SET' do
-      constants::MAX_RULES_PER_SET.times do |i|
+      defaults[:max_rules_per_set].times do |i|
         ts.add_rule(type: :if_then, condition: :"c_#{i}", action: :"a_#{i}")
       end
       expect(ts.add_rule(type: :if_then, condition: :overflow, action: :x)).to be_nil
@@ -73,7 +73,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Flexibility::Helpers::Tas
     end
 
     it 'returns true above threshold' do
-      ts.activation = constants::PERSEVERATION_THRESHOLD + 0.1
+      ts.activation = defaults[:perseveration_threshold] + 0.1
       expect(ts.dominant?).to be true
     end
   end

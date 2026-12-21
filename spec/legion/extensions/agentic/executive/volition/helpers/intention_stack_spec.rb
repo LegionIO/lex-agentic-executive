@@ -21,14 +21,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Helpers::Intent
     end
 
     it 'rejects when at capacity' do
-      Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS.times do |i|
+      Legion::Extensions::Agentic::Executive.settings[:volition][:max_intentions].times do |i|
         stack.push!(intention: make_intention(goal: "goal #{i}"))
       end
       expect(stack.push!(intention: make_intention(goal: 'overflow'))).to eq(:capacity_full)
     end
 
     it 'reclaims completed history at capacity without losing pending commitments' do
-      limit = Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS
+      limit = Legion::Extensions::Agentic::Executive.settings[:volition][:max_intentions]
       intentions = Array.new(limit) { |i| make_intention(goal: "goal #{i}") }
       intentions.each { |intention| stack.push!(intention: intention) }
       stack.complete!(intention_id: intentions.first[:intention_id])
@@ -140,6 +140,46 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Helpers::Intent
       expect(stats[:active]).to eq(2)
       expect(stats[:by_drive][:curiosity]).to eq(1)
       expect(stats[:top_intention][:goal]).to eq('c1')
+    end
+  end
+
+  describe 'live intention limits' do
+    it 'respects zero capacity and only reclaims completed entries when a replacement fits' do
+      items = Array.new(3) { |i| make_intention(goal: "goal #{i}") }
+      items.each { |intention| stack.push!(intention: intention) }
+      stack.complete!(intention_id: items.first[:intention_id])
+      stack.suspend!(intention_id: items.last[:intention_id])
+      replacement = make_intention(goal: 'new')
+      [0, 2].each do |limit|
+        Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: { max_intentions: limit } } } }) do
+          expect(stack.push!(intention: replacement)).to eq(:capacity_full)
+          expect(stack.size).to eq(3)
+        end
+      end
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: { max_intentions: 3 } } } }) do
+        expect(stack.push!(intention: replacement)).to eq(:pushed)
+        expect(stack.intentions).to contain_exactly(items[1], items[2], replacement)
+      end
+      expect(stack.push!(intention: make_intention(goal: 'again'))).to eq(:pushed)
+    end
+
+    it 'uses the current floor, decay, lifetime and reinforcement for existing intentions' do
+      item = make_intention(salience: 0.4)
+      stack.push!(intention: item)
+      limits = { intention_floor: 0, intention_decay: 0, max_intention_age: 2, reinforcement: 0.3 }
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: limits } } }) do
+        expect(stack.decay_all).to eq(0)
+        expect(item[:salience]).to eq(0.4)
+        stack.reinforce(item[:intention_id])
+        expect(item[:salience]).to eq(0.7)
+        expect(stack.decay_all).to eq(1)
+        expect(stack.size).to eq(0)
+      end
+      stack.push!(intention: make_intention(goal: 'other', salience: 0.4))
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: { intention_floor: 0.5 } } } }) do
+        expect(stack.decay_all).to eq(1)
+        expect(stack.size).to eq(0)
+      end
     end
   end
 end

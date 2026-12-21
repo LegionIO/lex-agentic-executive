@@ -10,6 +10,8 @@
 - Register the cognitive flexibility timer under `Flexibility::Actor::Tick` so the host discovers and dispatches it.
 
 ### Changed
+- Read ordinary goal limits, priority adjustments, report thresholds and query size from `extensions.agentic.executive.goal_management`. Explicit inputs and saved priorities take precedence.
+- Use native `volition`, `working_memory` and `flexibility` settings for intention and buffer capacity, weighting, decay, rehearsal and task switching. Preserve suspended intentions when capacity falls and honor zero budgets without updating stored private receipts.
 - Configure the flexibility timer and shared goal cache lifetime under `extensions.agentic.executive.flexibility.tick_seconds` and `extensions.agentic.executive.goal_cache_ttl`.
 - Configure goal priorities, evidence requirements, candidate and review limits, attempt budgets, retry delays and grounding stop words under `extensions.agentic.executive.goal_management`. Settings changes preserve existing snapshots and issued lease deadlines.
 - Limit admissions and evidence shown in the agenda without shortening replay or withdrawal history. Apply `goal_management.prompt` budgets to preferences, response schemas, delivery bytes and retry instructions.

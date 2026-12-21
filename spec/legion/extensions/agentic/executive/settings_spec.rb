@@ -84,18 +84,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive, '.settings' do
       Tempfile.create(['goals', '.json']) do |file|
         write = lambda do |limit|
           goals = { min_support: limit, prompt: { max_preferences: 0 } }
-          branches = { executive: { goal_management: goals }, other: { enabled: false } }
+          executive = { goal_management: goals, volition: { drive_weights: { curiosity: 0 } }, working_memory: { capacity: limit } }
+          branches = { executive: executive, other: { enabled: false } }
           File.write(file.path, Legion::JSON.dump({ extensions: { agentic: branches } }))
         end
         write.call(3)
         Legion::Settings.load(config_file: file.path)
         require 'legion/extensions/agentic/executive/goal_management'
+        require 'legion/extensions/agentic/executive'
+        memory = Legion::Extensions::Agentic::Executive::WorkingMemory::Client.new
         [3, 4].each do |limit|
           if limit == 4
             write.call(limit)
             Legion::Settings.reload!
           end
           values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+          abort 'stale buffer capacity' unless memory.working_memory_stats[:capacity] == limit
+          drives = Legion::Extensions::Agentic::Executive.settings[:volition][:drive_weights]
+          abort 'incorrect nested drive values' unless drives.values_at(:curiosity, :urgency) == [0, 0.2]
           abort 'wrong support threshold' unless values[:min_support] == limit
           abort 'incomplete prompt limits' unless values[:prompt].values_at(:max_preferences, :body_bytes) == [0, 3500]
           abort 'sibling changed' unless Legion::Settings[:extensions][:agentic][:other][:enabled] == false
@@ -104,8 +110,6 @@ RSpec.describe Legion::Extensions::Agentic::Executive, '.settings' do
           result = Legion::Extensions::Agentic::Executive::GoalManagement.deliberate(agent_id: 'reader', identity: 'one', signals: signals)
           abort 'stale settings' unless result[:selected].nil? == (limit == 4)
         end
-        require 'legion/extensions/agentic/executive'
-        memory = Legion::Extensions::Agentic::Executive::WorkingMemory::Client.new
         abort 'host required' unless memory.working_memory_stats[:success]
       end
     RUBY

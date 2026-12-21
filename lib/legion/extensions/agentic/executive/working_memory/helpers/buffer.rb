@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+require 'legion/extensions/agentic/executive/working_memory/helpers/constants'
+require 'legion/extensions/agentic/executive/working_memory/helpers/buffer_item'
+
 module Legion
   module Extensions
     module Agentic
@@ -13,8 +17,12 @@ module Legion
                 @items = []
               end
 
-              def store(content:, buffer_type: :episodic, priority: :normal, tags: [])
-                item = BufferItem.new(content: content, buffer_type: buffer_type, priority: priority, tags: tags)
+              def store(content:, buffer_type: :episodic, priority: :normal, tags: [], **)
+                return if capacity.zero?
+
+                item = Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::BufferItem.new(
+                  content: content, buffer_type: buffer_type, priority: priority, tags: tags
+                )
                 @items << item
                 evict_if_over_capacity
                 item
@@ -54,21 +62,29 @@ module Legion
               end
 
               def current_load
-                return 0.0 if capacity.zero?
+                slots = capacity
+                return 0.0 if slots.zero?
 
-                (@items.size.to_f / capacity).clamp(0.0, 1.0)
+                (@items.size.to_f / slots).clamp(0.0, 1.0)
               end
 
               def load_level
                 load = current_load
-                Constants::LOAD_LEVELS.each do |level, threshold|
-                  return level if load >= threshold
-                end
-                :idle
+                levels = Legion::Extensions::Agentic::Executive.settings[:working_memory][:load_levels]
+                Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::LOAD_LABELS.find { |label| load >= levels[label] } || :idle
               end
 
               def capacity
-                Constants::CAPACITY + chunk_bonus
+                values = Legion::Extensions::Agentic::Executive.settings[:working_memory]
+                base = values[:capacity]
+                bonus = values[:chunk_bonus]
+                unless [base, bonus].all? { |value| value.is_a?(Integer) && !value.negative? }
+                  raise ArgumentError, 'working_memory.capacity and chunk_bonus must be nonnegative integers'
+                end
+                return 0 if base.zero?
+
+                chunked = @items.group_by { |item| item.tags.first }.count { |_, group| group.size > 1 }
+                base + [chunked, bonus].min
               end
 
               def available_slots
@@ -100,20 +116,23 @@ module Legion
 
               private
 
-              def chunk_bonus
-                chunked = @items.group_by { |i| i.tags.first }.count { |_, group| group.size > 1 }
-                [chunked, Constants::CHUNK_BONUS].min
-              end
-
               def evict_if_over_capacity
                 return unless @items.size > capacity
 
                 @items.sort_by!(&:activation)
-                @items.shift(@items.size - capacity)
+                # Removing items can also remove a chunk and reduce available capacity.
+                @items.size.times do
+                  excess = @items.size - capacity
+                  break unless excess.positive?
+
+                  @items.shift(excess)
+                end
               end
 
               def items_by_type
-                Constants::BUFFER_TYPES.to_h { |t| [t, @items.count { |i| i.buffer_type == t }] }
+                Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::BUFFER_TYPES.to_h do |type|
+                  [type, @items.count { |item| item.buffer_type == type }]
+                end
               end
             end
           end

@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+require 'legion/extensions/agentic/executive/flexibility/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +10,10 @@ module Legion
         module Flexibility
           module Helpers
             class TaskSet
-              include Constants
-
               attr_reader :id, :name, :domain, :rules, :created_at, :use_count
               attr_accessor :activation
 
-              def initialize(id:, name:, domain: :general, activation: 0.5)
+              def initialize(id:, name:, domain: :general, activation: Legion::Extensions::Agentic::Executive.settings[:flexibility][:default_activation], **)
                 @id         = id
                 @name       = name
                 @domain     = domain
@@ -22,30 +23,30 @@ module Legion
                 @use_count  = 0
               end
 
-              def add_rule(type:, condition:, action:)
-                return nil unless RULE_TYPES.include?(type)
-                return nil if @rules.size >= MAX_RULES_PER_SET
+              def add_rule(type:, condition:, action:, **)
+                return nil unless Legion::Extensions::Agentic::Executive::Flexibility::Helpers::Constants::RULE_TYPES.include?(type)
+                return nil if @rules.size >= Legion::Extensions::Agentic::Executive.settings[:flexibility][:max_rules_per_set]
 
                 rule = { type: type, condition: condition, action: action }
                 @rules << rule
                 rule
               end
 
-              def activate(amount = 0.2)
+              def activate(amount = Legion::Extensions::Agentic::Executive.settings[:flexibility][:activation_step])
                 @activation = [@activation + amount, 1.0].min
                 @use_count += 1
               end
 
-              def deactivate(amount = 0.2)
+              def deactivate(amount = Legion::Extensions::Agentic::Executive.settings[:flexibility][:activation_step])
                 @activation = [@activation - amount, 0.0].max
               end
 
               def active?
-                @activation >= 0.5
+                @activation >= Legion::Extensions::Agentic::Executive.settings[:flexibility][:active_threshold]
               end
 
               def dominant?
-                @activation >= PERSEVERATION_THRESHOLD
+                @activation >= Legion::Extensions::Agentic::Executive.settings[:flexibility][:perseveration_threshold]
               end
 
               def to_h

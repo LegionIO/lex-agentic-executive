@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/executive/settings'
 
 module Legion
   module Extensions
@@ -84,7 +85,7 @@ module Legion
                 { status: result, intention_id: intention_id }
               end
 
-              def reinforce_intention(intention_id:, amount: 0.1, **)
+              def reinforce_intention(intention_id:, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 result = intention_stack.reinforce(intention_id, amount: amount)
                 { status: result, intention_id: intention_id }
               end
@@ -95,8 +96,9 @@ module Legion
 
                 return { success: false, reason: :no_domains } if domains.empty?
 
-                base_salience = severity.to_sym == :critical ? 0.85 : 0.55
-                salience = [base_salience + (domains.size * 0.05), 1.0].min
+                values = Legion::Extensions::Agentic::Executive.settings[:volition][:absorption]
+                base_salience = severity.to_sym == :critical ? values[:critical] : values[:warning]
+                salience = [base_salience + (domains.size * values[:per_domain]), 1.0].min
 
                 intention = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
                   drive:    :epistemic,
@@ -134,7 +136,7 @@ module Legion
                 }
               end
 
-              def intention_history(limit: 20, **)
+              def intention_history(limit: Legion::Extensions::Agentic::Executive.settings[:volition][:history_limit], **)
                 all = intention_stack.intentions.last(limit)
                 {
                   intentions: all.map { |i| format_intention(i) },
@@ -176,15 +178,17 @@ module Legion
                 triggers = collect_proactive_triggers(tick_results, partner)
                 return nil if triggers.empty?
 
-                best = triggers.min_by { |t| Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PRIORITY_ORDER.fetch(t[:priority], 99) }
+                order = Legion::Extensions::Agentic::Executive.settings[:volition][:priority_order]
+                best = triggers.min_by { |trigger| order[trigger[:priority]] }
                 { type: Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
               end
 
               def collect_proactive_triggers(tick_results, partner)
                 triggers = []
 
+                threshold = Legion::Extensions::Agentic::Executive.settings[:volition][:insight_threshold]
                 insight = tick_results.dig(:dream_reflection, :insight)
-                triggers << { reason: :insight, content: insight, priority: :low } if insight.is_a?(String) && insight.length > 50
+                triggers << { reason: :insight, content: insight, priority: :low } if insight.is_a?(String) && insight.length > threshold
 
                 triggers << { reason: :check_in, content: nil, priority: :normal } if partner[:absence_exceeds_pattern]
 

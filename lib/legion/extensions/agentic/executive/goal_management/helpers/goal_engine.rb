@@ -12,7 +12,6 @@ module Legion
           module Helpers
             class GoalEngine
               include Legion::Logging::Helper
-              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants
 
               attr_reader :goals, :root_goal_ids
 
@@ -25,16 +24,17 @@ module Legion
                 rehydrate_from_cache
               end
 
-              def add_goal(content:, parent_id: nil, domain: :general, priority: DEFAULT_PRIORITY, deadline: nil)
-                return { success: false, error: 'goal limit reached' } if @goals.size >= MAX_GOALS
+              def add_goal(content:, parent_id: nil, domain: :general,
+                           priority: Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority], deadline: nil, **)
+                limits = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                return { success: false, error: 'goal limit reached' } if @goals.size >= limits[:max_goals]
 
                 if parent_id
                   parent = @goals[parent_id]
                   return { success: false, error: "parent goal #{parent_id} not found" } unless parent
-                  return { success: false, error: 'max tree depth exceeded' } if depth_of(parent_id) >= MAX_DEPTH
+                  return { success: false, error: 'max tree depth exceeded' } if depth_of(parent_id) >= limits[:max_depth]
                 end
 
-                prune_if_needed
                 goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.new(content: content, parent_id: parent_id, domain: domain,
                                                                                                  priority: priority, deadline: deadline)
                 @goals[goal.id] = goal
@@ -174,29 +174,33 @@ module Legion
                 { success: true, tree: build_tree(goal_id) }
               end
 
-              def highest_priority(limit: 5)
+              def highest_priority(limit: Legion::Extensions::Agentic::Executive.settings[:goal_management][:highest_priority_limit], **)
                 active = @goals.values.select { |g| %i[proposed active blocked].include?(g.status) }
                 active.sort_by { |g| -g.priority }.first(limit)
               end
 
-              URGENCY_BOOST = { critical: 0.3, high: 0.2, moderate: 0.1, low: 0.05 }.freeze
-
-              def reprioritize!(signal:)
+              def reprioritize!(signal:, **)
                 domain = signal[:domain]&.to_sym
-                boost = URGENCY_BOOST[signal[:urgency]&.to_sym] || 0.05
+                values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
+                increments = values[:urgency_boost]
+                target = increments.fetch(signal[:urgency]&.to_sym, increments[:low])
+                step = values[:priority_boost]
+                return { adjusted: 0, domain: domain, boost: target } if step.zero? || target.zero?
+
+                # Preserve the original whole-step boost without looping on small increments.
+                amount = target.fdiv(step).ceil * step
                 adjusted = 0
 
                 @goals.each_value do |goal|
                   next unless goal.domain == domain && goal.active?
 
-                  times = (boost / Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PRIORITY_BOOST).ceil
-                  times.times { goal.boost_priority! }
+                  goal.boost_priority!(amount: amount)
                   persist_goal(goal)
                   adjusted += 1
                 end
 
-                log.info "[goal_engine] reprioritize! domain=#{domain} boost=#{boost} adjusted=#{adjusted}"
-                { adjusted: adjusted, domain: domain, boost: boost }
+                log.info "[goal_engine] reprioritize! domain=#{domain} boost=#{target} adjusted=#{adjusted}"
+                { adjusted: adjusted, domain: domain, boost: target }
               end
 
               def assign_task_to_goal(goal_id:, task_id:, runner_mapping:, **)
@@ -256,14 +260,15 @@ module Legion
               end
 
               def goal_report
-                statuses = GOAL_STATUSES.to_h { |s| [s, 0] }
+                high = Legion::Extensions::Agentic::Executive.settings[:goal_management][:priority_thresholds][:high]
+                statuses = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::GOAL_STATUSES.to_h { |s| [s, 0] }
                 @goals.each_value { |g| statuses[g.status] += 1 }
                 {
                   total:         @goals.size,
                   root_goals:    @root_goal_ids.size,
                   statuses:      statuses,
                   overdue:       overdue_goals.size,
-                  high_priority: @goals.values.count { |g| g.priority >= 0.6 }
+                  high_priority: @goals.values.count { |g| g.priority >= high }
                 }
               end
 
@@ -385,9 +390,8 @@ module Legion
               end
 
               def conflict_label(score)
-                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::CONFLICT_LABELS.find do |l|
-                  l[:range].cover?(score)
-                end&.fetch(:label, :none) || :none
+                thresholds = Legion::Extensions::Agentic::Executive.settings[:goal_management][:conflict_thresholds]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::CONFLICT_LABELS.find { |label| score >= thresholds[label] } || :none
               end
 
               def build_tree(goal_id)
@@ -397,29 +401,6 @@ module Legion
                 node = goal.to_h
                 node[:children] = goal.sub_goal_ids.filter_map { |sid| build_tree(sid) }
                 node
-              end
-
-              def prune_if_needed
-                return if @goals.size < MAX_GOALS
-
-                candidates = @goals.values
-                                   .select { |g| %i[completed abandoned].include?(g.status) }
-                                   .sort_by(&:updated_at)
-
-                to_remove = candidates.first([candidates.size, 10].min)
-                to_remove.each { |g| remove_goal(g.id) }
-              end
-
-              def remove_goal(goal_id)
-                goal = @goals.delete(goal_id)
-                return unless goal
-
-                @root_goal_ids.delete(goal_id)
-
-                return unless goal.parent_id
-
-                parent = @goals[goal.parent_id]
-                parent&.sub_goal_ids&.delete(goal_id)
               end
             end
           end

@@ -405,4 +405,64 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(h).to have_key(:report)
     end
   end
+
+  describe 'configured goal behavior' do
+    include_context 'with Executive goal settings'
+
+    it 'applies the live priority to new, restored and decomposed goals and preserves explicit values' do
+      policy[:default_priority] = 0
+      client = Legion::Extensions::Agentic::Executive::GoalManagement::Client.new
+      goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal
+      decomposer = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Decomposer
+      expect(client.add_goal(content: 'new')[:goal][:priority]).to eq(0)
+      expect(engine.add_goal(content: 'new')[:goal][:priority]).to eq(0)
+      expect(goal.new(content: 'new').priority).to eq(0)
+      expect(goal.from_h(hash: { content: 'saved' }).priority).to eq(0)
+      expect(decomposer.decompose_heuristic({ content: 'review' })).to all(include(priority: 0))
+      expect(decomposer.parse_sub_goals('[{"content":"review"}]', :general)).to contain_exactly(include(priority: 0))
+      policy[:default_priority] = 0.8
+      expect(goal.from_h(hash: { priority: 0 }).priority).to eq(0)
+      expect(client.add_goal(content: 'another')[:goal][:priority]).to eq(0.8)
+    end
+
+    it 'narrows admission and query limits without evicting saved goals' do
+      policy.merge!(max_goals: 2, max_depth: 0, highest_priority_limit: 1)
+      parent = engine.add_goal(content: 'parent')[:goal]
+      expect(engine.add_goal(content: 'child', parent_id: parent[:id])).to include(success: false, error: 'max tree depth exceeded')
+      policy[:max_depth] = 1
+      expect(engine.add_goal(content: 'child', parent_id: parent[:id])).to include(success: true)
+      expect(engine.add_goal(content: 'another')).to include(success: false, error: 'goal limit reached')
+      expect(engine.highest_priority.size).to eq(1)
+      policy.merge!(highest_priority_limit: 0, max_goals: 0)
+      expect(engine.highest_priority).to be_empty
+      expect(engine.goals.size).to eq(2)
+      expect(engine.add_goal(content: 'another')).to include(success: false)
+    end
+
+    it 'honors zero increments and live changes to urgency and decay' do
+      id = add_active_goal(domain: :safety, priority: 0.2)
+      goal = engine.goals[id]
+      policy.merge!(priority_boost: 0, priority_decay: 0)
+      goal.boost_priority!
+      goal.decay_priority!
+      expect(engine.reprioritize!(signal: { domain: :safety, urgency: :critical })).to include(adjusted: 0)
+      expect(goal.priority).to eq(0.2)
+      policy.merge!(priority_boost: 0.05, priority_decay: 0.04, urgency_boost: { critical: 0.25 })
+      engine.reprioritize!(signal: { domain: :safety, urgency: :critical })
+      expect(goal.priority).to eq(0.45)
+      goal.decay_priority!
+      expect(goal.priority).to eq(0.41)
+    end
+
+    it 'updates report labels without changing scores or the underlying lifecycle' do
+      first = add_active_goal(priority: 0.5)
+      add_active_goal(priority: 0.5)
+      goal = engine.goals[first]
+      goal.advance_progress!(0.5)
+      policy.merge!(priority_thresholds: { high: 0.48 }, progress_thresholds: { nearly_done: 0.49 }, conflict_thresholds: { significant: 0.45 })
+      expect(engine.goal_report[:high_priority]).to eq(2)
+      expect(goal.to_h).to include(priority_label: :high, progress_label: :nearly_done, progress: 0.5, status: :active)
+      expect(engine.detect_conflicts(goal_id: first)[:conflicts].first[:label]).to eq(:significant)
+    end
+  end
 end

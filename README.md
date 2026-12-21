@@ -187,6 +187,21 @@ Changing a relevant preference invalidates pending drafts and stale ready artifa
 
 The `why` field summarizes the evidence and selection basis. The owner-facing view should expose `constraint_count` and keep `constraint_ids` private to the host. A verified artifact reports `review_basis: 'model_and_text_checks'`. Unicode word and character matches supplement the model verdict and exact quote check. They may reject valid paraphrases or miss a semantic mismatch. They cannot establish factual correctness, permission or user benefit.
 
+## Executive settings
+
+Use the keys below under `extensions.agentic.executive`. The [default settings](lib/legion/extensions/agentic/executive/settings.rb) list each numeric value. Override only the fields you want to change. A running client uses new settings on the next relevant operation. Initial activation, priority and flexibility apply when creating new objects.
+
+| Section | Settings and behavior |
+|---|---|
+| `goal_management` | `max_goals` and `max_depth` bound admission to the ordinary goal tree. `default_priority`, `priority_boost`, `priority_decay` and `urgency_boost` control scoring. Zero boost disables urgency increases. `highest_priority_limit` sets the default query size. |
+| `goal_management` | `priority_thresholds`, `progress_thresholds` and `conflict_thresholds` set the lower bounds of report labels. The high-priority count uses `priority_thresholds.high`. A progress label cannot complete a task. |
+| `volition` | `max_intentions` limits new intentions. At capacity, only completed entries can yield a slot. `intention_floor`, `intention_decay`, `max_intention_age`, `reinforcement` and `history_limit` control the existing stack. |
+| `volition` | `drive_weights` rank the five drives, and `drive_threshold` gates intention creation. `signal_weights` blend each signal with its complement. `count_scales` must be positive. `gut_strength`, `absorption`, `insight_threshold` and `priority_order` tune urgency and outreach. |
+| `working_memory` | `capacity` and `chunk_bonus` set the buffer size. Use `priority_levels`, `decay_rate`, `rehearsal_boost`, `max_age_ticks`, `interference_threshold`, `consolidation_threshold` and `load_levels` to tune retention and reporting. Zero capacity stops new writes. |
+| `flexibility` | `max_task_sets`, `max_rules_per_set` and `max_switch_history` limit retained state. `switch_cost_base`, `switch_cost_decay`, `adaptation_alpha`, `flexibility_floor`, `default_flexibility` and `thresholds` control switching. `default_activation`, `activation_step`, `active_threshold` and `perseveration_threshold` govern task sets. |
+
+The private agenda and pursuit settings above operate within the version 1 snapshot format. The ordinary goal tree limit does not change the snapshot size. Retry instructions and the per-stage failure and revision rules stay fixed so saved receipts remain verifiable.
+
 ## Local task feedback
 
 The ordinary goal client can dispatch active leaf goals. MindGrowth runners receive a separate task identity when the host can create one. Executive applies the returned outcome even when the completion event arrives before task assignment. A queued task stays active until its own completion or failure. Local clients such as Volition return their business result directly.

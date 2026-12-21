@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Buffer do
   subject(:buffer) { described_class.new }
 
-  let(:constants) { Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants }
+  let(:defaults) { Legion::Extensions::Agentic::Executive.settings[:working_memory] }
 
   describe '#initialize' do
     it 'starts empty' do
@@ -33,7 +33,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
     end
 
     it 'evicts lowest-activation items when over capacity' do
-      (constants::CAPACITY + constants::CHUNK_BONUS + 2).times do |i|
+      (defaults[:capacity] + defaults[:chunk_bonus] + 2).times do |i|
         buffer.store(content: "item #{i}", priority: :normal)
       end
       expect(buffer.size).to be <= buffer.capacity
@@ -114,7 +114,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
 
     it 'removes expired items' do
       item = buffer.store(content: 'expiring', priority: :background)
-      constants::MAX_AGE_TICKS.times { buffer.tick_decay }
+      defaults[:max_age_ticks].times { buffer.tick_decay }
       expect(buffer.retrieve(item.id)).to be_nil
     end
   end
@@ -159,7 +159,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
 
   describe '#capacity' do
     it 'is at least the base CAPACITY' do
-      expect(buffer.capacity).to be >= constants::CAPACITY
+      expect(buffer.capacity).to be >= defaults[:capacity]
     end
 
     it 'increases with chunking (items sharing tags)' do
@@ -167,12 +167,12 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
       buffer.store(content: 'a2', tags: [:group_a])
       buffer.store(content: 'b1', tags: [:group_b])
       buffer.store(content: 'b2', tags: [:group_b])
-      expect(buffer.capacity).to be > constants::CAPACITY
+      expect(buffer.capacity).to be > defaults[:capacity]
     end
 
     it 'caps chunk bonus at CHUNK_BONUS' do
       10.times { |i| buffer.store(content: "item #{i}", tags: [:"group_#{i / 2}"]) }
-      expect(buffer.capacity).to be <= constants::CAPACITY + constants::CHUNK_BONUS
+      expect(buffer.capacity).to be <= defaults[:capacity] + defaults[:chunk_bonus]
     end
   end
 
@@ -228,5 +228,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
       expect(h[:by_type][:spatial]).to eq(1)
       expect(h[:by_type][:episodic]).to eq(0)
     end
+  end
+
+  it 'applies live capacity and activation settings without changing the input hash' do
+    limits = { capacity: 2, chunk_bonus: 0, decay_rate: 0, rehearsal_boost: 0.2, max_age_ticks: 2,
+               consolidation_threshold: 0.7, interference_threshold: 0, priority_levels: { normal: 0.6 }, load_levels: { high: 0.5 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { working_memory: limits } } }) do
+      first = buffer.store(content: 'one', tags: [:group])
+      expect(first.activation).to eq(0.6)
+      expect(buffer.load_level).to eq(:high)
+      second = buffer.store(content: 'two', tags: [:group])
+      expect(buffer.capacity).to eq(2)
+      expect(first.interferes_with?(second)).to be(false)
+      buffer.rehearse(first.id)
+      expect(first.activation).to eq(0.8)
+      expect(buffer.consolidation_candidates).to eq([first])
+      buffer.tick_decay
+      expect(first.activation).to eq(0.8)
+      buffer.tick_decay
+      expect(buffer.items).to be_empty
+    end
+    expect(limits[:priority_levels]).to eq(normal: 0.6)
+    expect(buffer.capacity).to eq(4)
+    expect(buffer.store(content: 'other').activation).to eq(0.5)
   end
 end

@@ -26,6 +26,8 @@ module Legion
                 log.debug '[working_memory] buffer full, eviction will occur' if buffer.full?
 
                 item = buffer.store(content: content, buffer_type: buffer_type, priority: priority, tags: tags)
+                return { success: false, reason: :limit_reached } unless item
+
                 log.debug "[working_memory] stored item=#{item.id} type=#{buffer_type} priority=#{priority}"
                 { success: true, item: item.to_h }
               end

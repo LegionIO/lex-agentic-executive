@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+require 'legion/extensions/agentic/executive/volition/helpers/intention'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,7 +12,7 @@ module Legion
             module DriveSynthesizer
               module_function
 
-              def synthesize(tick_results: {}, cognitive_state: {})
+              def synthesize(tick_results: {}, cognitive_state: {}, **)
                 drives = {}
                 drives[:curiosity] = compute_curiosity_drive(tick_results, cognitive_state)
                 drives[:corrective] = compute_corrective_drive(cognitive_state)
@@ -20,8 +23,9 @@ module Legion
               end
 
               def weighted_drives(drives)
+                weights = Legion::Extensions::Agentic::Executive.settings[:volition][:drive_weights]
                 drives.each_with_object({}) do |(drive, strength), result|
-                  weight = Constants::DRIVE_WEIGHTS[drive] || 0.0
+                  weight = weights.fetch(drive, 0.0)
                   result[drive] = {
                     raw:      strength,
                     weighted: (strength * weight).round(4),
@@ -40,8 +44,9 @@ module Legion
               def generate_intentions(drives, cognitive_state: {})
                 intentions = []
 
+                threshold = Legion::Extensions::Agentic::Executive.settings[:volition][:drive_threshold]
                 drives.each do |drive, strength|
-                  next if strength < Constants::DRIVE_THRESHOLD
+                  next if strength < threshold
 
                   intention = build_intention_for_drive(drive, strength, cognitive_state)
                   intentions << intention if intention
@@ -57,8 +62,10 @@ module Legion
                 intensity = curiosity[:intensity] || wonder_data[:curiosity_intensity] || 0.0
                 active_count = curiosity[:active_count] || wonder_data[:active_wonders] || 0
 
-                count_factor = [active_count / 5.0, 1.0].min
-                ((intensity * 0.7) + (count_factor * 0.3)).clamp(0.0, 1.0)
+                values = Legion::Extensions::Agentic::Executive.settings[:volition]
+                weight = values[:signal_weights][:intensity]
+                count_factor = normalized_count(count: active_count, scale: values[:count_scales][:wonders])
+                ((intensity * weight) + (count_factor * (1.0 - weight))).clamp(0.0, 1.0)
               end
 
               def compute_corrective_drive(cognitive_state)
@@ -67,8 +74,10 @@ module Legion
                 pending = reflection[:pending_adaptations] || 0
 
                 health_gap = 1.0 - health
-                pending_factor = [pending / 3.0, 1.0].min
-                ((health_gap * 0.6) + (pending_factor * 0.4)).clamp(0.0, 1.0)
+                values = Legion::Extensions::Agentic::Executive.settings[:volition]
+                weight = values[:signal_weights][:health_gap]
+                pending_factor = normalized_count(count: pending, scale: values[:count_scales][:adaptations])
+                ((health_gap * weight) + (pending_factor * (1.0 - weight))).clamp(0.0, 1.0)
               end
 
               def compute_urgency_drive(tick_results, cognitive_state)
@@ -78,7 +87,8 @@ module Legion
                 arousal = gut[:arousal] || emotion[:arousal] || cognitive_state.dig(:emotion, :arousal) || 0.0
                 gut_signal = extract_gut_strength(gut)
 
-                ((arousal * 0.5) + (gut_signal * 0.5)).clamp(0.0, 1.0)
+                weight = Legion::Extensions::Agentic::Executive.settings[:volition][:signal_weights][:arousal]
+                ((arousal * weight) + (gut_signal * (1.0 - weight))).clamp(0.0, 1.0)
               end
 
               def compute_epistemic_drive(tick_results, cognitive_state)
@@ -91,8 +101,10 @@ module Legion
                 pending = pred_state[:pending_count] || 0
 
                 confidence_gap = 1.0 - confidence
-                pending_factor = [pending / 10.0, 1.0].min
-                ((confidence_gap * 0.6) + (pending_factor * 0.4)).clamp(0.0, 1.0)
+                values = Legion::Extensions::Agentic::Executive.settings[:volition]
+                weight = values[:signal_weights][:confidence_gap]
+                pending_factor = normalized_count(count: pending, scale: values[:count_scales][:predictions])
+                ((confidence_gap * weight) + (pending_factor * (1.0 - weight))).clamp(0.0, 1.0)
               end
 
               def compute_social_drive(cognitive_state)
@@ -104,22 +116,22 @@ module Legion
                 peer_count = mesh[:peer_count] || 0
                 trust_level = trust[:avg_composite] || 0.0
 
-                peer_factor = [peer_count / 5.0, 1.0].min
-                ((peer_factor * 0.4) + (trust_level * 0.6)).clamp(0.0, 1.0)
+                values = Legion::Extensions::Agentic::Executive.settings[:volition]
+                weight = values[:signal_weights][:peers]
+                peer_factor = normalized_count(count: peer_count, scale: values[:count_scales][:peers])
+                ((peer_factor * weight) + (trust_level * (1.0 - weight))).clamp(0.0, 1.0)
               end
 
-              def extract_gut_strength(gut)
-                signal = gut[:signal]
-                return 0.0 unless signal
+              def normalized_count(count:, scale:, **)
+                raise ArgumentError, 'drive count scale must be positive and finite' unless scale.is_a?(Numeric) && scale.finite? && scale.positive?
 
-                case signal
-                when :alarm then 1.0
-                when :heightened then 0.7
-                when :explore   then 0.5
-                when :attend    then 0.4
-                when :calm      then 0.05
-                else 0.0
-                end
+                [count.fdiv(scale), 1.0].min
+              end
+              private_class_method :normalized_count
+
+              def extract_gut_strength(gut)
+                strengths = Legion::Extensions::Agentic::Executive.settings[:volition][:gut_strength]
+                strengths.fetch(gut[:signal], 0.0)
               end
 
               def build_intention_for_drive(drive, strength, cognitive_state)
@@ -135,24 +147,34 @@ module Legion
               def build_curiosity_intention(strength, cognitive_state)
                 question = cognitive_state.dig(:curiosity, :top_question) || 'explore knowledge gaps'
                 domain = cognitive_state.dig(:curiosity, :top_domain) || :general
-                Intention.new_intention(drive: :curiosity, domain: domain, goal: question, salience: strength)
+                Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
+                  drive: :curiosity, domain: domain, goal: question, salience: strength
+                )
               end
 
               def build_corrective_intention(strength, cognitive_state)
                 severity = cognitive_state.dig(:reflection, :recent_severity) || 'cognitive health'
-                Intention.new_intention(drive: :corrective, domain: :self, goal: "address #{severity}", salience: strength)
+                Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
+                  drive: :corrective, domain: :self, goal: "address #{severity}", salience: strength
+                )
               end
 
               def build_urgency_intention(strength, _cognitive_state)
-                Intention.new_intention(drive: :urgency, domain: :general, goal: 'respond to urgent signal', salience: strength)
+                Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
+                  drive: :urgency, domain: :general, goal: 'respond to urgent signal', salience: strength
+                )
               end
 
               def build_epistemic_intention(strength, _cognitive_state)
-                Intention.new_intention(drive: :epistemic, domain: :general, goal: 'reduce prediction uncertainty', salience: strength)
+                Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
+                  drive: :epistemic, domain: :general, goal: 'reduce prediction uncertainty', salience: strength
+                )
               end
 
               def build_social_intention(strength, _cognitive_state)
-                Intention.new_intention(drive: :social, domain: :general, goal: 'engage with peer agents', salience: strength)
+                Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
+                  drive: :social, domain: :general, goal: 'engage with peer agents', salience: strength
+                )
               end
             end
           end

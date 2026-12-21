@@ -19,12 +19,16 @@ module Legion
               def push!(intention:, **)
                 return :duplicate if duplicate?(intention)
 
-                if @intentions.size >= Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS
-                  completed_index = @intentions.index { |entry| entry[:state] == :completed }
-                  @intentions.delete_at(completed_index) if completed_index
-                end
+                limit = Legion::Extensions::Agentic::Executive.settings[:volition][:max_intentions]
+                raise ArgumentError, 'volition.max_intentions must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
 
-                return :capacity_full if @intentions.size >= Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::MAX_INTENTIONS
+                needed = @intentions.size - limit + 1
+                if needed.positive?
+                  completed = @intentions.select { |entry| entry[:state] == :completed }
+                  return :capacity_full if completed.size < needed
+
+                  completed.first(needed).each { |entry| @intentions.delete(entry) }
+                end
 
                 @intentions << intention
                 sort!
@@ -79,7 +83,7 @@ module Legion
 
               def decay_all
                 @intentions.each do |intention|
-                  next unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(intention)
+                  next unless intention[:state] == :active
 
                   updated = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.decay(intention)
                   intention.merge!(updated)
@@ -92,7 +96,7 @@ module Legion
                 expired_count
               end
 
-              def reinforce(intention_id, amount: 0.1)
+              def reinforce(intention_id, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 intention = find(intention_id)
                 return :not_found unless intention
 

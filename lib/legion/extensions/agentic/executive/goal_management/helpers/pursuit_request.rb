@@ -22,6 +22,8 @@ module Legion
               # the entire body as a single bounded item, without truncation.
               MIN_BODY = 24
               CITATION_GUIDANCE = 'Address the specific need and cite relevant, checkable evidence for every criterion.'
+              # Only these trusted correction messages can accompany a retry.
+              # The attempt budget is read from goal_management.attempt_limit.
               RETRIES = {
                 'schema'    => 'The previous response did not match the required structure. Return only the declared fields, types and lengths.',
                 'delivery'  => 'The work exceeded the byte budget. Shorten it while preserving each criterion.',

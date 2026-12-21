@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/executive/settings'
 
 module Legion
   module Extensions
@@ -13,7 +14,7 @@ module Legion
               extend self
 
               def add_goal(content:, parent_id: nil, domain: :general,
-                           priority: Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::DEFAULT_PRIORITY, deadline: nil, **)
+                           priority: Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority], deadline: nil, **)
                 log.debug "[goal_management] runner add_goal domain=#{domain}"
                 engine.add_goal(content: content, parent_id: parent_id, domain: domain,
                                 priority: priority, deadline: deadline)
@@ -99,7 +100,7 @@ module Legion
                 engine.goal_tree(goal_id: goal_id)
               end
 
-              def highest_priority_goals(limit: 5, **)
+              def highest_priority_goals(limit: Legion::Extensions::Agentic::Executive.settings[:goal_management][:highest_priority_limit], **)
                 goals = engine.highest_priority(limit: limit)
                 log.debug "[goal_management] highest_priority_goals limit=#{limit} count=#{goals.size}"
                 { success: true, goals: goals.map(&:to_h), count: goals.size }

@@ -137,6 +137,12 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(result.first[:priority]).to eq(0.8)
     end
 
+    it 'rejects the entire malformed batch instead of accepting a partial decomposition' do
+      ['[{"content":"first"},{"domain":[]}]', '[{"priority":{}}]', '[42]'].each do |input|
+        expect(described_class.parse_sub_goals(input, :general)).to be_nil
+      end
+    end
+
     it 'returns nil for invalid JSON' do
       expect(described_class.parse_sub_goals('not json', :general)).to be_nil
     end

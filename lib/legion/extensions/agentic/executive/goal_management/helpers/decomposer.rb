@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +11,10 @@ module Legion
         module GoalManagement
           module Helpers
             module Decomposer
-              extend Legion::JSON::Helper if defined?(Legion::JSON::Helper)
+              extend Legion::JSON::Helper
+              extend Legion::Logging::Helper
 
               module_function
-
-              def log
-                Legion::Logging
-              end
 
               DOMAIN_TEMPLATES = {
                 safety:     ->(c) { ["diagnose: #{c}", "implement fix for: #{c}", "verify health after: #{c}"] },
@@ -21,7 +22,7 @@ module Legion
                 perception: ->(c) { ["observe current state of: #{c}", "identify patterns in: #{c}", "calibrate: #{c}"] }
               }.freeze
 
-              def decompose(goal:, strategy: :heuristic)
+              def decompose(goal:, strategy: :heuristic, **)
                 sub_goals, strategy_used = case strategy
                                            when :llm
                                              result = decompose_with_llm(goal)
@@ -31,20 +32,20 @@ module Legion
                                            end
                 log.info "[decomposer] decomposed goal=#{goal[:id]} strategy=#{strategy_used}"
                 { success: true, sub_goals: sub_goals, strategy_used: strategy_used }
-              rescue StandardError => e
-                log.error "Decomposer: #{e.message}"
-                { success: false, error: e.message }
               end
 
               def decompose_heuristic(goal)
                 content = goal[:content].to_s.downcase
                 domain  = (goal[:domain] || :general).to_sym
                 steps   = decompose_by_domain(content, domain) || default_steps(content)
-                steps.map { |step| { content: step, domain: domain, priority: goal[:priority] || 0.5 } }
+                priority = goal[:priority]
+                priority = Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority] if priority.nil?
+                steps.map { |step| { content: step, domain: domain, priority: priority } }
               end
 
               def decompose_with_llm(goal)
-                return nil unless defined?(Legion::LLM) && Legion::LLM.respond_to?(:chat)
+                # The optional LLM plugin is only used for explicitly requested model decomposition.
+                return nil unless defined?(Legion::LLM)
 
                 prompt   = build_decomposition_prompt(goal)
                 response = Legion::LLM.chat(
@@ -52,8 +53,8 @@ module Legion
                   caller:  { extension: 'lex-agentic-executive', operation: 'decompose' }
                 )
                 parse_sub_goals(extract_response_content(response, prompt), goal[:domain])
-              rescue StandardError => e
-                log.error "Decomposer#decompose_with_llm: #{e.message}"
+              rescue IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :decompose_with_llm)
                 nil
               end
 
@@ -88,17 +89,26 @@ module Legion
 
                 cleaned = content.gsub(/```(?:json)?\s*\n?/, '').strip
                 data = json_load(cleaned)
-                return nil unless data.is_a?(Array) && !data.empty?
+                return nil unless data.is_a?(Array) && !data.empty? && data.all?(Hash)
 
                 data.map do |sg|
+                  kind = sg.fetch(:domain, domain)
+                  break unless kind.is_a?(String) || kind.is_a?(Symbol)
+
+                  priority = sg.fetch(:priority) { Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority] }
+                  break unless priority.is_a?(Numeric) || priority.is_a?(String)
+
                   {
-                    content:  sg.fetch('content', sg.fetch(:content, '')).to_s,
-                    domain:   sg.fetch('domain', sg.fetch(:domain, domain)).to_sym,
-                    priority: sg.fetch('priority', sg.fetch(:priority, 0.5)).to_f.clamp(0.0, 1.0)
+                    content:  sg.fetch(:content, '').to_s,
+                    domain:   kind.to_sym,
+                    priority: priority.to_f.clamp(0.0, 1.0)
                   }
                 end
-              rescue StandardError => e
-                log.error "Decomposer#parse_sub_goals: #{e.message}"
+              rescue Legion::JSON::ParseError => e
+                # ParseError retains the private model response.
+                error = IOError.new('Invalid goal decomposition')
+                error.set_backtrace(caller(0, 1))
+                handle_exception(error, level: :warn, operation: :parse_sub_goals, error_class: e.class.name)
                 nil
               end
 

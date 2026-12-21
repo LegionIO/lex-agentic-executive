@@ -72,7 +72,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
     it 'boosts activation' do
       initial = item.activation
       item.rehearse
-      expect(item.activation).to eq(initial + Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::REHEARSAL_BOOST)
+      expect(item.activation).to eq(initial + Legion::Extensions::Agentic::Executive.settings[:working_memory][:rehearsal_boost])
     end
 
     it 'caps activation at 1.0' do
@@ -99,7 +99,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
     it 'reduces activation' do
       initial = item.activation
       item.decay
-      expect(item.activation).to eq(initial - Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::DECAY_RATE)
+      expect(item.activation).to eq(initial - Legion::Extensions::Agentic::Executive.settings[:working_memory][:decay_rate])
     end
 
     it 'floors activation at 0.0' do
@@ -121,7 +121,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
     end
 
     it 'expires when age exceeds MAX_AGE_TICKS' do
-      Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::MAX_AGE_TICKS.times { item.decay }
+      Legion::Extensions::Agentic::Executive.settings[:working_memory][:max_age_ticks].times { item.decay }
       expect(item.expired?).to be true
     end
   end
@@ -138,7 +138,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::B
 
     it 'returns true after enough rehearsals' do
       3.times { item.rehearse }
-      expect(item.activation).to be >= Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::CONSOLIDATION_THRESHOLD
+      expect(item.activation).to be >= Legion::Extensions::Agentic::Executive.settings[:working_memory][:consolidation_threshold]
       expect(item.consolidation_ready?).to be true
     end
   end

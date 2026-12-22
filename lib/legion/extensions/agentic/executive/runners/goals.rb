@@ -23,6 +23,7 @@ module Legion
                          inputs:           {
                            tick:         { type: :integer, required: true, desc: 'Idle heartbeat number.' },
                            started_at:   { type: :string, required: true, desc: 'Agent startup time in ISO 8601.' },
+                           operation_id: { type: :string, required: false, desc: 'Opaque reference to one local operation.' },
                            prepare_only: { type: :boolean, required: false, desc: 'Skip inference on memory audit ticks.' }
                          },
                          outputs:          {
@@ -31,21 +32,22 @@ module Legion
                          }
             end
 
-            def advance(tick:, started_at:, prepare_only: false, **)
+            def advance(tick:, started_at:, prepare_only: false, operation_id: nil, **metadata)
               return { success: false, status: :invalid } unless tick.is_a?(Integer) && tick.positive? && [true, false].include?(prepare_only)
               return { success: false, status: :invalid } unless started_at.is_a?(String) && started_at.ascii_only? && !started_at.strip.empty?
 
-              # GAIA is an optional host. A standalone runner has no active mind.
-              return { success: false, status: :inactive } unless defined?(Legion::Gaia) && Legion::Gaia.respond_to?(:with_goal_context)
+              host = Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes.context
+              return { success: false, status: :inactive } unless host
 
               # Resolve current state locally. Task arguments never supply a mind, identity, prompt or operation.
-              outcome = Legion::Gaia.with_goal_context(tick: tick, started_at: started_at) do |**context|
+              outcome = host.call(tick: tick, started_at: started_at, operation_id: operation_id,
+                                  prepare_only: prepare_only, task_id: metadata[:task_id]) do |**context|
                 Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(**context).call(prepare_only: prepare_only)
               end
               return { success: false, status: :stale } if outcome.nil? || outcome.empty?
 
               stage = outcome.dig(:check, :status) || outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
-              advanced = %i[checked prepared planned drafted ready replan].include?(stage)
+              advanced = %i[checked prepared planned drafted ready].include?(stage)
               { success: advanced, status: stage }.merge(receipt(outcome))
             end
 

@@ -151,15 +151,28 @@ Each request and its response checks use the same field and byte budgets. A save
 `Legion::Extensions::Agentic::Executive::Runners::Goals.advance` is the registered job.
 The LegionIO host supplies runner registration and dispatch. Standalone callers
 can exercise the runner module with their own local receiver.
-The local Tick trigger supplies `tick:`, `started_at:` and `prepare_only:`.
+The local Tick trigger supplies `tick:`, `started_at:`, `prepare_only:` and
+an opaque `operation_id:`. The framework may attach a tracked `task_id:`.
 The runner is excluded from HTTP routing, remote subscriptions and model tools.
-It obtains the active agent and policy from GAIA when the job runs.
+The host binds `Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes.context`
+at boot and clears it after draining. After Runner admission, the callback checks
+the wake against the current boot, owner and project, then yields the local
+operation and capabilities. Executive loads without GAIA. A standalone call
+without a bound operation returns `inactive`.
 
-Executive chooses and reserves at most one due model step. It runs inference outside
-the write lock and checks authorization, the lease and the current evidence before saving.
-An idle tick can also prepare one pending check. Memory audit ticks skip inference.
-The task result reports the stage and status. Claims, partner records and model content
-stay out of task arguments and results. Unexpected exceptions propagate to Runner.
+One wake performs one preparation, approved comparison or leased initiative
+step. A later heartbeat cannot make a still-current operation stale. The host
+rechecks the selected work after a delay. Executive runs inference outside
+the write lock and checks authorization, lease, stage and evidence on return.
+The private record retains the operation reference, disposition, time and
+assigned task ID when present. Model requests, leases and partner records
+stay out of task arguments and results.
+
+Only `prepared`, `checked`, `planned`, `drafted` and `ready` report advancement
+to success relationships. A stale wake, deferred attempt, rejected output,
+retry or replan carries no success credit. Unexpected exceptions reach Runner.
+After a crash, pending work can be reissued. An expired model lease may require
+another attempt, so a recorded result does not guarantee a single provider call.
 
 ### Local release checks
 
@@ -219,6 +232,11 @@ The host supplies a stable `agent_id`, a SHA-256 `identity` key and a SHA-256 `g
 
 For a technically blocked pursuit, an explicit human `outcome: 'retry'` returns the need to Self for a new decision. A changed, relevant preference can also justify another proposal. Neither case starts work directly or refunds the host's budget. A new pursuit receives a new goal ID. Human closures and cancellations remain closed.
 
+Both pending and suspended withdrawal requests pause work on the affected
+evidence. During a learning pause the host can pass `select_next: false` to
+`Initiative#record_feedback` to complete an authorized removal without selecting
+another goal.
+
 Model field lengths count Unicode code points. By default the title can contain 3–160 characters and the body 24–3,500 characters. To fit the answer channel, the body must also fit 3,500 UTF-8 bytes, and the title, one newline and body must fit 4,096 UTF-8 bytes together. Oversized work is returned for revision without clipping the text.
 
 The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
@@ -249,6 +267,10 @@ Use the keys below under `extensions.agentic.executive`. The [default settings](
 | `flexibility` | `max_task_sets`, `max_rules_per_set` and `max_switch_history` limit retained state. `switch_cost_base`, `switch_cost_decay`, `adaptation_alpha`, `flexibility_floor`, `default_flexibility` and `thresholds` control switching. `default_activation`, `activation_step`, `active_threshold` and `perseveration_threshold` govern task sets. |
 
 The private agenda and pursuit settings above operate within the version 1 snapshot format. The ordinary goal tree limit does not change the snapshot size. Retry instructions and the per-stage failure and revision rules stay fixed so saved receipts remain verifiable.
+
+When a gut evaluation includes `reliable`, only an explicit `true` contributes
+its signal and arousal to urgency. Independently measured emotional arousal
+still applies. Older evaluations without that flag keep their existing weight.
 
 ## Local task feedback
 

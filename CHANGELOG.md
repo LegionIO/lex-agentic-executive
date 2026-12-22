@@ -7,6 +7,9 @@
 - Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
 
 ### Changed
+- Resolve the active goal operation from a boot-scoped host binding after Runner admission. Each private wake selects one project and one action. Store the stage and disposition with the goal, even when the shared task store is unavailable.
+- Keep suspended withdrawals out of planning and allow confirmed removal during a pause without opening another initiative.
+- Ignore a gut signal and its arousal when the source marks it unreliable. Separately measured emotion remains available.
 - Use the published Defense, Mesh and Privatecore dependencies in pull request checks.
 
 ## [0.2.7] - 2026-12-18

@@ -34,7 +34,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   before do
-    allow(mind).to receive(:prepare_next).and_return({ status: :prepared })
+    allow(mind).to receive(:prepare_next)
     allow(mind).to receive(:reserve_work) do |&authorized|
       raise 'unprotected reservation' unless lock.mon_owned?
 
@@ -50,7 +50,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   it 'runs one leased step outside both transactions and returns a receipt without its payload' do
-    expect(cycle.call).to eq(preparation: { status: :prepared }, initiative: stage)
+    expect(cycle.call).to eq(initiative: stage)
     expect(calls).to eq([request])
     expect(mind).to have_received(:finish_work).once
     expect(cycle.inspect).not_to include('local only')
@@ -64,11 +64,30 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   it 'performs local preparation without dispatching during memory audit or disabled reasoning' do
+    allow(mind).to receive(:prepare_next).and_return(status: :prepared)
     expect(cycle.call(prepare_only: true)).to eq(preparation: { status: :prepared })
     state[:revision] = nil
     expect(cycle.call).to eq(preparation: { status: :prepared })
     expect(mind).not_to have_received(:reserve_work)
     expect(calls).to be_empty
+  end
+
+  it 'never attaches a second owner’s claim or deferral to a completed preparation' do
+    allow(mind).to receive(:prepare_next).and_return(status: :prepared)
+    expect(cycle.call).to eq(preparation: { status: :prepared })
+    expect(mind).not_to have_received(:reserve_work)
+    expect(calls).to be_empty
+  end
+
+  it 'validates a bounded private operation against its own stage without accepting task payloads' do
+    operation = { id: 'a' * 64, kind: 'check', status: 'checked', at: 55, sequence: 1, task_id: 7 }
+    validate = ->(row) { described_class.valid_operation?(context: { goal_operation: row }) }
+    expect(described_class.valid_operation?(context: {})).to be(true)
+    expect(validate.call(operation)).to be(true)
+    [{ kind: 'initiative' }, { stage: 'plan' }, { status: 'ready' }, { id: 'other' }, { sequence: -1 }, { body: 'private' },
+     { task_id: 'client' }].each do |override|
+      expect(validate.call(operation.merge(override))).to be(false)
+    end
   end
 
   it 'refuses to dispatch for an inaccessible owner or outdated claim' do

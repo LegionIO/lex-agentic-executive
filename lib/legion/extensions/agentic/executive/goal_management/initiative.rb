@@ -88,7 +88,7 @@ module Legion
               remember(review(selection: option))
             end
 
-            def record_feedback(goal_id:, outcome:, token:, **)
+            def record_feedback(goal_id:, outcome:, token:, select_next: true, **)
               return { recorded: false, reason: :unknown_goal } unless @context[:pursuit] && GOAL_OUTCOMES.include?(outcome)
 
               goal = goals.find { |entry| entry[:id] == goal_id }
@@ -99,8 +99,9 @@ module Legion
               return { recorded: false, reason: :unknown_goal } unless result[:changed] && result[:reason].to_s == outcome
 
               @context[:pending_removals]&.delete(goal_id)
+              @context[:suspended_removals]&.delete(goal_id)
               remember(result)
-              select_work
+              select_work if select_next == true
               revised = result[:goals].find { |entry| entry[:id] == goal_id }
               { recorded: true, reason: result[:reason], goal: revised || { id: goal_id, status: outcome } }
             end
@@ -165,7 +166,7 @@ module Legion
             end
 
             def held?(id)
-              Array(@context[:pending_removals]).include?(id)
+              Array(@context[:pending_removals]).include?(id) || Array(@context[:suspended_removals]).include?(id)
             end
 
             def topic_label(value)
@@ -181,7 +182,7 @@ module Legion
 
             def constraints
               @context[:preferences].filter_map do |item|
-                next if item[:task] || item[:operation] != 'set'
+                next if item[:task] || item[:operation] != 'set' || held?(item[:fact_id])
 
                 item.slice(:id, :domain, :value).merge(source: 'explicit', scope: @context[:key] == 'global' ? 'standing' : 'project')
               end
@@ -189,7 +190,7 @@ module Legion
 
             def remember(result)
               @context[:pursuit] = result.fetch(:snapshot) if result[:changed]
-              prune_withdrawals(result) if @context[:pending_removals]&.any?
+              prune_withdrawals(result) if @context[:pending_removals]&.any? || @context[:suspended_removals]&.any?
               if result[:next_step] && !paused?(goal: result[:selected])
                 @context[:work_due] ||= 0
               else
@@ -200,7 +201,8 @@ module Legion
 
             def prune_withdrawals(result)
               ids = (@knowledge.call.values_at(:facts, :hypotheses).flatten + result[:goals]).map { |row| row[:id] }
-              @context[:pending_removals].select! { |id| ids.include?(id) }
+              @context[:pending_removals]&.select! { |id| ids.include?(id) }
+              @context[:suspended_removals]&.select! { |id| ids.include?(id) }
             end
           end
         end

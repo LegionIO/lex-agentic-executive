@@ -162,6 +162,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(debits).to be_empty
   end
 
+  it 'records the scoped reservation and outcome with the same operation, keeping its lease secret' do
+    initiative.select_work
+    other = { key: 'other', pending: true, work_due: 0 }
+    state[:contexts].unshift(other)
+    context[:goal_operation] = { id: 'f' * 64, kind: 'initiative', status: 'running', task_id: 999, at: 9, sequence: 1 }
+    operation = state.slice(:owner, :generation).merge(key: 'global', id: 'f' * 64, kind: 'initiative')
+    expect(work.reserve_work(now: 10, operation: operation) { false }).to be_nil
+    expect(work.reserve_work(now: 10, operation: operation.merge(key: 'other')) { true }).to be_nil
+    expect(debits).to be_empty
+    claim = work.reserve_work(now: 10, operation: operation) { true }
+    expect(context[:goal_operation]).to include(stage: 'plan', status: 'running', at: 10)
+    expect(context[:goal_operation].values).not_to include(claim[:lease])
+    expect(work.finish_work(claim: claim, response: { success: true, data: plan }, now: 11)).to include(status: :planned)
+    expect(context[:goal_operation]).to include(id: operation[:id], task_id: 999, stage: 'plan', status: 'planned', at: 11)
+    expect(work.finish_work(claim: claim, response: { success: true, data: plan }, now: 11)).to be_nil
+    expect(other).to eq(key: 'other', pending: true, work_due: 0)
+  end
+
   it 'does not claim an unsupported need or a paused source and keeps pending evidence out of selection' do
     facts.first[:source] = 'inferred'
     expect(start_work).to be_nil
@@ -170,6 +188,33 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(start_work).to be_nil
     expect(choices.last[:needs]).to be_empty
     expect(debits).to be_empty
+  end
+
+  it 'respects both withdrawal lists, keeps suspended preferences out of the prompt and prunes stale IDs' do
+    preference = '6' * 64
+    context[:preferences] << { id: '5' * 64, fact_id: preference, operation: 'set', domain: 'verbosity', value: 'concise' }
+    context[:suspended_removals] = [fact[:id], preference, '7' * 64]
+    facts << fact.merge(id: preference, kind: 'observation')
+    expect(start_work).to be_nil
+    expect(context[:suspended_removals]).to contain_exactly(fact[:id], preference)
+    context[:suspended_removals].delete(fact[:id])
+    claim = start_work
+    expect(Legion::JSON.dump(claim[:request])).not_to include('concise')
+    context[:suspended_removals] << claim[:step][:goal_id]
+    expect(work.current_work?(now: 101, claim: claim)).to be(false)
+  end
+
+  it 'accepts an authorized withdrawal during a pause without selecting new work' do
+    claim = start_work
+    id = claim.fetch(:step).fetch(:goal_id)
+    context[:suspended_removals] = [id]
+    facts << fact.merge(id: 'f' * 64, topic: 'Other work', evidence_ids: ['e' * 64])
+    expected = choices.size
+    receipt = initiative.record_feedback(goal_id: id, outcome: 'forgotten', token: 'approved-removal', select_next: false)
+    expect(receipt).to include(recorded: true)
+    expect(context[:suspended_removals]).to be_empty
+    expect(choices.size).to eq(expected)
+    expect(work.finish_work(now: 105, claim: claim, response: { success: true, data: plan })).to be_nil
   end
 
   it 'checks authorization again at commit and ignores a late response across withdrawal and release' do

@@ -11,7 +11,14 @@ module Legion
           # All model input is built after admission and discarded on return.
           # The caller supplies local capabilities, never serialized task data.
           class WorkCycle
-            def initialize(mind:, lock:, ready:, revision:, owner:, ask:, release_check: nil, **)
+            RESULTS = {
+              'preparation' => %w[prepared].freeze,
+              'check'       => %w[checked].freeze,
+              'initiative'  => %w[planned drafted ready replan retry blocked].freeze
+            }.freeze
+            STATUSES = %w[queued running deferred stale rejected failed].freeze
+
+            def initialize(mind:, lock:, ready:, revision:, owner:, ask:, release_check: nil, **context)
               @mind = mind
               @lock = lock
               @ready = ready
@@ -19,6 +26,7 @@ module Legion
               @owner = owner
               @ask = ask
               @release_check = release_check
+              @operation = context[:operation]
             end
 
             def inspect(**)
@@ -31,7 +39,9 @@ module Legion
               claim = @lock.synchronize do
                 next unless @ready.call
 
-                preparation = @mind.prepare_next
+                next reserve_initiative(outcome, prepare_only) if @operation&.fetch(:kind) == 'initiative'
+
+                preparation = @operation ? @mind.prepare_next(operation: @operation) : @mind.prepare_next
                 # A journaled local check occupies its own wake. Never attach
                 # a second owner's inference result to its completion.
                 if preparation && preparation[:release_check]
@@ -40,7 +50,7 @@ module Legion
                 end
 
                 outcome[:preparation] = preparation if preparation
-                reserve unless prepare_only
+                reserve unless prepare_only || preparation || @operation
               end
               return verify_release(check) if check
               return outcome unless claim
@@ -71,21 +81,55 @@ module Legion
               result.slice(:success, :data)
             end
 
-            def self.prepare_next(store:, agenda:, render:, **)
+            def self.valid_operation?(context:, **)
+              return true unless context.key?(:goal_operation)
+
+              row = context[:goal_operation]
+              return false unless row.is_a?(Hash) && (row.keys - %i[id kind status at sequence task_id stage]).empty?
+              return false unless row[:id].is_a?(String) && row[:id].ascii_only? && row[:id].match?(/\A[0-9a-f]{64}\z/)
+              return false unless valid_disposition?(row)
+              return false unless row.values_at(:at, :sequence).all? { |value| value.is_a?(Integer) && value.between?(0, (2**63) - 1) }
+
+              !row.key?(:task_id) || (row[:task_id].is_a?(Integer) && row[:task_id].positive?)
+            end
+
+            def self.prepare_next(store:, agenda:, render:, operation: nil, **)
+              if operation
+                return store.finish_work(**operation.slice(:owner, :generation)) do |state|
+                  context = state[:contexts].find { |row| row[:key] == operation[:key] }
+                  next unless context && context[:pending] && context.dig(:goal_operation, :id) == operation[:id]
+                  next unless context.dig(:goal_operation, :status) == 'running'
+                  next unless (operation[:kind] == 'check') == context.key?(:pending_release_check)
+
+                  result = prepare_context(store: store, state: state, context: context, agenda: agenda, render: render)
+                  if result[:release_check]
+                    result[:release_check][:operation_id] = operation[:id]
+                  else
+                    context[:goal_operation].merge!(status: result[:status].to_s, at: Time.now.to_i)
+                  end
+                  result
+                end
+              end
+
               store.prepare_next do |state|
                 context = state[:contexts].find { |row| row[:pending] }
                 next unless context
 
-                if context[:pending_release_check]
-                  claim = state.slice(:owner, :generation).merge(context_key: context.fetch(:key), proposal: context[:pending_release_check])
-                  next { release_check: claim }
-                end
-
-                scope = agenda.call(agent_id: store.agent_id, state: state, context: context, store: store)
-                item = prepare(agenda: scope, context: context, render: render)
-                { status: item ? :prepared : :deferred }
+                prepare_context(store: store, state: state, context: context, agenda: agenda, render: render)
               end
             end
+
+            def self.prepare_context(store:, state:, context:, agenda:, render:)
+              if context[:pending_release_check]
+                claim = state.slice(:owner, :generation).merge(context_key: context.fetch(:key), proposal: context[:pending_release_check])
+                return { release_check: claim }
+              end
+
+              scope = agenda.call(agent_id: store.agent_id, state: state, context: context, store: store)
+              item = prepare(agenda: scope, context: context, render: render)
+              { status: item ? :prepared : :deferred }
+            end
+            private_class_method :prepare_context
 
             def self.prepare(agenda:, context:, render:, **)
               goals = agenda.review.fetch(:goals).select { |goal| goal[:status] == 'active' }
@@ -105,6 +149,12 @@ module Legion
 
             class << self
               private
+
+              def valid_disposition?(row)
+                return false if row.key?(:stage) && (row[:kind] != 'initiative' || !%w[plan work verify].include?(row[:stage]))
+
+                RESULTS.key?(row[:kind]) && (STATUSES.include?(row[:status]) || RESULTS.fetch(row[:kind]).include?(row[:status]))
+              end
 
               def valid_request?(request)
                 return false unless request.is_a?(Hash) && request[:input].is_a?(Hash)
@@ -148,6 +198,12 @@ module Legion
 
             private
 
+            def reserve_initiative(outcome, prepare_only)
+              claim = reserve unless prepare_only
+              outcome[:initiative] = { status: :deferred } unless claim
+              claim
+            end
+
             def verify_release(claim)
               return { check: { status: :deferred } } unless @release_check
               return { check: { status: :stale } } unless @lock.synchronize { @ready.call && @owner.call(owner: claim.fetch(:owner)) }
@@ -160,7 +216,7 @@ module Legion
               revision = @revision.call
               return if revision.nil?
 
-              work = @mind.reserve_work { |owner| @owner.call(owner: owner) }
+              work = @mind.reserve_work(operation: @operation) { |owner| @owner.call(owner: owner) }
               return unless work
 
               claim = work.merge(policy: revision)

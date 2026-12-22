@@ -172,11 +172,14 @@ module Legion
                       .uniq { |fact| fingerprint(fact) }
                       .sort_by { |fact| -fact[:confidence] }.first(@goal_settings[:candidate_limit])
                       .map do |fact|
+                  preference = preferred_approach(fact)
+                  options = APPROACHES.fetch(fact[:kind])
                   fact.slice(:id, :kind, :source, :confidence, :evidence_ids).merge(
                     scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
                     explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
-                    options: approach_order(fact), clarifying_options: ['diagnostic_questions']
-                  )
+                    options: preference ? [preference] | options : options, preferred_approach: preference,
+                    clarifying_options: ['diagnostic_questions']
+                  ).compact
                 end
               end
 

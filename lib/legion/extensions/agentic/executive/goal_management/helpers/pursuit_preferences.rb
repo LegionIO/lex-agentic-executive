@@ -157,13 +157,6 @@ module Legion
                 labels.first if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit::APPROACHES.fetch(fact[:kind]).include?(labels.first)
               end
 
-              def approach_order(fact)
-                options = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit::APPROACHES.fetch(fact[:kind])
-                preference = preferred_approach(fact)
-
-                preference ? [preference] | options : options
-              end
-
               def bind_preferences(goal, fact)
                 goal[:constraint_ids] = constraints_for(fact).map { |row| row[:id] }.uniq
                 goal[:constraint_marks] = constraint_marks(fact)

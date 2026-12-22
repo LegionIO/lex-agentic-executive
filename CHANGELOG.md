@@ -10,6 +10,7 @@
 - Register the cognitive flexibility timer under `Flexibility::Actor::Tick` so the host discovers and dispatches it.
 
 ### Changed
+- Expose the reviewed `preferred_approach` label on each matching need for local selection. Omit the label when the preference is absent, ambiguous or outside the current scope. Preserve the original confidence, evidence and human feedback.
 - Read ordinary goal limits, priority adjustments, report thresholds and query size from `extensions.agentic.executive.goal_management`. Explicit inputs and saved priorities take precedence.
 - Use native `volition`, `working_memory` and `flexibility` settings for intention and buffer capacity, weighting, decay, rehearsal and task switching. Preserve suspended intentions when capacity falls and honor zero budgets without updating stored private receipts.
 - Configure the flexibility timer and shared goal cache lifetime under `extensions.agentic.executive.flexibility.tick_seconds` and `extensions.agentic.executive.goal_cache_ttl`.

@@ -423,6 +423,47 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(run_review(facts: [preference])).to include(goals: [], needs: [], next_step: nil)
     end
 
+    it 'marks only the matching need in an equal-confidence pair without disclosing the preference' do
+      other = fact.merge(id: '8' * 64, topic: 'Inventario', value: 'Contar piezas', evidence_ids: ['9' * 64])
+      baseline = run_review(facts: [fact, other])
+      result = run_review(facts: [fact, other, preference])
+      matched, unrelated = result.fetch(:needs)
+      expect(matched).to include(preferred_approach: 'comparison', priority: fact[:confidence])
+      expect(matched[:options].first).to eq('comparison')
+      expect(matched.except(:preferred_approach, :options)).to eq(baseline[:needs].first.except(:options))
+      expect(unrelated).to eq(baseline[:needs].last)
+      expect(result[:snapshot]).to eq(baseline[:snapshot])
+      expect(result[:history]).to be_empty
+      expect(Legion::JSON.dump(result[:needs])).not_to include(preference[:id], preference[:topic], preference[:value], *preference[:evidence_ids])
+    end
+
+    it 'distinguishes a reviewed default from ordinary order, including after withdrawal' do
+      reviewed = preference.merge(approach: 'checklist')
+      ordinary = run_review(facts: [fact])[:needs].first
+      expect(ordinary).not_to have_key(:preferred_approach)
+      expect(run_review(facts: [fact, reviewed])[:needs].first).to eq(ordinary.merge(preferred_approach: 'checklist'))
+      withdrawn = run_review(current: select_need(candidates: [fact, reviewed]), facts: [fact])
+      expect(withdrawn[:needs]).to eq([ordinary])
+    end
+
+    it 'omits a label from a different owner, generation or scope and ignores direct format hints' do
+      [{ agent_id: 'other' }, { identity: '0' * 64 }, { generation: '0' * 64 }, { scope: 'standing' },
+       { source: 'inferred' }, { approach: 'unknown' }, { approach: nil }].each do |attributes|
+        need = run_review(facts: [fact, preference.merge(attributes)])[:needs].first
+        expect(need).not_to have_key(:preferred_approach)
+      end
+    end
+
+    it 'leaves earlier human feedback intact when proposing a related method' do
+      prior = feedback(current: ready, outcome: 'unhelpful')
+      other = fact.merge(id: '8' * 64, value: 'Revisar las muestras pendientes', evidence_ids: ['9' * 64])
+      result = run_review(current: prior, facts: [fact, preference, other])
+      expect(result[:needs].first).to include(id: other[:id], preferred_approach: 'comparison')
+      expect(result[:history]).to eq(prior[:history])
+      expect(result[:history]).to include(hash_including(source: 'human', success: false))
+      expect(result[:snapshot]).to eq(prior[:snapshot])
+    end
+
     it 'binds a reviewed format from the same explicit turn only when it supports a single need' do
       need = fact.merge(topic: '試し刷りの条件', value: '和紙の試し刷りで紙の湿り具合を残したい。', cues: ['試し刷り'])
       style = preference.merge(topic: '比較表', value: '簡潔な比較表を好む。', cues: ['比較表'], evidence_ids: need[:evidence_ids])
@@ -520,6 +561,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     it 'abstains from a preference tie-break when relevant reviewers disagree' do
       second = preference.merge(id: '9' * 64, topic: 'Presentación', value: 'Preguntas de diagnóstico', approach: 'diagnostic_questions')
       [second, preference.merge(approach: 'draft')].each do |other|
+        expect(run_review(facts: [fact, preference, other])[:needs].first).not_to have_key(:preferred_approach)
         a = select_need(candidates: [fact, preference, other])
         b = select_need(candidates: [fact, other, preference])
         expect(a[:selected][:approach]).to eq('checklist')
@@ -533,6 +575,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
         constraints = [style.merge(domain: 'format', value: value)]
         candidate = run_review(facts: [fact], constraints: constraints).fetch(:needs).first
         expect(candidate[:options].first).to eq('checklist')
+        expect(candidate).not_to have_key(:preferred_approach)
         request = candidate.slice(:domain, :focus, :evidence_ids).merge(status: :chosen, need_id: candidate[:id], approach: 'checklist')
         decision = run_review(facts: [fact], constraints: constraints, selection: request)
         expect(decision[:selected][:why]).not_to include('reviewed preference')

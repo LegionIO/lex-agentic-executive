@@ -183,6 +183,8 @@ Explicit preference facts are eligible within the same scope when the need and p
 
 An explicitly supported preference may carry a reviewed `approach` of `checklist`, `draft`, `comparison` or `diagnostic_questions`. A single unambiguous label breaks a tie. Ambiguous or absent labels leave the usual order intact, and the underlying preference still informs private work. Mentioning a format in prose or choosing a broad `structured` format does not establish that the person wants that specific approach.
 
+The local selector receives `preferred_approach` on each matching entry in `needs`, even when the reviewed choice is already first in `options`. An unrelated, conflicting or withdrawn preference leaves the key absent. This label lets the selector preserve a person's choice when considering other available methods. It carries no preference text, changes no confidence score and adds no feedback to history.
+
 Changing a relevant preference invalidates pending drafts and stale ready artifacts. Executive can then select a fresh pursuit for the outstanding need. Removing a cited preference also removes derived text from previously graded work while retaining the actual human assessment. Forgetting the need removes both product and assessment.
 
 The `why` field summarizes the evidence and selection basis. The owner-facing view should expose `constraint_count` and keep `constraint_ids` private to the host. A verified artifact reports `review_basis: 'model_and_text_checks'`. Unicode word and character matches supplement the model verdict and exact quote check. They may reject valid paraphrases or miss a semantic mismatch. They cannot establish factual correctness, permission or user benefit.

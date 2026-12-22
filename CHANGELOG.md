@@ -7,6 +7,7 @@
 - Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
 
 ### Changed
+- Publish the local goal callback atomically and let a host revoke only its own binding. Scheduled work checks the selected project inside the existing store transaction. Standalone callers can retain their own reservation lock.
 - Resolve the active goal operation from a boot-scoped host binding after Runner admission. Each private wake selects one project and one action. Store the stage and disposition with the goal, even when the shared task store is unavailable.
 - Recheck a temporarily suspended initiative after the configured retry delay. Respect existing lease deadlines, skip withdrawn or held work and resume the same eligible step without another conversation.
 - Keep suspended withdrawals out of planning and allow confirmed removal during a pause without opening another initiative.

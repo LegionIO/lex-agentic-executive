@@ -158,15 +158,18 @@ The local Tick trigger supplies `tick:`, `started_at:`, `prepare_only:` and
 an opaque `operation_id:`. The framework may attach a tracked `task_id:`.
 The runner is excluded from HTTP routing, remote subscriptions and model tools.
 The host binds `Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes.context`
-at boot and clears it after draining. After Runner admission, the callback checks
+at boot and calls `GoalRoutes.unbind!(context: callback)` after draining.
+An older host cannot clear its replacement. After Runner admission, the callback checks
 the wake against the current boot, owner and project, then yields the local
 operation and capabilities. Executive loads without GAIA. A standalone call
 without a bound operation returns `inactive`.
 
 One wake performs one preparation, approved comparison or leased initiative
 step. A later heartbeat cannot make a still-current operation stale. The host
-rechecks the selected work after a delay. Executive runs inference outside
-the write lock and checks authorization, lease, stage and evidence on return.
+rechecks the selected work inside the store transaction. Executive runs
+inference outside that transaction and checks authorization, lease, stage
+and evidence on return. Existing local callers can still supply their own
+`lock:` for reservation and completion.
 The private record retains the operation reference, disposition, time and
 assigned task ID when present. Model requests, leases and partner records
 stay out of task arguments and results.

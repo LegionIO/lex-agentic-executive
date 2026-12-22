@@ -18,15 +18,17 @@ module Legion
             }.freeze
             STATUSES = %w[queued running deferred stale rejected failed].freeze
 
-            def initialize(mind:, lock:, ready:, revision:, owner:, ask:, release_check: nil, **context)
+            def initialize(mind:, ready:, revision:, owner:, ask:, lock: nil, release_check: nil, **context)
+              @operation = context[:operation]
+              raise ArgumentError, 'expected a scheduled operation or a host lock' unless @operation || lock
+
               @mind = mind
-              @lock = lock
+              @legacy_lock = lock
               @ready = ready
               @revision = revision
               @owner = owner
               @ask = ask
               @release_check = release_check
-              @operation = context[:operation]
             end
 
             def inspect(**)
@@ -34,37 +36,16 @@ module Legion
             end
 
             def call(prepare_only: false, **)
-              outcome = {}
-              check = nil
-              claim = @lock.synchronize do
-                next unless @ready.call
+              # Older hosts supply their own reservation boundary. Scheduled
+              # operations use the store's transaction and exact operation ID.
+              step = @legacy_lock ? @legacy_lock.synchronize { prepare_step(prepare_only) } : prepare_step(prepare_only)
+              return verify_release(step[:release_check]) if step[:release_check]
+              return step unless step[:claim]
 
-                next reserve_initiative(outcome, prepare_only) if @operation&.fetch(:kind) == 'initiative'
-
-                preparation = @operation ? @mind.prepare_next(operation: @operation) : @mind.prepare_next
-                # A journaled local check occupies its own wake. Never attach
-                # a second owner's inference result to its completion.
-                if preparation && preparation[:release_check]
-                  check = preparation[:release_check]
-                  next
-                end
-
-                outcome[:preparation] = preparation if preparation
-                reserve unless prepare_only || preparation || @operation
-              end
-              return verify_release(check) if check
-              return outcome unless claim
-
-              # Both provider latency and user cancellation live outside the
-              # critical section. Never hold the database or tracker lock here.
+              claim = step.fetch(:claim)
               response = self.class.perform(claim: claim, ask: @ask)
-              @lock.synchronize do
-                next unless current?(claim)
-
-                result = @mind.finish_work(claim: claim, response: response) { permitted?(claim) }
-                outcome[:initiative] = result if result
-              end
-              outcome
+              result = @legacy_lock ? @legacy_lock.synchronize { finish(claim, response) } : finish(claim, response)
+              result ? { initiative: result } : {}
             end
 
             # Only the accepted request crosses the model boundary. Stage-specific
@@ -100,6 +81,7 @@ module Legion
                   next unless context && context[:pending] && context.dig(:goal_operation, :id) == operation[:id]
                   next unless context.dig(:goal_operation, :status) == 'running'
                   next unless (operation[:kind] == 'check') == context.key?(:pending_release_check)
+                  next if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
 
                   result = prepare_context(store: store, state: state, context: context, agenda: agenda, render: render)
                   if result[:release_check]
@@ -198,15 +180,34 @@ module Legion
 
             private
 
-            def reserve_initiative(outcome, prepare_only)
-              claim = reserve unless prepare_only
-              outcome[:initiative] = { status: :deferred } unless claim
-              claim
+            def prepare_step(prepare_only)
+              return {} unless @ready.call
+
+              if @operation&.fetch(:kind) == 'initiative'
+                claim = reserve unless prepare_only
+                return claim ? { claim: claim } : { initiative: { status: :deferred } }
+              end
+
+              preparation = @operation ? @mind.prepare_next(operation: @operation) : @mind.prepare_next
+              return preparation if preparation && preparation[:release_check]
+              return { preparation: preparation } if preparation
+              return {} if prepare_only || @operation
+
+              claim = reserve
+              claim ? { claim: claim } : {}
+            end
+
+            def finish(claim, response)
+              return unless current?(claim)
+
+              @mind.finish_work(claim: claim, response: response) { permitted?(claim) }
             end
 
             def verify_release(claim)
               return { check: { status: :deferred } } unless @release_check
-              return { check: { status: :stale } } unless @lock.synchronize { @ready.call && @owner.call(owner: claim.fetch(:owner)) }
+
+              authorized = @legacy_lock ? @legacy_lock.synchronize { authorized?(claim) } : authorized?(claim)
+              return { check: { status: :stale } } unless authorized
 
               result = @release_check.call(claim: claim)
               { check: { status: result == :checked ? :checked : :stale } }
@@ -224,7 +225,11 @@ module Legion
             end
 
             def permitted?(claim)
-              @revision.call.eql?(claim.fetch(:policy)) && @owner.call(owner: claim.fetch(:owner))
+              @revision.call.eql?(claim.fetch(:policy)) && (!@operation || @ready.call) && @owner.call(owner: claim.fetch(:owner))
+            end
+
+            def authorized?(claim)
+              @ready.call && @owner.call(owner: claim.fetch(:owner))
             end
 
             def current?(claim)

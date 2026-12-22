@@ -56,6 +56,38 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(cycle.inspect).not_to include('local only')
   end
 
+  it 'uses the scheduled operation without a host lock and rejects a revoked completion' do
+    operation = { id: 'a' * 64, kind: 'initiative', key: 'global', owner: 'owner', generation: 'first' }
+    scheduled = described_class.new(
+      mind: mind, operation: operation, ready: -> { state[:ready] }, revision: -> { state[:revision] },
+      owner: ->(owner:) { owner == state[:owner] }, ask: model
+    )
+    allow(mind).to receive(:reserve_work).with(operation: operation) do |&authorized|
+      claim if authorized.call('owner')
+    end
+    allow(mind).to receive(:finish_work) do |&permitted|
+      state[:before_save]&.call
+      stage if permitted.call
+    end
+    expect(scheduled.call).to eq(initiative: stage)
+    state[:before_save] = -> { state[:ready] = false }
+    expect(scheduled.call).to eq({})
+    expect(calls).to eq([request, request])
+  end
+
+  it 'checks scheduled evidence inside the same writer that prepares the project' do
+    operation = { id: 'a' * 64, kind: 'preparation', key: 'global', owner: 'owner', generation: 'first' }
+    project = { key: 'global', pending: true, goal_operation: operation.slice(:id, :kind).merge(status: 'running') }
+    snapshot = { contexts: [project] }
+    store = double('private writer')
+    expect(store).to receive(:finish_work).with(owner: 'owner', generation: 'first').and_yield(snapshot)
+    eligible = ->(state:, context:) { !(state.equal?(snapshot) && context.equal?(project)) }
+    forbidden = ->(**) { raise 'cannot prepare a corrected project' }
+    result = described_class.prepare_next(store: store, agenda: forbidden, render: forbidden, operation: operation.merge(eligible: eligible))
+    expect(result).to be_nil
+    expect(project[:pending]).to be(true)
+  end
+
   it 'avoids reservation while a signal is waiting' do
     state[:ready] = false
     expect(cycle.call).to eq({})

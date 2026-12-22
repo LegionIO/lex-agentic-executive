@@ -10,6 +10,21 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
   let(:cycle) { Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle }
   let(:args) { { tick: 3, started_at: '2026-12-18T18:00:00.123456789Z', prepare_only: false } }
 
+  it 'revokes only the registration owned by the retiring host' do
+    routes = Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes
+    previous = routes.context
+    old = ->(**) { raise 'retired host' }
+    current = ->(**) { { preparation: { status: :prepared } } }
+    routes.context = old
+    routes.context = current
+    expect(routes.unbind!(context: old)).to be(false)
+    expect(runner.advance(**args)).to include(success: true, status: :prepared)
+    expect(routes.unbind!(context: current)).to be(true)
+    expect(runner.advance(**args)).to include(success: false, status: :inactive)
+  ensure
+    routes.context = previous
+  end
+
   it 'declares only advance, with no public route, tool or remote consumer' do
     expect(described_class.public_instance_methods(false)).to eq([:advance])
     expect(described_class.methods(false)).to be_empty

@@ -210,6 +210,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     operation = state.slice(:owner, :generation).merge(key: 'global', id: 'f' * 64, kind: 'initiative')
     expect(work.reserve_work(now: 10, operation: operation) { false }).to be_nil
     expect(work.reserve_work(now: 10, operation: operation.merge(key: 'other')) { true }).to be_nil
+    stale = operation.merge(eligible: ->(state:, context:) { !state[:contexts].include?(context) })
+    expect(work.reserve_work(now: 10, operation: stale) { true }).to be_nil
     expect(debits).to be_empty
     claim = work.reserve_work(now: 10, operation: operation) { true }
     expect(context[:goal_operation]).to include(stage: 'plan', status: 'running', at: 10)

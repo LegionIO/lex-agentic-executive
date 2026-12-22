@@ -73,6 +73,7 @@ module Legion
                 context = state[:contexts].find { |row| row[:key] == operation[:key] }
                 next unless context && context[:work_due] && context[:work_due] <= now
                 next unless current_operation?(context, operation[:id]) && authorized&.call(state[:owner])
+                next if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
 
                 partner = @partnership.call(store: @store, state: state, context: context)
                 work = partner.reserve(now: now)

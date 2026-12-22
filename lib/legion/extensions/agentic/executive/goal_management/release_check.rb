@@ -16,6 +16,8 @@ module Legion
             FIELD = /\A[a-zA-Z_][a-zA-Z0-9_.-]{0,63}\z/
 
             class << self
+              include Legion::JSON::Helper
+
               # The v1 format fits one atomic batch of at most 128 receipts.
               # Neither an expected verdict nor an executable instruction is input.
               def valid?(document:, focus:, **)
@@ -57,7 +59,7 @@ module Legion
               def observation_id(trial)
                 required = trial.fetch(:required).sort
                 present = required & trial.fetch(:observed).keys.map(&:to_s)
-                Digest::SHA256.hexdigest(Legion::JSON.dump([required, present])).freeze
+                Digest::SHA256.hexdigest(json_dump([required, present])).freeze
               end
 
               def valid_trial?(trial)

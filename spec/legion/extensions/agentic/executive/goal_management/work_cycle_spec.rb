@@ -116,4 +116,16 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.prepare(context: context, agenda: agenda, render: render)).to be_nil
     expect(context[:prepared].size).to eq(2)
   end
+
+  it 'resolves a private check in the pending owner and project without consuming its durable marker' do
+    pending = { id: 'draft', goal_id: 'local goal', revision: 2, focus: 'upgrade' }
+    project = { key: 'scope', pending: true, pending_release_check: pending, prepared: [] }
+    snapshot = { owner: 'local owner', generation: 'relationship', contexts: [{ key: 'other', pending: false }, project] }
+    store = double('scoped owner storage')
+    expect(store).to receive(:prepare_next).and_yield(snapshot)
+    forbidden = ->(**) { raise 'unexpected preparation' }
+    receipt = described_class.prepare_next(store: store, agenda: forbidden, render: forbidden)
+    expect(receipt).to eq(release_check: { owner: 'local owner', generation: 'relationship', context_key: 'scope', proposal: pending })
+    expect(project).to include(pending: true, pending_release_check: pending, prepared: [])
+  end
 end

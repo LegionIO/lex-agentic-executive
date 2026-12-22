@@ -27,7 +27,7 @@ module Legion
                          },
                          outputs:          {
                            success: { type: :boolean }, status: { type: :symbol },
-                           preparation: { type: :hash }, initiative: { type: :hash }
+                           preparation: { type: :hash }, initiative: { type: :hash }, check: { type: :hash }
                          }
             end
 
@@ -44,8 +44,8 @@ module Legion
               end
               return { success: false, status: :stale } if outcome.nil? || outcome.empty?
 
-              stage = outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
-              advanced = %i[prepared planned drafted ready replan].include?(stage)
+              stage = outcome.dig(:check, :status) || outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
+              advanced = %i[checked prepared planned drafted ready replan].include?(stage)
               { success: advanced, status: stage }.merge(receipt(outcome))
             end
 
@@ -54,7 +54,7 @@ module Legion
             # A host can attach private material to an in-process result.
             # Only the work disposition belongs in a tracked task or relationship.
             def receipt(outcome)
-              outcome.slice(:preparation, :initiative).transform_values do |entry|
+              outcome.slice(:preparation, :initiative, :check).transform_values do |entry|
                 entry.slice(:status, :reason, :stage)
               end
             end

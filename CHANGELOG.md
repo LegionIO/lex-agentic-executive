@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.8] - 2026-12-22
+
+### Added
+- Run an approved local release check through the existing private goal job. Compare missing fields predicted by fixture replay and contract comparison against an independently observed record.
+- Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
+
+### Changed
+- Use the published Defense, Mesh and Privatecore dependencies in pull request checks.
+
 ## [0.2.7] - 2026-12-18
 
 ### Fixed

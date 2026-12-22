@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
+require 'legion/extensions/agentic/executive/goal_management/release_check'
 
 module Legion
   module Extensions
@@ -10,13 +11,14 @@ module Legion
           # All model input is built after admission and discarded on return.
           # The caller supplies local capabilities, never serialized task data.
           class WorkCycle
-            def initialize(mind:, lock:, ready:, revision:, owner:, ask:, **)
+            def initialize(mind:, lock:, ready:, revision:, owner:, ask:, release_check: nil, **)
               @mind = mind
               @lock = lock
               @ready = ready
               @revision = revision
               @owner = owner
               @ask = ask
+              @release_check = release_check
             end
 
             def inspect(**)
@@ -25,13 +27,22 @@ module Legion
 
             def call(prepare_only: false, **)
               outcome = {}
+              check = nil
               claim = @lock.synchronize do
                 next unless @ready.call
 
                 preparation = @mind.prepare_next
+                # A journaled local check occupies its own wake. Never attach
+                # a second owner's inference result to its completion.
+                if preparation && preparation[:release_check]
+                  check = preparation[:release_check]
+                  next
+                end
+
                 outcome[:preparation] = preparation if preparation
                 reserve unless prepare_only
               end
+              return verify_release(check) if check
               return outcome unless claim
 
               # Both provider latency and user cancellation live outside the
@@ -65,7 +76,12 @@ module Legion
                 context = state[:contexts].find { |row| row[:pending] }
                 next unless context
 
-                scope = agenda.call(agent_id: store.agent_id, state: state, context: context)
+                if context[:pending_release_check]
+                  claim = state.slice(:owner, :generation).merge(context_key: context.fetch(:key), proposal: context[:pending_release_check])
+                  next { release_check: claim }
+                end
+
+                scope = agenda.call(agent_id: store.agent_id, state: state, context: context, store: store)
                 item = prepare(agenda: scope, context: context, render: render)
                 { status: item ? :prepared : :deferred }
               end
@@ -131,6 +147,14 @@ module Legion
             end
 
             private
+
+            def verify_release(claim)
+              return { check: { status: :deferred } } unless @release_check
+              return { check: { status: :stale } } unless @lock.synchronize { @ready.call && @owner.call(owner: claim.fetch(:owner)) }
+
+              result = @release_check.call(claim: claim)
+              { check: { status: result == :checked ? :checked : :stale } }
+            end
 
             def reserve
               revision = @revision.call

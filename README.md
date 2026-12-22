@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.7
+**Version**: 0.2.8
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -161,6 +161,52 @@ An idle tick can also prepare one pending check. Memory audit ticks skip inferen
 The task result reports the stage and status. Claims, partner records and model content
 stay out of task arguments and results. Unexpected exceptions propagate to Runner.
 
+### Local release checks
+
+For an active release review, the host can schedule one private comparison after
+it accepts a journal entry linked to the existing goal. The host needs two current
+approvals in the same relationship and project. One covers the reference
+supporting the goal. The other permits a structured release check. Supplying
+a method, document, owner or verdict in job arguments grants no access.
+
+The operator can approve a JSON document with the following shape.
+
+```json
+{
+  "task": "release_review",
+  "focus": "rollback",
+  "trials": [
+    {
+      "required": ["queue"],
+      "fixture": { "queue": "jobs" },
+      "contract": ["queue_name"],
+      "observed": { "queue": "events" }
+    }
+  ]
+}
+```
+
+Use the selected `rollback` or `upgrade` direction. Each trial supplies the
+reader's required fields, an archived writer fixture, the writer's declared
+fields and an independently observed input to the reader. In this example,
+replaying the fixture correctly predicts the presence of `queue`. The declared
+contract incorrectly predicts that it will be missing.
+
+Executive compares the full set of missing required fields. The check establishes
+field presence only. Values, types, runtime compatibility and release safety
+require separate verification. Supply 1–64 distinct trials, each with 1–64 fields
+per list or flat record. Field names may use letters, digits, dots, underscores
+and hyphens, start with a letter or underscore, and contain up to 64 characters.
+Repeated field observations or extra verdict fields invalidate the document.
+
+The job runs the preferred method first when one is available, then evaluates
+the alternative against the same observations. The host rechecks permissions
+and the selected goal before recording fresh evidence. `status: :checked` means
+the measurements committed, including any incorrect predictions. Revoking
+either approval removes the associated measurements from subsequent choices.
+No inference runs on that job.
+
+### Private initiative lifecycle
 
 The host supplies a stable `agent_id`, a SHA-256 `identity` key and a SHA-256 `generation` covering the relationship and project. Keep the optional `domain` fixed within that scope. No private record goes to the ordinary goal cache or task dispatcher.
 

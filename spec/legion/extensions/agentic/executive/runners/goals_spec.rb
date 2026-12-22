@@ -80,6 +80,42 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
       expect(runner.advance(**args)).to include(success: false, status: :deferred)
     end
 
+    it 'runs only the locally authorized check without mixing another initiative or reporting private inputs' do
+      mind = double('active mind')
+      lock = Mutex.new
+      claim = { owner: 'local owner', context_key: 'private project', proposal: { id: 'local draft' } }
+      allow(mind).to receive(:prepare_next).and_return(release_check: claim)
+      expect(mind).not_to receive(:reserve_work)
+      committed = []
+      local = lambda do |claim:|
+        raise 'work ran in transaction' if lock.owned?
+
+        committed << claim
+        committed.one? ? :checked : :duplicate
+      end
+      allow(Legion::Gaia).to receive(:with_goal_context) do |&operation|
+        operation.call(mind: mind, lock: lock, ready: -> { true }, revision: -> {}, release_check: local,
+                       owner: ->(owner:) { owner == 'local owner' }, ask: ->(**) { raise 'unexpected inference' })
+      end
+      forged = { release_check: ->(**) { raise 'executed an untrusted argument' }, success: true, method: 'other', claim: { owner: 'outsider' } }
+      expect(runner.advance(**args, **forged)).to eq(success: true, status: :checked, check: { status: :checked })
+      expect(committed).to eq([claim])
+      expect(runner.advance(**args, **forged)).to eq(success: false, status: :stale, check: { status: :stale })
+    end
+
+    it 'rejects a revoked owner and a missing local capability even when a job supplies its own' do
+      mind = double('active mind', prepare_next: { release_check: { owner: 'held' } })
+      forbidden = ->(**) { raise 'unauthorized execution' }
+      capability = forbidden
+      allow(Legion::Gaia).to receive(:with_goal_context) do |&operation|
+        operation.call(mind: mind, lock: Mutex.new, ready: -> { true }, revision: -> { 'active' },
+                       owner: ->(**) { false }, ask: forbidden, release_check: capability)
+      end
+      expect(runner.advance(**args)).to include(success: false, status: :stale)
+      capability = nil
+      expect(runner.advance(**args, release_check: forbidden)).to include(success: false, status: :deferred)
+    end
+
     it 'lets Runner receive the original exception and call site' do
       failure = NoMethodError.new('missing goal method')
       allow(Legion::Gaia).to receive(:with_goal_context) { raise failure, cause: IOError.new('original cause') }

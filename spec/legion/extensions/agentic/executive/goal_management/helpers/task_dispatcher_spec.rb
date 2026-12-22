@@ -59,11 +59,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
 
     context 'when Legion::Runner is available' do
       before do
-        stub_const('Legion::Runner', Class.new do
-          def self.run(**_opts)
-            { success: true, status: 'task.completed', task_id: 'task-abc', result: {} }
-          end
-        end)
+        stub_const('Legion::Runner', Module.new)
+        allow(Legion::Runner).to receive(:run).and_return(success: true, status: 'task.completed', task_id: 'task-abc', result: { success: true })
 
         stub_const('Legion::Extensions::MindGrowth::Runners::Monitor', Module.new)
       end
@@ -72,6 +69,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         result = dispatcher.dispatch_goal(goal: goal_hash)
         expect(result[:success]).to be true
         expect(result[:task_id]).to eq('task-abc')
+        expect(Legion::Runner).to have_received(:run).once.with(
+          runner_class: 'Legion::Extensions::MindGrowth::Runners::Monitor', function: :health_check,
+          args: { extension: { name: 'safety' } }, generate_task: true, check_subtask: true
+        )
         expect(result[:dispatched]).to be true
       end
 
@@ -86,6 +87,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
 
         expect(result[:dispatched]).to be true
         expect(result[:runner_mapping]).to eq('Legion::Extensions::MindGrowth::Runners::Analyzer')
+        expect(Legion::Runner).to have_received(:run).once.with(
+          runner_class: 'Legion::Extensions::MindGrowth::Runners::Analyzer', function: :recommend_priorities,
+          args: { existing_extensions: [] }, generate_task: true, check_subtask: true
+        )
       end
 
       it 'includes goal_id in the response' do
@@ -94,11 +99,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       end
 
       it 'sets success: false when runner does not return task.completed status' do
-        stub_const('Legion::Runner', Class.new do
-          def self.run(**_opts)
-            { success: false, status: 'task.failed', task_id: nil, result: {} }
-          end
-        end)
+        allow(Legion::Runner).to receive(:run).and_return(success: false, status: 'task.failed', task_id: nil, result: {})
 
         result = dispatcher.dispatch_goal(goal: goal_hash)
         expect(result[:dispatched]).to be true
@@ -111,31 +112,15 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         { id: 'goal-456', content: 'check volition', domain: :introspection, status: :active }
       end
 
-      context 'when client class is not available' do
-        before do
-          hide_const('Legion::Extensions::Agentic::Executive::Volition::Client')
-        end
-
-        it 'returns dispatched: false' do
-          result = dispatcher.dispatch_goal(goal: introspection_goal)
-          expect(result[:dispatched]).to be false
-        end
+      it 'reports an absent optional Learning client as unavailable' do
+        hide_const('Legion::Extensions::Agentic::Learning::Curiosity::Client')
+        expect(dispatcher.dispatch_goal(goal: goal_hash.merge(domain: :perception))).to include(dispatched: false, reason: :runner_not_loaded)
       end
 
-      context 'when client class is available' do
-        before do
-          client_double = instance_double('VolitionClient',
-                                          volition_status: { status: 'task.completed', task_id: 'task-xyz' })
-          client_class  = class_double('Legion::Extensions::Agentic::Executive::Volition::Client',
-                                       new: client_double)
-          stub_const('Legion::Extensions::Agentic::Executive::Volition::Client', client_class)
-        end
-
-        it 'dispatches via client and returns dispatched: true' do
-          result = dispatcher.dispatch_goal(goal: introspection_goal)
-          expect(result[:dispatched]).to be true
-          expect(result[:task_id]).to eq('task-xyz')
-        end
+      it 'runs the real local client without creating a synthetic task' do
+        result = dispatcher.dispatch_goal(goal: introspection_goal)
+        expect(result).to include(dispatched: true, success: true, task_id: nil)
+        expect(result[:result]).to include(intention_stats: include(total: 0))
       end
     end
   end

@@ -3,16 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants do
-  describe 'CAPACITY' do
+  let(:defaults) { Legion::Extensions::Agentic::Executive.settings[:working_memory] }
+
+  describe 'capacity' do
     it 'is 4 (Cowan 2001)' do
-      expect(described_class::CAPACITY).to eq(4)
+      expect(defaults[:capacity]).to eq(4)
     end
   end
 
-  describe 'CHUNK_BONUS' do
+  describe 'chunk_bonus' do
     it 'is a positive integer' do
-      expect(described_class::CHUNK_BONUS).to be_a(Integer)
-      expect(described_class::CHUNK_BONUS).to be > 0
+      expect(defaults[:chunk_bonus]).to be_a(Integer)
+      expect(defaults[:chunk_bonus]).to be > 0
     end
   end
 
@@ -26,74 +28,74 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::C
     end
   end
 
-  describe 'DECAY_RATE' do
+  describe 'decay_rate' do
     it 'is a positive float between 0 and 1' do
-      expect(described_class::DECAY_RATE).to be_a(Float)
-      expect(described_class::DECAY_RATE).to be_between(0.0, 1.0).exclusive
+      expect(defaults[:decay_rate]).to be_a(Float)
+      expect(defaults[:decay_rate]).to be_between(0.0, 1.0).exclusive
     end
   end
 
-  describe 'REHEARSAL_BOOST' do
+  describe 'rehearsal_boost' do
     it 'is a positive float between 0 and 1' do
-      expect(described_class::REHEARSAL_BOOST).to be_a(Float)
-      expect(described_class::REHEARSAL_BOOST).to be_between(0.0, 1.0).exclusive
+      expect(defaults[:rehearsal_boost]).to be_a(Float)
+      expect(defaults[:rehearsal_boost]).to be_between(0.0, 1.0).exclusive
     end
   end
 
-  describe 'PRIORITY_LEVELS' do
+  describe 'priority_levels' do
     it 'has five levels' do
-      expect(described_class::PRIORITY_LEVELS.size).to eq(5)
+      expect(defaults[:priority_levels].size).to eq(5)
     end
 
     it 'is ordered from highest to lowest activation' do
-      values = described_class::PRIORITY_LEVELS.values
+      values = defaults[:priority_levels].values
       expect(values).to eq(values.sort.reverse)
     end
 
     it 'has critical at 1.0' do
-      expect(described_class::PRIORITY_LEVELS[:critical]).to eq(1.0)
+      expect(defaults[:priority_levels][:critical]).to eq(1.0)
     end
 
-    it 'is frozen' do
-      expect(described_class::PRIORITY_LEVELS).to be_frozen
+    it 'keeps configured values separate from the default hash' do
+      expect(defaults[:priority_levels]).not_to equal(Legion::Extensions::Agentic::Executive.default_settings[:working_memory][:priority_levels])
     end
   end
 
-  describe 'MAX_AGE_TICKS' do
+  describe 'max_age_ticks' do
     it 'is a positive integer' do
-      expect(described_class::MAX_AGE_TICKS).to be_a(Integer)
-      expect(described_class::MAX_AGE_TICKS).to be > 0
+      expect(defaults[:max_age_ticks]).to be_a(Integer)
+      expect(defaults[:max_age_ticks]).to be > 0
     end
   end
 
-  describe 'INTERFERENCE_THRESHOLD' do
+  describe 'interference_threshold' do
     it 'is a float between 0 and 1' do
-      expect(described_class::INTERFERENCE_THRESHOLD).to be_between(0.0, 1.0)
+      expect(defaults[:interference_threshold]).to be_between(0.0, 1.0)
     end
   end
 
-  describe 'CONSOLIDATION_THRESHOLD' do
+  describe 'consolidation_threshold' do
     it 'is a float between 0 and 1' do
-      expect(described_class::CONSOLIDATION_THRESHOLD).to be_between(0.0, 1.0)
+      expect(defaults[:consolidation_threshold]).to be_between(0.0, 1.0)
     end
 
     it 'is higher than normal priority activation' do
-      expect(described_class::CONSOLIDATION_THRESHOLD).to be > described_class::PRIORITY_LEVELS[:normal]
+      expect(defaults[:consolidation_threshold]).to be > defaults[:priority_levels][:normal]
     end
   end
 
-  describe 'LOAD_LEVELS' do
+  describe 'load_levels' do
     it 'has five levels' do
-      expect(described_class::LOAD_LEVELS.size).to eq(5)
+      expect(defaults[:load_levels].size).to eq(5)
     end
 
     it 'is ordered from highest to lowest threshold' do
-      values = described_class::LOAD_LEVELS.values
+      values = defaults[:load_levels].values
       expect(values).to eq(values.sort.reverse)
     end
 
-    it 'is frozen' do
-      expect(described_class::LOAD_LEVELS).to be_frozen
+    it 'keeps configured values separate from the default hash' do
+      expect(defaults[:load_levels]).not_to equal(Legion::Extensions::Agentic::Executive.default_settings[:working_memory][:load_levels])
     end
   end
 end

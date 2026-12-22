@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_persistence'
 
 module Legion
@@ -9,10 +10,12 @@ module Legion
         module Volition
           module Helpers
             class GoalBridge
-              def initialize(goal_client:, persistence: nil)
+              include Legion::Logging::Helper
+
+              def initialize(goal_client:, persistence: nil, **)
                 @goal_client = goal_client
-                @persistence = persistence || default_persistence
-                @bridged_intentions = @persistence&.load_bridge_state || {}
+                @persistence = persistence || Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence.new
+                @bridged_intentions = @persistence.load_bridge_state.transform_keys(&:to_s)
                 @mutex = Mutex.new
               end
 
@@ -32,27 +35,12 @@ module Legion
                   end
                 end
 
-                persist_bridge_state
+                @mutex.synchronize { @persistence.save_bridge_state(@bridged_intentions) }
                 log.info "[goal_bridge] bridged #{result[:bridged]} intentions to goals"
                 result
               end
 
               private
-
-              def log
-                Legion::Logging
-              end
-
-              def default_persistence
-                GoalManagement::Helpers::GoalPersistence.new
-              rescue StandardError => e
-                log.error "GoalBridge: #{e.message}"
-                nil
-              end
-
-              def persist_bridge_state
-                @persistence&.save_bridge_state(@bridged_intentions)
-              end
 
               def bridge_one(intention)
                 return { status: :skipped } unless intention[:state] == :active

@@ -16,7 +16,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(goal.status).to eq(:proposed)
     end
 
-    it 'defaults priority to DEFAULT_PRIORITY' do
+    it 'defaults priority to the configured value' do
       expect(goal.priority).to eq(0.5)
     end
 
@@ -171,7 +171,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   end
 
   describe '#boost_priority!' do
-    it 'increases priority by PRIORITY_BOOST' do
+    it 'increases priority by the configured boost' do
       goal.boost_priority!
       expect(goal.priority).to be_within(0.001).of(0.6)
     end
@@ -184,7 +184,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   end
 
   describe '#decay_priority!' do
-    it 'decreases priority by PRIORITY_DECAY' do
+    it 'decreases priority by the configured decay' do
       goal.decay_priority!
       expect(goal.priority).to be_within(0.001).of(0.48)
     end

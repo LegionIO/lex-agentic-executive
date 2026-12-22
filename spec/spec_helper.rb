@@ -25,17 +25,28 @@ module Legion
 
     module Actors
       class Every
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
 
       class Once
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
     end
   end
 end
 
+Legion::Settings.load
+Legion::Logging.setup(log_file: File::NULL, level: 'fatal')
+
 require 'legion/extensions/agentic/executive'
+
+RSpec.shared_context 'with Executive goal settings' do
+  let(:policy) { {} }
+
+  around do |example|
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { goal_management: policy } } }) { example.run }
+  end
+end
 
 RSpec.configure do |config|
   config.example_status_persistence_file_path = '.rspec_status'

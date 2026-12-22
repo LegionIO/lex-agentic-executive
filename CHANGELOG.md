@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.2.7] - 2026-12-18
+
+### Fixed
+- Load Executive defaults once through Legion Settings and preserve partial overrides, independent request profiles and reloads without mutating caller data.
+- Restore standalone loading of the full extension. Keep model inputs, drafts and claims out of task receipts and validate structured responses against the expected field types.
+- Bind feedback to a unique task and destination. Handle synchronous results that arrive before assignment, prevent overlapping leaf dispatch and leave queued tasks pending.
+- Use the native shared cache for ordinary goals, recover deadlines and suppress duplicate intention bridges after a restart.
+- Register the cognitive flexibility timer under `Flexibility::Actor::Tick` so the host discovers and dispatches it.
+
+### Changed
+- Expose the reviewed `preferred_approach` label on each matching need for local selection. Omit the label when the preference is absent, ambiguous or outside the current scope. Preserve the original confidence, evidence and human feedback.
+- Read ordinary goal limits, priority adjustments, report thresholds and query size from `extensions.agentic.executive.goal_management`. Explicit inputs and saved priorities take precedence.
+- Use native `volition`, `working_memory` and `flexibility` settings for intention and buffer capacity, weighting, decay, rehearsal and task switching. Preserve suspended intentions when capacity falls and honor zero budgets without updating stored private receipts.
+- Configure the flexibility timer and shared goal cache lifetime under `extensions.agentic.executive.flexibility.tick_seconds` and `extensions.agentic.executive.goal_cache_ttl`.
+- Configure goal priorities, evidence requirements, candidate and review limits, attempt budgets, retry delays and grounding stop words under `extensions.agentic.executive.goal_management`. Settings changes preserve existing snapshots and issued lease deadlines.
+- Limit admissions and evidence shown in the agenda without shortening replay or withdrawal history. Apply `goal_management.prompt` budgets to preferences, response schemas, delivery bytes and retry instructions.
+- Keep the local route policy in a separate helper so only `advance` is registered as a goal operation.
+- Let the LegionIO host provide the runner DSL. Standalone tests can exercise the same goal operation without booting the host.
+- Register `Runners::Goals.advance` for triggered goal work through LegionIO Runner.
+- Keep reservation, inference and completion in Executive. Preserve original exceptions and report deferred or stale work separately from successful progress.
+
+### Dependencies
+- Require `lex-mesh` 0.4.12 or later for typed preference normalization.
+- Require `legion-settings` 1.4.5 or later to merge nested defaults for hosted and standalone clients.
+
+## [0.2.6] - 2026-12-18
+
+### Added
+- Executive selects a private initiative, reserves one budgeted step and screens its structured response. The local caller supplies authorization, storage and inference. A changed owner, generation, project, withdrawal, lease or request invalidates a pending result.
+- The private work cycle runs without an HTTP route, subscription, tool or task carrying the request.
+
+## [0.2.5] - 2026-12-18
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Changed
+- The intention stack now takes `intention:` for `push!` and `intention_id:` for `complete!`, `suspend!` and `resume!`. The goal serializer accepts `hash:`. The Volition runner API is unchanged.
+
+### Added
+- Caller code can catch `Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot` for corrupt or mismatched saved agendas while allowing argument errors in new requests to propagate.
+- Private initiative planning, drafting and independent text checks for scoped needs and opportunities. Each attempt is bounded, correlated and resumable from the caller's snapshot. Human benefit is recorded separately from the draft check. Source removal invalidates the goal and its learning evidence.
+- Carry bounded, explicit preferences into relevant private planning, drafting and review. A changed preference invalidates stale work. Closed goals retain their human evaluations without reopening. The owner can inspect why an approach was chosen.
+- Use a single reviewed `approach` label to order equivalent choices. A format mentioned in free text may have been rejected. Missing, unsupported and conflicting labels leave the ordinary choice order intact.
+- Require lexical support between the need, plan, artifact, review excerpts and criteria before releasing a private draft. Verified text identifies its review basis as `model_and_text_checks`.
+- Honor a reviewed format supplied with a single explicit need in the same observation. A changed relevant constraint or explicit human retry can return technically blocked work to Self for a fresh decision.
+- Count model text by Unicode code point, enforce the complete 4,096-byte delivery limit and give the model a specific correction on a bounded retry.
+
+## [0.2.4] - 2026-12-18
+### Added
+- `Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` forms and revises private, evidence-backed goals for a specific agent and person. The caller owns the bounded snapshot and authorizes any subsequent work.
+- Explicit human stops cover all goal kinds in one domain and focus, including future goals. The scoped stop survives restart and history compaction until a new explicit preference restores that focus. Ordinary negative feedback retires only inferred preparation and allows recovery on new evidence.
+
+### Fixed
+- Preserve the 0.2.3 task feedback and intention capacity safeguards. Ignore missing task IDs and late feedback on completed or abandoned goals. Reclaim completed intentions before refusing new work at capacity.
+- Volition logs activity counts and outcomes without exposing goal text, domain names or caller-supplied intention IDs.
+
 ## [0.2.3] - 2026-10-29
 ### Fixed
 - Reject unattributed goal feedback and preserve terminal goals and ancestor state when delayed task outcomes arrive.

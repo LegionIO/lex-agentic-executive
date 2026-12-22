@@ -241,4 +241,62 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
       expect(result).to have_key(:statuses)
     end
   end
+
+  describe '#dispatch_leaf_goals' do
+    let(:target) { 'Legion::Extensions::MindGrowth::Runners::Monitor' }
+    let(:goal_id) { add_active(domain: :safety) }
+
+    before do
+      stub_const(target, Module.new)
+      stub_const('Legion::Runner', Module.new)
+      goal_id
+    end
+
+    it 'records a synchronous destination result even when its event preceded the task ID' do
+      expect(Legion::Runner).to receive(:run).once do |**options|
+        expect(options).to include(runner_class: target, function: :health_check, args: { extension: { name: 'safety' } })
+        expect(client.update_goal_from_task(task_id: 9, runner_class: target, status: 'task.completed')).to eq(found: false)
+        { status: 'task.completed', success: true, task_id: 9, result: { success: true } }
+      end
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: 9, status: :completed, progress: 1.0)
+      expect(client.update_goal_from_task(task_id: 9, runner_class: target, status: 'task.failed')).to include(ignored: :terminal_goal)
+      expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+    end
+
+    it 'leaves an accepted handoff open for the actual destination' do
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.queued', task_id: 20, result: {})
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: 20, status: :active, progress: 0.0)
+      expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+      expect(client.update_goal_from_task(task_id: 20, runner_class: target, status: 'task.failed')).to include(new_status: :blocked)
+    end
+
+    it 'does not complete rejected work even if the outer status claims completion' do
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.completed', task_id: 21, result: { success: false })
+      expect(client.dispatch_leaf_goals[:results].first[:dispatch]).to include(dispatched: true, success: false)
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(status: :blocked, progress: 0.0)
+    end
+
+    it 'keeps ownership during overlapping requests, and releases it when the destination raises' do
+      expect(Legion::Runner).to receive(:run).once do
+        expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+        raise ArgumentError, 'wrong keyword'
+      end
+      expect { client.dispatch_leaf_goals }.to raise_error(ArgumentError, 'wrong keyword')
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(status: :active, task_id: nil)
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.completed', task_id: 44, result: {})
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: 44, status: :completed)
+    end
+
+    it 'does not repeat a completed local invocation with no generated task ID' do
+      client.abandon_goal(goal_id: goal_id)
+      local = add_active(domain: :introspection)
+      expect(Legion::Runner).not_to receive(:run)
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+      expect(client.get_goal_tree(goal_id: local)[:tree]).to include(status: :completed, task_id: nil)
+    end
+  end
 end

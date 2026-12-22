@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/volition/helpers/constants'
+require 'legion/extensions/agentic/executive/volition/helpers/intention'
+
 module Legion
   module Extensions
     module Agentic
@@ -13,15 +16,19 @@ module Legion
                 @intentions = []
               end
 
-              def push(intention)
+              def push!(intention:, **)
                 return :duplicate if duplicate?(intention)
 
-                if @intentions.size >= Constants::MAX_INTENTIONS
-                  completed_index = @intentions.index { |entry| entry[:state] == :completed }
-                  @intentions.delete_at(completed_index) if completed_index
-                end
+                limit = Legion::Extensions::Agentic::Executive.settings[:volition][:max_intentions]
+                raise ArgumentError, 'volition.max_intentions must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
 
-                return :capacity_full if @intentions.size >= Constants::MAX_INTENTIONS
+                needed = @intentions.size - limit + 1
+                if needed.positive?
+                  completed = @intentions.select { |entry| entry[:state] == :completed }
+                  return :capacity_full if completed.size < needed
+
+                  completed.first(needed).each { |entry| @intentions.delete(entry) }
+                end
 
                 @intentions << intention
                 sort!
@@ -29,7 +36,7 @@ module Legion
               end
 
               def active
-                @intentions.select { |i| Intention.active?(i) }
+                @intentions.select { |i| Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def top
@@ -37,18 +44,18 @@ module Legion
               end
 
               def by_drive(drive)
-                @intentions.select { |i| i[:drive] == drive.to_sym && Intention.active?(i) }
+                @intentions.select { |i| i[:drive] == drive.to_sym && Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def by_domain(domain)
-                @intentions.select { |i| i[:domain] == domain.to_sym && Intention.active?(i) }
+                @intentions.select { |i| i[:domain] == domain.to_sym && Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(i) }
               end
 
               def find(intention_id)
                 @intentions.find { |i| i[:intention_id] == intention_id }
               end
 
-              def complete(intention_id)
+              def complete!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
 
@@ -57,7 +64,7 @@ module Legion
                 :completed
               end
 
-              def suspend(intention_id)
+              def suspend!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
 
@@ -65,7 +72,7 @@ module Legion
                 :suspended
               end
 
-              def resume(intention_id)
+              def resume!(intention_id:, **)
                 intention = find(intention_id)
                 return :not_found unless intention
                 return :not_suspended unless intention[:state] == :suspended
@@ -76,12 +83,12 @@ module Legion
 
               def decay_all
                 @intentions.each do |intention|
-                  next unless Intention.active?(intention)
+                  next unless intention[:state] == :active
 
-                  updated = Intention.decay(intention)
+                  updated = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.decay(intention)
                   intention.merge!(updated)
 
-                  intention[:state] = :expired if Intention.expired?(intention)
+                  intention[:state] = :expired if Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.expired?(intention)
                 end
 
                 expired_count = @intentions.count { |i| i[:state] == :expired }
@@ -89,11 +96,11 @@ module Legion
                 expired_count
               end
 
-              def reinforce(intention_id, amount: 0.1)
+              def reinforce(intention_id, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 intention = find(intention_id)
                 return :not_found unless intention
 
-                updated = Intention.reinforce(intention, amount: amount)
+                updated = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.reinforce(intention, amount: amount)
                 intention.merge!(updated)
                 sort!
                 :reinforced
@@ -127,7 +134,7 @@ module Legion
 
               def duplicate?(intention)
                 @intentions.any? do |existing|
-                  Intention.active?(existing) &&
+                  Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(existing) &&
                     existing[:drive] == intention[:drive] &&
                     existing[:domain] == intention[:domain] &&
                     existing[:goal] == intention[:goal]

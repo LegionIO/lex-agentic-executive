@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/cache'
+require 'legion/json'
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,116 +11,77 @@ module Legion
         module GoalManagement
           module Helpers
             class GoalPersistence
-              include Legion::Cache::Helper if defined?(Legion::Cache::Helper)
-              include Legion::JSON::Helper if defined?(Legion::JSON::Helper)
+              include Legion::Cache::Helper
+              include Legion::JSON::Helper
 
-              GOAL_TTL = 86_400
-              INDEX_KEY_SUFFIX = ':index'
-              BRIDGE_KEY_SUFFIX = ':bridge'
-
-              def initialize(namespace: 'legion_goals')
+              def initialize(namespace: 'legion_goals', **)
                 @namespace = namespace
               end
 
-              def save_goal(goal_hash)
-                return false unless persistence_available?
+              def cache_default_ttl
+                ttl = Legion::Extensions::Agentic::Executive.settings[:goal_cache_ttl]
+                raise ArgumentError, 'goal_cache_ttl must be a positive integer' unless ttl.is_a?(Integer) && ttl.positive?
 
-                cache_set(goal_key(goal_hash[:id]), json_dump(goal_hash), ttl: GOAL_TTL)
+                ttl
+              end
+
+              def save_goal(goal_hash)
+                return false unless cache_connected?
+                return false unless cache_set(goal_key(goal_hash[:id]), json_dump(goal_hash))
+
                 update_index(goal_hash[:id], :add)
-                true
-              rescue StandardError => e
-                log.error "[goal_persistence] save_goal failed: #{e.message}"
-                false
               end
 
               def load_goal(id)
-                return nil unless persistence_available?
+                return unless cache_connected?
 
                 raw = cache_get(goal_key(id))
-                return nil unless raw
-
-                json_load(raw)
-              rescue StandardError => e
-                log.error "[goal_persistence] load_goal failed: #{e.message}"
-                nil
+                decode(raw, operation: :load_goal) if raw
               end
 
               def delete_goal(id)
-                return false unless persistence_available?
+                return false unless cache_connected?
 
                 cache_delete(goal_key(id))
                 update_index(id, :remove)
-                true
-              rescue StandardError => e
-                log.error "[goal_persistence] delete_goal failed: #{e.message}"
-                false
               end
 
               def save_all(goals_hash)
-                return false unless persistence_available?
+                return false unless cache_connected?
 
-                goals_hash.each_value { |g| save_goal(g.is_a?(Hash) ? g : g.to_h) }
-                true
-              rescue StandardError => e
-                log.error "[goal_persistence] save_all failed: #{e.message}"
-                false
+                goals_hash.each_value.map { |goal| save_goal(goal.to_h) }.all?
               end
 
               def load_all
-                return {} unless persistence_available?
+                return {} unless cache_connected?
 
-                ids = load_index
-                return {} if ids.empty?
-
-                goals = ids.each_with_object({}) do |id, result|
+                goals = load_index.each_with_object({}) do |id, result|
                   goal = load_goal(id)
-                  result[id] = goal if goal
+                  result[id] = goal if goal.is_a?(Hash) && goal[:id] == id
                 end
                 log.info "[goal_persistence] rehydrated #{goals.size} goals from cache"
                 goals
-              rescue StandardError => e
-                log.error "[goal_persistence] load_all failed: #{e.message}"
-                {}
               end
 
               def save_bridge_state(bridge_hash)
-                return false unless persistence_available?
+                return false unless cache_connected?
 
-                cache_set(bridge_key, json_dump(bridge_hash), ttl: GOAL_TTL)
-                true
-              rescue StandardError => e
-                log.error "[goal_persistence] save_bridge_state failed: #{e.message}"
-                false
+                cache_set(bridge_key, json_dump(bridge_hash))
               end
 
               def load_bridge_state
-                return {} unless persistence_available?
+                return {} unless cache_connected?
 
                 raw = cache_get(bridge_key)
-                return {} unless raw
-
-                json_load(raw)
-              rescue StandardError => e
-                log.error "[goal_persistence] load_bridge_state failed: #{e.message}"
-                {}
+                state = decode(raw, operation: :load_bridge_state) if raw
+                state.is_a?(Hash) ? state : {}
               end
 
               private
 
-              def log
-                Legion::Logging
-              end
-
-              def persistence_available?
-                respond_to?(:cache_connected?) && cache_connected?
-              rescue StandardError => e
-                log.debug "[goal_persistence] cache not available: #{e.message}"
-                false
-              end
-
               def goal_key(id) = "#{@namespace}:goal:#{id}"
-              def index_key = "#{@namespace}#{INDEX_KEY_SUFFIX}"
-              def bridge_key = "#{@namespace}#{BRIDGE_KEY_SUFFIX}"
+              def index_key = "#{@namespace}:index"
+              def bridge_key = "#{@namespace}:bridge"
 
               def update_index(id, operation)
                 ids = load_index
@@ -124,17 +89,23 @@ module Legion
                 when :add    then ids << id unless ids.include?(id)
                 when :remove then ids.delete(id)
                 end
-                cache_set(index_key, json_dump(ids), ttl: GOAL_TTL)
+                cache_set(index_key, json_dump(ids))
               end
 
               def load_index
                 raw = cache_get(index_key)
-                return [] unless raw
+                ids = decode(raw, operation: :load_index) if raw
+                ids.is_a?(Array) ? ids : []
+              end
 
+              def decode(raw, operation:)
                 json_load(raw)
-              rescue StandardError => e
-                log.error "[goal_persistence] load_index failed: #{e.message}"
-                []
+              rescue Legion::JSON::ParseError => e
+                # ParseError retains raw input, including private goal text.
+                error = IOError.new('Invalid cached goal data')
+                error.set_backtrace(caller(0, 1))
+                handle_exception(error, level: :warn, operation: operation, error_class: e.class.name)
+                nil
               end
             end
           end

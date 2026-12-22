@@ -8,9 +8,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Helpers::Consta
       expect(described_class::PROACTIVE_TRIGGERS).to include(:insight, :check_in, :milestone, :curiosity)
     end
 
-    it 'defines PRIORITY_ORDER' do
-      expect(described_class::PRIORITY_ORDER).to be_a(Hash)
-      expect(described_class::PRIORITY_ORDER[:normal]).to be < described_class::PRIORITY_ORDER[:low]
+    it 'orders normal before low priority by default' do
+      order = Legion::Extensions::Agentic::Executive.settings[:volition][:priority_order]
+      expect(order).to be_a(Hash)
+      expect(order[:normal]).to be < order[:low]
     end
 
     it 'defines PROACTIVE_INTENT_TYPE' do

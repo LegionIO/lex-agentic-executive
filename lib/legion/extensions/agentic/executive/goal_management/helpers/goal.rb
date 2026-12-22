@@ -2,6 +2,8 @@
 
 require 'securerandom'
 require 'time'
+require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
+require 'legion/extensions/agentic/executive/settings'
 
 module Legion
   module Extensions
@@ -10,23 +12,24 @@ module Legion
         module GoalManagement
           module Helpers
             class Goal
-              include Constants
-
               attr_reader :id, :content, :parent_id, :sub_goal_ids, :status,
                           :priority, :progress, :domain, :deadline,
                           :created_at, :updated_at, :task_id, :runner_mapping
 
-              def self.from_h(hash)
+              def self.from_h(hash:, **)
                 goal = allocate
                 goal.instance_variable_set(:@id, hash[:id])
                 goal.instance_variable_set(:@content, hash[:content])
                 goal.instance_variable_set(:@parent_id, hash[:parent_id])
                 goal.instance_variable_set(:@sub_goal_ids, hash[:sub_goal_ids] || [])
                 goal.instance_variable_set(:@status, hash[:status]&.to_sym || :proposed)
-                goal.instance_variable_set(:@priority, hash[:priority]&.to_f || 0.5)
+                priority = hash[:priority]
+                priority = Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority] if priority.nil?
+                goal.instance_variable_set(:@priority, priority.to_f)
                 goal.instance_variable_set(:@progress, (hash[:progress] || 0.0).to_f)
                 goal.instance_variable_set(:@domain, hash[:domain]&.to_sym || :general)
-                goal.instance_variable_set(:@deadline, hash[:deadline])
+                deadline = hash[:deadline]
+                goal.instance_variable_set(:@deadline, deadline.is_a?(String) ? Time.parse(deadline) : deadline)
                 goal.instance_variable_set(:@task_id, hash[:task_id])
                 goal.instance_variable_set(:@runner_mapping, hash[:runner_mapping])
                 goal.instance_variable_set(:@created_at, hash[:created_at] ? Time.parse(hash[:created_at].to_s) : Time.now)
@@ -34,7 +37,8 @@ module Legion
                 goal
               end
 
-              def initialize(content:, parent_id: nil, domain: :general, priority: DEFAULT_PRIORITY, deadline: nil)
+              def initialize(content:, parent_id: nil, domain: :general,
+                             priority: Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority], deadline: nil, **)
                 @id             = SecureRandom.uuid
                 @content        = content
                 @parent_id      = parent_id
@@ -99,13 +103,13 @@ module Legion
                 true
               end
 
-              def boost_priority!
-                @priority   = (@priority + PRIORITY_BOOST).clamp(0.0, 1.0).round(10)
+              def boost_priority!(amount: Legion::Extensions::Agentic::Executive.settings[:goal_management][:priority_boost], **)
+                @priority   = (@priority + amount).clamp(0.0, 1.0).round(10)
                 @updated_at = Time.now
               end
 
-              def decay_priority!
-                @priority   = (@priority - PRIORITY_DECAY).clamp(0.0, 1.0).round(10)
+              def decay_priority!(**)
+                @priority   = (@priority - Legion::Extensions::Agentic::Executive.settings[:goal_management][:priority_decay]).clamp(0.0, 1.0).round(10)
                 @updated_at = Time.now
               end
 
@@ -144,11 +148,17 @@ module Legion
               end
 
               def priority_label
-                PRIORITY_LABELS.find { |l| l[:range].cover?(@priority) }&.fetch(:label, :trivial) || :trivial
+                thresholds = Legion::Extensions::Agentic::Executive.settings[:goal_management][:priority_thresholds]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PRIORITY_LABELS.find do |label|
+                  @priority >= thresholds[label]
+                end || :trivial
               end
 
               def progress_label
-                PROGRESS_LABELS.find { |l| l[:range].cover?(@progress) }&.fetch(:label, :not_started) || :not_started
+                thresholds = Legion::Extensions::Agentic::Executive.settings[:goal_management][:progress_thresholds]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::PROGRESS_LABELS.find do |label|
+                  @progress >= thresholds[label]
+                end || :not_started
               end
 
               def to_h

@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.3
+**Version**: 0.2.7
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -36,10 +36,184 @@ Domain consolidation gem for executive function, goal management, planning, and 
 | `Executive::ProspectiveMemory` | `lex-prospective-memory` | Memory for future intentions — reminder management |
 | `Executive::CognitiveDebt` | `lex-cognitive-debt` | Accumulated cognitive obligations and deferred processing |
 
+## Private goals
+
+`Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` turns independent observations into scoped goals using the existing goal lifecycle. The caller owns the durable snapshot and authorization checks. Deliberation never starts an event listener, writes to the goal cache or dispatches a task.
+
+```ruby
+require 'legion/extensions/agentic/executive/goal_management'
+
+signals = %w[review-1 review-2].map do |id|
+  { id: id, source: 'human', kind: 'friction', domain: 'release_review', focus: 'rollback' }
+end
+result = Legion::Extensions::Agentic::Executive::GoalManagement.deliberate(
+  agent_id: 'agent-1', identity: 'reader-1', generation: 'relationship-1', signals: signals
+)
+result[:selected].slice(:kind, :next_action)
+# => { kind: 'prevention', next_action: 'isolate_cause' }
+
+# Load the same private snapshot on a later turn.
+snapshot = Legion::JSON.load(Legion::JSON.dump(result[:snapshot]))
+same = Legion::Extensions::Agentic::Executive::GoalManagement.deliberate(
+  agent_id: 'agent-1', identity: 'reader-1', generation: 'relationship-1',
+  snapshot: snapshot, domain: 'release_review'
+)
+same[:selected][:id] == result[:selected][:id] # => true
+```
+
+Pass only trusted, ordered facts with stable event IDs. The caller verifies the person and supplies an optional `generation` to distinguish new relationships or projects. A corrupt snapshot or one belonging to a different owner raises `Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot`. Domain, focus and method use short machine labels. Optional `at` is a Unix timestamp. No free-form transcript is needed.
+
+| Source | Signal | Decision |
+|---|---|---|
+| Human | `accepted`, `question`, `friction` | Two distinct observations can justify preparing evidence, pursuing an inquiry or preventing rework. |
+| Human | `preference` | A standing priority takes effect immediately and supersedes earlier preparation choices in the domain. |
+| Verified | `failure`, `skill_gap`, `success` | Two failures with a matching method can justify practice. A verified success retires that method gap while keeping other commitments open. |
+| Human | `resolved`, `disconfirmed`, `abandoned`, `revoked` | Target a goal by `goal_id` and optionally `revision`. A domain-wide revocation retires preparation goals only. |
+| Human | `rejected` | Ordinary negative feedback retires inferred preparation. Two fresh approvals can qualify it again. Explicit standing priorities remain intact. |
+| Human | `rejected` with `veto: true` | Stop all pursuits for exactly this domain and focus, even before a goal exists. Only a newer explicit `preference` for the same pair restores eligibility. |
+
+An optional `preferred_focus` on one accepted or rejected observation restricts inferred preparation to the choice supported by the learning client. Pass `nil` to abstain. Omitting the field uses recent votes. Neither ranking can substitute for two independent approvals. One goal may be active per domain. Equal priorities yield no selection.
+
+Persist `result[:snapshot]` inside the owner's private transaction. `changed` means the snapshot consumed evidence, including an unmatched receipt that must never attach to a future goal. Acknowledge closure only if the specific goal in `result[:goals]` names that event ID in `closed_by`. A completed method check leaves human benefit unproven.
+
+Each snapshot retains up to 16 open goals, 16 recent closures, eight evidence IDs per goal and 256 recent event IDs. The caller provides durable deduplication beyond that window. Abandonment and revocation retain compact withdrawal records beyond closure history. At 128 distinct withdrawals, new inferred goals pause and new standing preferences remain possible.
+
+`result[:vetoes]` lists exact `{ domain:, focus: }` pairs under standing stops for the scoped relationship. Active stops never expire. The snapshot can store 256 such pairs. If all are active, a new pair raises `RangeError` so the caller can report that it could not record the stop.
+
+### Goal settings
+
+Override individual values under `extensions.agentic.executive.goal_management`.
+Executive registers [defaults](lib/legion/extensions/agentic/executive/settings.rb) when loaded. Both standalone and hosted clients read the current settings on each review. Partial overrides and reloads preserve sibling extensions and unspecified keys.
+For example, this configuration requires three observations and pauses new work when two reviews are waiting.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "executive": {
+        "goal_management": {
+          "min_support": 3,
+          "max_waiting": 2,
+          "base_priority": { "inquiry": 0.7 },
+          "prompt": { "max_preferences": 3, "body_bytes": 1200 }
+        }
+      }
+    }
+  }
+}
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `base_priority` | prevention 0.65, skill_gap 0.60, inquiry 0.55, preparation 0.50 | Initial scores for the four goal kinds. Each score must be between 0 and 1. |
+| `support_boost`, `explicit_priority` | 0.04, 0.95 | Each additional observation raises the score up to 1. A standing preference takes precedence. Both settings accept 0 to 1. |
+| `min_support` | 2 | Require 2 to 8 independent observations for goals without a standing preference. |
+| `max_open` | 16 | Pause new inferred goals at 1 to 16 open agenda entries. Existing goals and explicit preferences retain the fixed 16-entry storage capacity. |
+| `max_closed` | 16 | Show the latest 1 to 16 closed agenda entries. |
+| `max_evidence` | 8 | Count and show 2 to 8 evidence IDs per agenda goal, keeping the first ID and most recent observations. Must cover `min_support`. |
+| `min_explicit_confidence`, `min_inferred_confidence` | 0.8, 0.7 | Minimum confidence to propose or advance a need or opportunity. Operators can raise each threshold up to 1. |
+| `min_inferred_evidence` | 2 | Require 2 to 64 distinct evidence IDs for inferred work. |
+| `max_waiting`, `candidate_limit` | 4, 32 | Pause new work at 1 to 16 pending reviews. Offer 1 to 32 candidates at a time. |
+| `attempt_limit` | 12 | Allow 3 to 12 attempts across planning, drafting and verification. The original per-stage failure and revision limits still apply. |
+| `retry_seconds` | 60 | Positive integer delay after access denial or when the budget supplies no deadline. A supplied deadline always wins. |
+| `stop_words` | [Built-in words](lib/legion/extensions/agentic/executive/settings.rb) | Additional words to ignore when checking new drafts. Each word must be 1 to 64 UTF-8 bytes. The original grounding checks still apply. |
+
+Invalid settings raise `ArgumentError`. A review applies human decisions against the saved revision, then refreshes priorities.
+Stricter confidence or attempt limits withhold the next step while retaining the current goal and receipts.
+Restoring eligibility resumes that step on the next review. A settings change cannot extend a lease, erase a withdrawal or regrade an already verified draft.
+
+The `max_closed` and `max_evidence` limits affect the returned agenda. Executive retains the original records for duplicate checks.
+The 256 recent event IDs, 128 withdrawal markers and 256 stops remain fixed so reducing a budget cannot make old events or denied work eligible again.
+
+### Model request limits
+
+Set these values under `extensions.agentic.executive.goal_management.prompt`.
+Each default is also the maximum accepted by the stored record and delivery formats.
+
+| Setting | Range | Effect |
+|---|---|---|
+| `max_preferences` | 0–6 | Bound the topic and value pairs sent to the model. Direct settings take priority. All bound preferences still participate in withdrawal checks. |
+| `title_characters` | 3–160 | Maximum title length in Unicode code points. |
+| `body_bytes` | 24–3500 | Maximum UTF-8 body size. The body still needs at least 24 characters. |
+| `item_bytes` | 28–4096 | Maximum UTF-8 size of the complete title, newline and body. Each field leaves room for the other field's minimum length. |
+| `list_items` | 1–4 | Maximum steps, criteria or review quotes per list. |
+| `detail_characters` | 8–320 | Maximum length of the objective, benefit and review reason. |
+| `list_item_characters` | 8–240 | Maximum length of each step, criterion and review quote. |
+
+Each request and its response checks use the same field and byte budgets. A saved plan or draft that exceeds a new budget waits intact for a compatible limit. A changed request invalidates an outstanding model response. Its lease still expires at the original deadline.
+
+## Pursuing a private initiative
+
+`Legion::Extensions::Agentic::Executive::GoalManagement.pursue` turns a continuing need or opportunity into a private work product. For example, someone comparing glazes between firings might benefit from a reusable record sheet. Executive can plan, draft and review that sheet on successive idle ticks.
+
+### Goal execution
+
+`Legion::Extensions::Agentic::Executive::Runners::Goals.advance` is the registered job.
+The LegionIO host supplies runner registration and dispatch. Standalone callers
+can exercise the runner module with their own local receiver.
+The local Tick trigger supplies `tick:`, `started_at:` and `prepare_only:`.
+The runner is excluded from HTTP routing, remote subscriptions and model tools.
+It obtains the active agent and policy from GAIA when the job runs.
+
+Executive chooses and reserves at most one due model step. It runs inference outside
+the write lock and checks authorization, the lease and the current evidence before saving.
+An idle tick can also prepare one pending check. Memory audit ticks skip inference.
+The task result reports the stage and status. Claims, partner records and model content
+stay out of task arguments and results. Unexpected exceptions propagate to Runner.
+
+
+The host supplies a stable `agent_id`, a SHA-256 `identity` key and a SHA-256 `generation` covering the relationship and project. Keep the optional `domain` fixed within that scope. No private record goes to the ordinary goal cache or task dispatcher.
+
+1. Pass **all current** eligible facts from `Legion::Extensions::Agentic::Memory::PartnerKnowledge.review` to `pursue`, together with the latest snapshot. Only supported needs and opportunities compete. Missing or changed evidence invalidates the associated work and its learning history.
+2. Pass the returned `needs` and `history` to `Legion::Extensions::Agentic::Self.choose_initiative` under the same owner. Submit a chosen `selection` to `pursue`. Persist the returned snapshot atomically before starting work.
+3. Claim the private `next_step` within the host's budget and build its structured request via `Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(step: next_step)`. The host selects an authorized provider and supplies no tools. Validate the scope and lease again before accepting the result.
+4. Submit an `event` containing the step's exact `goal_id`, `attempt_id` and `stage`, a unique event `id`, and either the structured `result` or `error: true` for invalid output. Keep provider timeouts and availability delays in the host scheduler. Each retry receives a new attempt ID and a correction for the failed field or delivery limit. A second invalid response at one stage blocks work. A failed quality check allows one revised plan. The total limit is twelve attempts per pursuit.
+5. Render the owner-scoped `goals` projection only. The private snapshot and pending step can contain an unverified draft. A ready artifact requires a separate positive check citing a distinct verbatim excerpt for each criterion. This verifies a property of the text. It does not establish external facts or prove the person benefited.
+6. Attach explicit human feedback using `stage: 'feedback'`, the scoped goal ID, an event ID and an `outcome` of `helpful`, `unhelpful`, `resolved`, `cancelled` or `forgotten`. Only the first two grade benefit on a verified draft. Cancelling or forgetting removes that pursuit and its history. The caller also owns erasure of the underlying fact.
+
+For a technically blocked pursuit, an explicit human `outcome: 'retry'` returns the need to Self for a new decision. A changed, relevant preference can also justify another proposal. Neither case starts work directly or refunds the host's budget. A new pursuit receives a new goal ID. Human closures and cancellations remain closed.
+
+Model field lengths count Unicode code points. By default the title can contain 3–160 characters and the body 24–3,500 characters. To fit the answer channel, the body must also fit 3,500 UTF-8 bytes, and the title, one newline and body must fit 4,096 UTF-8 bytes together. Oversized work is returned for revision without clipping the text.
+
+The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
+
+### Shaping work for one person
+
+Explicit preference facts are eligible within the same scope when the need and preference share a topic or cue. A reviewed format preference can also apply when its sole source is the same explicit observation as a single need or opportunity. This avoids guessing which of several needs the format was meant for. The host can supply `constraints:` with active, normalized direct settings for this context. Each row carries a scoped SHA-256 `id`, `domain`, `value`, explicit `source` and optional `scope`. The planner, writer and reviewer receive at most six untrusted topic/value pairs. Identifiers remain local. A preference alone cannot create work.
+
+An explicitly supported preference may carry a reviewed `approach` of `checklist`, `draft`, `comparison` or `diagnostic_questions`. A single unambiguous label breaks a tie. Ambiguous or absent labels leave the usual order intact, and the underlying preference still informs private work. Mentioning a format in prose or choosing a broad `structured` format does not establish that the person wants that specific approach.
+
+The local selector receives `preferred_approach` on each matching entry in `needs`, even when the reviewed choice is already first in `options`. An unrelated, conflicting or withdrawn preference leaves the key absent. This label lets the selector preserve a person's choice when considering other available methods. It carries no preference text, changes no confidence score and adds no feedback to history.
+
+Changing a relevant preference invalidates pending drafts and stale ready artifacts. Executive can then select a fresh pursuit for the outstanding need. Removing a cited preference also removes derived text from previously graded work while retaining the actual human assessment. Forgetting the need removes both product and assessment.
+
+The `why` field summarizes the evidence and selection basis. The owner-facing view should expose `constraint_count` and keep `constraint_ids` private to the host. A verified artifact reports `review_basis: 'model_and_text_checks'`. Unicode word and character matches supplement the model verdict and exact quote check. They may reject valid paraphrases or miss a semantic mismatch. They cannot establish factual correctness, permission or user benefit.
+
+## Executive settings
+
+Use the keys below under `extensions.agentic.executive`. The [default settings](lib/legion/extensions/agentic/executive/settings.rb) list each numeric value. Override only the fields you want to change. A running client uses new settings on the next relevant operation. Initial activation, priority and flexibility apply when creating new objects.
+
+| Section | Settings and behavior |
+|---|---|
+| `goal_management` | `max_goals` and `max_depth` bound admission to the ordinary goal tree. `default_priority`, `priority_boost`, `priority_decay` and `urgency_boost` control scoring. Zero boost disables urgency increases. `highest_priority_limit` sets the default query size. |
+| `goal_management` | `priority_thresholds`, `progress_thresholds` and `conflict_thresholds` set the lower bounds of report labels. The high-priority count uses `priority_thresholds.high`. A progress label cannot complete a task. |
+| `volition` | `max_intentions` limits new intentions. At capacity, only completed entries can yield a slot. `intention_floor`, `intention_decay`, `max_intention_age`, `reinforcement` and `history_limit` control the existing stack. |
+| `volition` | `drive_weights` rank the five drives, and `drive_threshold` gates intention creation. `signal_weights` blend each signal with its complement. `count_scales` must be positive. `gut_strength`, `absorption`, `insight_threshold` and `priority_order` tune urgency and outreach. |
+| `working_memory` | `capacity` and `chunk_bonus` set the buffer size. Use `priority_levels`, `decay_rate`, `rehearsal_boost`, `max_age_ticks`, `interference_threshold`, `consolidation_threshold` and `load_levels` to tune retention and reporting. Zero capacity stops new writes. |
+| `flexibility` | `max_task_sets`, `max_rules_per_set` and `max_switch_history` limit retained state. `switch_cost_base`, `switch_cost_decay`, `adaptation_alpha`, `flexibility_floor`, `default_flexibility` and `thresholds` control switching. `default_activation`, `activation_step`, `active_threshold` and `perseveration_threshold` govern task sets. |
+
+The private agenda and pursuit settings above operate within the version 1 snapshot format. The ordinary goal tree limit does not change the snapshot size. Retry instructions and the per-stage failure and revision rules stay fixed so saved receipts remain verifiable.
+
+## Local task feedback
+
+The ordinary goal client can dispatch active leaf goals. MindGrowth runners receive a separate task identity when the host can create one. Executive applies the returned outcome even when the completion event arrives before task assignment. A queued task stays active until its own completion or failure. Local clients such as Volition return their business result directly.
+
+The optional shared goal cache uses `extensions.agentic.executive.goal_cache_ttl`, a positive lifetime in seconds that defaults to 86,400. Private initiative snapshots remain with their caller.
+
 ## Actors
 
-- `Executive::ExecutiveFunction::Actors::Recovery` — interval actor, runs executive function recovery cycle
-- `Executive::Flexibility::Actors::Tick` — interval actor, processes cognitive flexibility tick
+- `Executive::ExecutiveFunction::Actor::Recovery` collects executive function statistics every 30 seconds.
+- `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds by default. Set `extensions.agentic.executive.flexibility.tick_seconds` to a positive integer before the host starts the timer.
 
 ## Installation
 
@@ -51,7 +225,8 @@ gem 'lex-agentic-executive'
 
 ```bash
 bundle install
-bundle exec rspec        # 2081 examples, 0 failures
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
 bundle exec rubocop      # 0 offenses
 ```
 

@@ -1,56 +1,36 @@
 # lex-agentic-executive
 
-**Parent**: `/Users/miverso2/rubymine/legion/extensions-agentic/CLAUDE.md`
+`Legion::Extensions::Agentic::Executive` coordinates planning, goals, working
+memory, intentions and task switching. See the [module list](README.md#sub-modules)
+and [registered defaults](lib/legion/extensions/agentic/executive/settings.rb).
 
-## What Is This Gem?
+## Goals and selection
 
-Domain consolidation gem for executive function, goal management, planning, and cognitive control. Bundles 23 source extensions into one loadable unit under `Legion::Extensions::Agentic::Executive`.
-
-**Gem**: `lex-agentic-executive`
-**Version**: 0.1.1
-**Namespace**: `Legion::Extensions::Agentic::Executive`
-
-## Sub-Modules
-
-| Sub-Module | Source Gem | Purpose |
-|---|---|---|
-| `Executive::Control` | `lex-cognitive-control` | Conflict monitoring, error detection, adaptive control signals |
-| `Executive::ExecutiveFunction` | `lex-executive-function` | Miyake three-factor model: updating, flexibility, inhibition |
-| `Executive::GoalManagement` | `lex-goal-management` | Hierarchical goal registry — decomposition, priority, lifecycle |
-| `Executive::Inhibition` | `lex-inhibition` | Stop-signal model, prepotent response suppression |
-| `Executive::Planning` | `lex-planning` | Goal-directed plan management — dependency graphs, replan limit |
-| `Executive::Volition` | `lex-volition` | Five drives synthesized into intention stack — maps to `action_selection` tick phase |
-| `Executive::WorkingMemory` | `lex-working-memory` | Baddeley & Hitch — capacity-limited buffer, verbal/spatial/episodic channels |
-| `Executive::Flexibility` | `lex-cognitive-flexibility` | Cognitive flexibility — task switching, mental set shifting |
-| `Executive::FlexibilityTraining` | `lex-cognitive-flexibility-training` | Structured training for cognitive flexibility improvement |
-| `Executive::Load` | `lex-cognitive-load` | Sweller three-component model — intrinsic/extraneous/germane load |
-| `Executive::LoadBalancing` | `lex-cognitive-load-balancing` | Load distribution across cognitive resources |
-| `Executive::Disengagement` | `lex-cognitive-disengagement` | Controlled disengagement from tasks or mental sets |
-| `Executive::Triage` | `lex-cognitive-triage` | Priority-based task selection under resource constraints |
-| `Executive::Chunking` | `lex-cognitive-chunking` | Information compression into manageable units |
-| `Executive::Inertia` | `lex-cognitive-inertia` | Resistance to switching — persistence in current cognitive mode |
-| `Executive::Dwell` | `lex-cognitive-dwell` | Sustained focus on a single topic or problem |
-| `Executive::Autopilot` | `lex-cognitive-autopilot` | Habitual/automatic processing mode |
-| `Executive::DissonanceResolution` | `lex-cognitive-dissonance-resolution` | Resolution strategies for cognitive dissonance |
-| `Executive::Compass` | `lex-cognitive-compass` | Goal-direction and navigation toward targets |
-| `Executive::DecisionFatigue` | `lex-decision-fatigue` | Decision quality degradation after sustained choices |
-| `Executive::DualProcess` | `lex-dual-process` | Kahneman System 1/System 2 routing |
-| `Executive::ProspectiveMemory` | `lex-prospective-memory` | Memory for future intentions — reminder management |
-| `Executive::CognitiveDebt` | `lex-cognitive-debt` | Accumulated cognitive obligations and deferred processing |
+- Keep ordinary goal management separate from [private initiatives](README.md#pursuing-a-private-initiative).
+  The host owns the relationship and project scope, knowledge, selector, budget
+  and persisted context for `Legion::Extensions::Agentic::Executive::GoalManagement::Initiative`.
+- Offer the selector supported, unheld needs. Validate a selection against the
+  same owner, evidence and allowed approach before adopting it. Preferences
+  can constrain a supported need, but cannot create one.
+- Reserve an attempt before dispatch. Check the lease, generation, epoch,
+  selected step and request again before applying its result. Keep private
+  content out of task arguments.
+- Preserve terminal goals and reclaim completed intentions when capacity
+  falls. Volition forms intentions during action selection.
 
 ## Actors
 
-- `Executive::ExecutiveFunction::Actors::Recovery` — interval actor, runs executive function recovery cycle
-- `Executive::Flexibility::Actors::Tick` — interval actor, processes cognitive flexibility tick
+`Legion::Extensions::Agentic::Executive::Flexibility::Actor::Tick` calls
+`update_cognitive_flexibility` every 10 seconds by default. The host discovers
+the singular `Actor` namespace. Set `extensions.agentic.executive.flexibility.tick_seconds`
+to a positive integer before starting the timer.
 
-## Tick Integration
+`Legion::Extensions::Agentic::Executive::ExecutiveFunction::Actor::Recovery`
+collects executive function statistics every 30 seconds.
 
-`Executive::Volition` maps to the `action_selection` tick phase via `form_intentions`.
+## Configuration
 
-## Development
-
-```bash
-bundle install
-bundle exec rspec        # 2081 examples, 0 failures
-bundle exec rubocop      # 0 offenses
-```
+Use the native settings helper under `extensions.agentic.executive`.
+[Goal settings](README.md#goal-settings) cover evidence, selection and work
+limits. [Executive settings](README.md#executive-settings) cover the shared
+goal cache, intention stack, memory buffer and task switching.

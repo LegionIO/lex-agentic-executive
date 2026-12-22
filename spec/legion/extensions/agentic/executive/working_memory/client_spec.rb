@@ -87,7 +87,15 @@ RSpec.describe Legion::Extensions::Agentic::Executive::WorkingMemory::Client do
       3.times { |i| client.store_item(content: "group_b_#{i}", tags: [:group_b]) }
 
       # Capacity should exceed base due to chunking
-      expect(client.buffer.capacity).to be > Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Constants::CAPACITY
+      expect(client.buffer.capacity).to be > Legion::Extensions::Agentic::Executive.settings[:working_memory][:capacity]
+    end
+  end
+
+  it 'does not acknowledge a new item or evict old ones when the capacity is zero' do
+    client.store_item(content: 'prior')
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { working_memory: { capacity: 0 } } } }) do
+      expect(client.store_item(content: 'next')).to eq(success: false, reason: :limit_reached)
+      expect(client.buffer.items.map(&:content)).to eq(['prior'])
     end
   end
 end

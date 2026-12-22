@@ -117,4 +117,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveS
       expect(synth.extract_gut_strength({})).to eq(0.0)
     end
   end
+
+  it 'applies partial drive settings to signal mix, saturation, selection and admission' do
+    values = { drive_weights: { curiosity: 0 }, signal_weights: { intensity: 0, arousal: 0 },
+               count_scales: { wonders: 2 }, gut_strength: { alarm: 0.75 }, drive_threshold: 0.7 }
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: values } } }) do
+      signals = synth.synthesize(cognitive_state: { curiosity: { intensity: 1.0, active_count: 1 }, gut: { signal: :alarm } })
+      expect(signals).to include(curiosity: 0.5, urgency: 0.75)
+      expect(synth.weighted_drives(signals)[:curiosity]).to include(weight: 0, weighted: 0)
+      expect(synth.dominant_drive(signals)).to eq(:urgency)
+      expect(synth.generate_intentions(signals)).to contain_exactly(include(drive: :urgency))
+      expect(synth.extract_gut_strength({ signal: :calm })).to eq(0.05)
+    end
+    expect(synth.extract_gut_strength({ signal: :alarm })).to eq(1.0)
+  end
+
+  it 'rejects invalid saturation scales before division' do
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: { count_scales: { wonders: 0 } } } } }) do
+      expect { synth.synthesize }.to raise_error(ArgumentError, /scale/)
+    end
+  end
 end

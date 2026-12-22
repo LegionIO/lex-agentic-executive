@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,29 +10,31 @@ module Legion
         module Volition
           module Runners
             module Volition
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex)
+              include Legion::Logging::Helper
+              extend self
 
               def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, **)
-                drives = Helpers::DriveSynthesizer.synthesize(
+                drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(
                   tick_results:    tick_results,
                   cognitive_state: cognitive_state
                 )
 
-                new_intentions = Helpers::DriveSynthesizer.generate_intentions(drives, cognitive_state: cognitive_state)
+                new_intentions = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.generate_intentions(
+                  drives, cognitive_state: cognitive_state
+                )
                 pushed_intentions = []
                 new_intentions.each do |intention|
-                  outcome = intention_stack.push(intention)
+                  outcome = intention_stack.push!(intention: intention)
                   pushed_intentions << intention if outcome == :pushed
                 end
 
                 expired = intention_stack.decay_all
-                dominant = Helpers::DriveSynthesizer.dominant_drive(drives)
+                dominant = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.dominant_drive(drives)
                 current = intention_stack.top
                 proactive = evaluate_proactive_outreach(tick_results, bond_state)
 
                 log.debug "[volition] drives=#{format_drives(drives)} pushed=#{pushed_intentions.size} expired=#{expired} " \
-                          "active=#{intention_stack.active_count} top=#{current&.dig(:goal)}"
+                          "active=#{intention_stack.active_count} has_current=#{!current.nil?}"
 
                 result = {
                   drives:             drives,
@@ -41,7 +46,7 @@ module Legion
                   proactive_outreach: proactive
                 }
 
-                if defined?(@goal_bridge) && @goal_bridge
+                if @goal_bridge
                   bridge_result = @goal_bridge.bridge_intentions(pushed_intentions)
                   result[:bridge_result] = bridge_result
                 end
@@ -63,24 +68,24 @@ module Legion
               end
 
               def complete_intention(intention_id:, **)
-                result = intention_stack.complete(intention_id)
-                log.info "[volition] complete intention=#{intention_id} result=#{result}"
+                result = intention_stack.complete!(intention_id: intention_id)
+                log.info "[volition] complete result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
               def suspend_intention(intention_id:, **)
-                result = intention_stack.suspend(intention_id)
-                log.info "[volition] suspend intention=#{intention_id} result=#{result}"
+                result = intention_stack.suspend!(intention_id: intention_id)
+                log.info "[volition] suspend result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
               def resume_intention(intention_id:, **)
-                result = intention_stack.resume(intention_id)
-                log.info "[volition] resume intention=#{intention_id} result=#{result}"
+                result = intention_stack.resume!(intention_id: intention_id)
+                log.info "[volition] resume result=#{result}"
                 { status: result, intention_id: intention_id }
               end
 
-              def reinforce_intention(intention_id:, amount: 0.1, **)
+              def reinforce_intention(intention_id:, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 result = intention_stack.reinforce(intention_id, amount: amount)
                 { status: result, intention_id: intention_id }
               end
@@ -91,10 +96,11 @@ module Legion
 
                 return { success: false, reason: :no_domains } if domains.empty?
 
-                base_salience = severity.to_sym == :critical ? 0.85 : 0.55
-                salience = [base_salience + (domains.size * 0.05), 1.0].min
+                values = Legion::Extensions::Agentic::Executive.settings[:volition][:absorption]
+                base_salience = severity.to_sym == :critical ? values[:critical] : values[:warning]
+                salience = [base_salience + (domains.size * values[:per_domain]), 1.0].min
 
-                intention = Helpers::Intention.new_intention(
+                intention = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
                   drive:    :epistemic,
                   domain:   :knowledge,
                   goal:     "absorb knowledge for domains: #{domains.join(', ')}",
@@ -103,8 +109,8 @@ module Legion
                              triggered_by: :knowledge_vulnerability }
                 )
 
-                result = intention_stack.push(intention)
-                log.info "[volition] absorption intention formed: domains=#{domains.join(',')} " \
+                result = intention_stack.push!(intention: intention)
+                log.info "[volition] absorption intention formed domain_count=#{domains.size} " \
                          "neighbors=#{neighbors.size} salience=#{salience.round(2)} result=#{result}"
 
                 {
@@ -119,17 +125,18 @@ module Legion
 
               def volition_status(**)
                 stats = intention_stack.stats
-                drives = Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
+                drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
 
                 {
+                  success:         true,
                   intention_stats: stats,
                   current_drives:  drives,
                   has_will:        stats[:active].positive?,
-                  dominant_drive:  Helpers::DriveSynthesizer.dominant_drive(drives)
+                  dominant_drive:  Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.dominant_drive(drives)
                 }
               end
 
-              def intention_history(limit: 20, **)
+              def intention_history(limit: Legion::Extensions::Agentic::Executive.settings[:volition][:history_limit], **)
                 all = intention_stack.intentions.last(limit)
                 {
                   intentions: all.map { |i| format_intention(i) },
@@ -140,7 +147,7 @@ module Legion
               private
 
               def intention_stack
-                @intention_stack ||= Helpers::IntentionStack.new
+                @intention_stack ||= Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new
               end
 
               def format_intention(intention)
@@ -149,7 +156,7 @@ module Legion
                 {
                   intention_id: intention[:intention_id],
                   drive:        intention[:drive],
-                  drive_label:  Helpers::Intention.drive_label(intention[:drive]),
+                  drive_label:  Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.drive_label(intention[:drive]),
                   domain:       intention[:domain],
                   goal:         intention[:goal],
                   salience:     intention[:salience].round(3),
@@ -171,15 +178,17 @@ module Legion
                 triggers = collect_proactive_triggers(tick_results, partner)
                 return nil if triggers.empty?
 
-                best = triggers.min_by { |t| Helpers::Constants::PRIORITY_ORDER.fetch(t[:priority], 99) }
-                { type: Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
+                order = Legion::Extensions::Agentic::Executive.settings[:volition][:priority_order]
+                best = triggers.min_by { |trigger| order[trigger[:priority]] }
+                { type: Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
               end
 
               def collect_proactive_triggers(tick_results, partner)
                 triggers = []
 
+                threshold = Legion::Extensions::Agentic::Executive.settings[:volition][:insight_threshold]
                 insight = tick_results.dig(:dream_reflection, :insight)
-                triggers << { reason: :insight, content: insight, priority: :low } if insight.is_a?(String) && insight.length > 50
+                triggers << { reason: :insight, content: insight, priority: :low } if insight.is_a?(String) && insight.length > threshold
 
                 triggers << { reason: :check_in, content: nil, priority: :normal } if partner[:absence_exceeds_pattern]
 

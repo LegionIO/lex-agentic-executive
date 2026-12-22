@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,23 +9,23 @@ module Legion
         module Flexibility
           module Runners
             module CognitiveFlexibility
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex)
+              include Legion::Logging::Helper
+              extend self
 
               def create_task_set(name:, domain: :general, **)
-                Legion::Logging.debug "[cognitive_flexibility] create: #{name}"
+                log.debug "[cognitive_flexibility] create: #{name}"
                 ts = engine.create_task_set(name: name, domain: domain)
                 ts ? { success: true, task_set: ts.to_h } : { success: false, reason: :limit_reached }
               end
 
               def add_rule(set_id:, type:, condition:, action:, **)
-                Legion::Logging.debug "[cognitive_flexibility] rule: set=#{set_id} type=#{type}"
+                log.debug "[cognitive_flexibility] rule: set=#{set_id} type=#{type}"
                 rule = engine.add_rule(set_id: set_id.to_sym, type: type.to_sym, condition: condition, action: action)
                 rule ? { success: true, rule: rule } : { success: false, reason: :invalid }
               end
 
               def switch_set(set_id:, **)
-                Legion::Logging.debug "[cognitive_flexibility] switch to #{set_id}"
+                log.debug "[cognitive_flexibility] switch to #{set_id}"
                 ts = engine.switch_to(set_id: set_id.to_sym)
                 if ts
                   { success: true, task_set: ts.to_h, switch_cost: engine.switch_cost.round(4) }
@@ -53,20 +55,20 @@ module Legion
               end
 
               def update_cognitive_flexibility(**)
-                Legion::Logging.debug '[cognitive_flexibility] tick'
+                log.debug '[cognitive_flexibility] tick'
                 engine.tick
                 { success: true, switch_cost: engine.switch_cost.round(4) }
               end
 
               def cognitive_flexibility_stats(**)
-                Legion::Logging.debug '[cognitive_flexibility] stats'
+                log.debug '[cognitive_flexibility] stats'
                 { success: true, stats: engine.to_h }
               end
 
               private
 
               def engine
-                @engine ||= Helpers::FlexibilityEngine.new
+                @engine ||= Legion::Extensions::Agentic::Executive::Flexibility::Helpers::FlexibilityEngine.new
               end
             end
           end

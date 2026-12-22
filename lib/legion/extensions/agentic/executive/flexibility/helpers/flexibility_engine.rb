@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+require 'legion/extensions/agentic/executive/flexibility/helpers/constants'
+require 'legion/extensions/agentic/executive/flexibility/helpers/task_set'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,25 +11,23 @@ module Legion
         module Flexibility
           module Helpers
             class FlexibilityEngine
-              include Constants
-
               attr_reader :task_sets, :current_set_id, :switch_history, :switch_cost, :flexibility
 
-              def initialize
+              def initialize(**)
                 @task_sets      = {}
                 @current_set_id = nil
                 @switch_cost    = 0.0
-                @flexibility    = DEFAULT_FLEXIBILITY
+                @flexibility    = Legion::Extensions::Agentic::Executive.settings[:flexibility][:default_flexibility]
                 @switch_history = []
                 @counter        = 0
               end
 
-              def create_task_set(name:, domain: :general)
-                return nil if @task_sets.size >= MAX_TASK_SETS
+              def create_task_set(name:, domain: :general, **)
+                return nil if @task_sets.size >= Legion::Extensions::Agentic::Executive.settings[:flexibility][:max_task_sets]
 
                 @counter += 1
                 set_id = :"set_#{@counter}"
-                ts = TaskSet.new(id: set_id, name: name, domain: domain)
+                ts = Legion::Extensions::Agentic::Executive::Flexibility::Helpers::TaskSet.new(id: set_id, name: name, domain: domain)
                 @task_sets[set_id] = ts
                 @current_set_id ||= set_id
                 ts
@@ -46,7 +48,7 @@ module Legion
                 @task_sets[old_id]&.deactivate
                 @task_sets[set_id].activate
                 @current_set_id = set_id
-                @switch_cost = SWITCH_COST_BASE
+                @switch_cost = Legion::Extensions::Agentic::Executive.settings[:flexibility][:switch_cost_base]
                 update_flexibility(:success)
                 record_switch(from: old_id, to: set_id)
                 @task_sets[set_id]
@@ -57,15 +59,17 @@ module Legion
               end
 
               def flexibility_label
-                FLEXIBILITY_LABELS.each { |range, lbl| return lbl if range.cover?(@flexibility) }
-                :perseverative
+                thresholds = Legion::Extensions::Agentic::Executive.settings[:flexibility][:thresholds]
+                Legion::Extensions::Agentic::Executive::Flexibility::Helpers::Constants::FLEXIBILITY_LABELS.find do |label|
+                  @flexibility >= thresholds[label]
+                end || :perseverative
               end
 
               def perseverating?
                 cs = current_set
                 return false unless cs
 
-                cs.dominant? && @flexibility < 0.4
+                cs.dominant? && @flexibility < Legion::Extensions::Agentic::Executive.settings[:flexibility][:thresholds][:moderate]
               end
 
               def available_sets
@@ -73,7 +77,7 @@ module Legion
               end
 
               def tick
-                @switch_cost = [@switch_cost - SWITCH_COST_DECAY, 0.0].max
+                @switch_cost = [@switch_cost - Legion::Extensions::Agentic::Executive.settings[:flexibility][:switch_cost_decay], 0.0].max
               end
 
               def to_h
@@ -92,13 +96,17 @@ module Legion
 
               def update_flexibility(outcome)
                 target = outcome == :success ? 1.0 : 0.0
-                @flexibility += ADAPTATION_ALPHA * (target - @flexibility)
-                @flexibility = @flexibility.clamp(FLEXIBILITY_FLOOR, 1.0)
+                values = Legion::Extensions::Agentic::Executive.settings[:flexibility]
+                @flexibility += values[:adaptation_alpha] * (target - @flexibility)
+                @flexibility = @flexibility.clamp(values[:flexibility_floor], 1.0)
               end
 
               def record_switch(from:, to:)
+                limit = Legion::Extensions::Agentic::Executive.settings[:flexibility][:max_switch_history]
+                raise ArgumentError, 'flexibility.max_switch_history must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
+
                 @switch_history << { from: from, to: to, cost: @switch_cost, at: Time.now.utc }
-                @switch_history.shift while @switch_history.size > MAX_SWITCH_HISTORY
+                @switch_history.shift(@switch_history.size - limit) if @switch_history.size > limit
               end
             end
           end

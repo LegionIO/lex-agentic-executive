@@ -50,6 +50,27 @@ RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
     expect(client.inhibition_history).to include(total: 1, log: an_array_matching([a_kind_of(Hash)]))
   end
 
+  it 'reports only counts for matching working memory lookups and interference checks' do
+    client = described_class::WorkingMemory::Client.new
+    item = client.store_item(content: 'private item', tags: ['private tag']).fetch(:item)
+    messages = []
+    allow(client.log).to receive(:debug) { |&entry| messages << entry.call }
+    expect(client.retrieve_by_tag(tag: 'private tag')).to include(count: 1)
+    expect(client.retrieve_by_type(buffer_type: :episodic)).to include(count: 1)
+    expect(client.retrieve_item(id: item[:id])).to include(success: true)
+    expect(client.find_interference(id: item[:id])).to include(count: 0)
+    expect(messages.size).to eq(4)
+    expect(messages.join).not_to include(item[:id].to_s, 'private')
+  end
+
+  it 'reports the measured switching cost without either private task ID' do
+    client = described_class::FlexibilityTraining::Client.new
+    expect(client.log).to receive(:debug) do |&entry|
+      expect(entry.call).to eq('[flexibility_training] action=switch_cost_between cost=0.0')
+    end
+    expect(client.switch_cost_between(from_task_id: 'private source', to_task_id: 'private target')).to include(average_switch_cost: 0.0)
+  end
+
   it 'reports invalid arguments with their backtrace while returning the original error to the caller' do
     compass = described_class::Compass::Client.new
     goals = described_class::Disengagement::Client.new

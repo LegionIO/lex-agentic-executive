@@ -242,6 +242,17 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
     end
   end
 
+  it 'reports only the first successful listener registration' do
+    listener = client.send(:feedback_listener)
+    listener.stop_listening if listener.listening?
+    stub_const('Legion::Events', Module.new)
+    expect(Legion::Events).to receive(:on).twice
+    expect(client.log).to receive(:debug).once do |&message|
+      expect(message.call).to eq('[goal_management] action=start_feedback_listener listening=true')
+    end
+    2.times { expect(client.start_feedback_listener).to eq(success: true, listening: true) }
+  end
+
   describe '#dispatch_leaf_goals' do
     let(:target) { 'Legion::Extensions::MindGrowth::Runners::Monitor' }
     let(:goal_id) { add_active(domain: :safety) }
@@ -250,6 +261,20 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
       stub_const(target, Module.new)
       stub_const('Legion::Runner', Module.new)
       goal_id
+    end
+
+    it 'records one direct disposition per task update without replaying listener messages or private arguments' do
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.queued', task_id: 'private task')
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      messages = []
+      allow(client.log).to receive(:debug) { |&message| messages << message.call }
+      expect(client.send(:feedback_listener)).not_to receive(:handle_task_event)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'private state', runner_class: 'other')).to eq(found: false)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'private state')).to include(unhandled_status: 'private state')
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'task.completed', result: { note: 'private' })).to include(new_status: :completed)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'task.failed')).to include(ignored: :terminal_goal)
+      expected = %w[unmatched unhandled completed terminal_goal].map { |status| "[goal_management] action=update_goal_from_task status=#{status}" }
+      expect(messages).to eq(expected)
     end
 
     it 'records a synchronous destination result even when its event preceded the task ID' do

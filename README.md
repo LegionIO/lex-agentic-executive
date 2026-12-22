@@ -195,6 +195,10 @@ lease tokens, task arguments, private evidence, prompts and drafts.
 All Executive runners use the same logger. Debug output covers decisions such
 as control mode changes, task switches and intention selection. The flexibility
 timer logs changes in switching cost and stays quiet when the cost is unchanged.
+Direct `update_goal_from_task` calls distinguish unmatched, terminal and
+unhandled events from a new goal status. The event listener reports only
+its own matched deliveries. `decay_urgency` counts intentions whose urgency
+actually fell, leaving empty and unchanged passes quiet.
 
 ### Local release checks
 

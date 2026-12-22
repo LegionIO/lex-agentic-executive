@@ -118,7 +118,9 @@ module Legion
               end
 
               def decay_urgency(**)
-                prospective_engine.decay_all_urgency
+                prospective_engine.decay_all_urgency do |changed|
+                  log.debug { "[prospective_memory] action=decay_urgency changed=#{changed}" } if changed.positive?
+                end
 
                 { success: true, decayed: true }
               end

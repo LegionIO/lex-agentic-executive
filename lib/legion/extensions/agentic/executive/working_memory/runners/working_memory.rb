@@ -35,6 +35,7 @@ module Legion
 
               def retrieve_item(id:, **)
                 item = buffer.retrieve(id)
+                log.debug { "[working_memory] action=retrieve_item found=#{!item.nil?}" }
                 return { success: false, reason: :not_found } unless item
 
                 { success: true, item: item.to_h }
@@ -50,11 +51,13 @@ module Legion
 
               def retrieve_by_tag(tag:, **)
                 items = buffer.retrieve_by_tag(tag)
+                log.debug { "[working_memory] action=retrieve_by_tag count=#{items.size}" }
                 { success: true, items: items.map(&:to_h), count: items.size }
               end
 
               def retrieve_by_type(buffer_type:, **)
                 items = buffer.retrieve_by_type(buffer_type)
+                log.debug { "[working_memory] action=retrieve_by_type count=#{items.size}" }
                 { success: true, items: items.map(&:to_h), count: items.size }
               end
 
@@ -70,6 +73,7 @@ module Legion
 
               def consolidation_candidates(**)
                 candidates = buffer.consolidation_candidates
+                log.debug { "[working_memory] action=consolidation_candidates count=#{candidates.size}" } if candidates.any?
                 { success: true, candidates: candidates.map(&:to_h), count: candidates.size }
               end
 
@@ -93,9 +97,13 @@ module Legion
 
               def find_interference(id:, **)
                 item = buffer.retrieve(id)
-                return { success: false, reason: :not_found } unless item
+                unless item
+                  log.debug { '[working_memory] action=find_interference status=unavailable reason=not_found' }
+                  return { success: false, reason: :not_found }
+                end
 
                 interfering = buffer.items.select { |other| other.id != id && item.interferes_with?(other) }
+                log.debug { "[working_memory] action=find_interference count=#{interfering.size}" }
                 { success: true, item_id: id, interfering: interfering.map(&:to_h), count: interfering.size }
               end
             end

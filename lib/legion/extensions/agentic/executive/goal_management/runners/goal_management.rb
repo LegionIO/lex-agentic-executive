@@ -124,12 +124,28 @@ module Legion
               end
 
               def update_goal_from_task(task_id:, status:, result: nil, runner_class: nil, **)
-                engine.update_from_task_event(task_id: task_id, status: status, result: result, runner_class: runner_class)
+                update = engine.update_from_task_event(task_id: task_id, status: status, result: result, runner_class: runner_class)
+                log.debug do
+                  outcome = if !update[:found]
+                              :unmatched
+                            elsif update[:ignored]
+                              :terminal_goal
+                            elsif update.key?(:unhandled_status)
+                              :unhandled
+                            else
+                              update[:new_status]
+                            end
+                  "[goal_management] action=update_goal_from_task status=#{outcome}"
+                end
+                update
               end
 
               def start_feedback_listener(**)
+                started = feedback_listener.listening?
                 feedback_listener.start_listening
-                { success: true, listening: feedback_listener.listening? }
+                listening = feedback_listener.listening?
+                log.debug { "[goal_management] action=start_feedback_listener listening=#{listening}" } unless started
+                { success: true, listening: listening }
               end
 
               private

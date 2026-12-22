@@ -68,6 +68,7 @@ module Legion
               def switch_cost_between(from_task_id:, to_task_id:, engine: nil, **)
                 eng  = engine || flexibility_engine
                 cost = eng.switch_cost_between(from_id: from_task_id, to_id: to_task_id)
+                log.debug { "[flexibility_training] action=switch_cost_between cost=#{cost.round(2)}" }
                 { success: true, from_task_id: from_task_id, to_task_id: to_task_id,
                   average_switch_cost: cost, label: Helpers::Constants.label_for(cost, Helpers::Constants::SWITCH_COST_LABELS) }
               end

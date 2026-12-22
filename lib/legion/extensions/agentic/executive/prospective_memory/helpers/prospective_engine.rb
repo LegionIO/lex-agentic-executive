@@ -98,11 +98,16 @@ module Legion
               end
 
               def decay_all_urgency
+                changed = 0
                 @intentions.each_value do |intention|
                   next unless %i[pending monitoring].include?(intention.status)
 
+                  before = intention.urgency
                   intention.decay_urgency!
+                  changed += 1 if intention.urgency != before
                 end
+                yield changed if block_given?
+                @intentions
               end
 
               def execution_rate

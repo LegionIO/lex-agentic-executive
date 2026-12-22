@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module FlexibilityTraining
           module Runners
             module CognitiveFlexibilityTraining
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -15,10 +18,10 @@ module Legion
                 result = eng.register_task(name: name, domain: domain, difficulty: difficulty)
 
                 if result.is_a?(Helpers::TrainingTask)
-                  Legion::Logging.debug "[cft] registered task name=#{name} domain=#{domain} difficulty=#{difficulty}"
+                  log.debug { '[flexibility_training] action=register_task status=registered' }
                   { success: true, task: result.to_h }
                 else
-                  Legion::Logging.warn "[cft] register_task failed: #{result[:error]}"
+                  log.warn '[flexibility_training] action=register_task status=rejected'
                   { success: false }.merge(result)
                 end
               end
@@ -28,11 +31,10 @@ module Legion
                 result = eng.perform_switch(from_task_id: from_task_id, to_task_id: to_task_id)
 
                 if result.is_a?(Helpers::SwitchTrial)
-                  Legion::Logging.debug "[cft] switch trial cost=#{result.switch_cost.round(2)} " \
-                                        "accuracy=#{result.accuracy.round(2)} label=#{result.switch_cost_label}"
+                  log.debug { "[flexibility_training] action=perform_switch cost=#{result.switch_cost.round(2)} accuracy=#{result.accuracy.round(2)}" }
                   { success: true, trial: result.to_h }
                 else
-                  Legion::Logging.warn "[cft] perform_switch failed: #{result[:error]}"
+                  log.warn '[flexibility_training] action=perform_switch status=rejected'
                   { success: false }.merge(result)
                 end
               end
@@ -40,7 +42,7 @@ module Legion
               def start_training_session(engine: nil, **)
                 eng = engine || flexibility_engine
                 eng.start_session
-                Legion::Logging.debug '[cft] training session started'
+                log.debug { '[flexibility_training] action=start_training_session status=started' }
                 { success: true, status: :session_started }
               end
 
@@ -49,7 +51,7 @@ module Legion
                 session = eng.end_session
 
                 if session
-                  Legion::Logging.debug "[cft] training session ended trial_count=#{session.size}"
+                  log.debug { "[flexibility_training] action=end_training_session trials=#{session.size}" }
                   { success: true, status: :session_ended, trial_count: session.size }
                 else
                   { success: false, reason: :no_active_session }
@@ -59,7 +61,7 @@ module Legion
               def average_switch_cost(window: 50, engine: nil, **)
                 eng  = engine || flexibility_engine
                 cost = eng.average_switch_cost(window: window)
-                Legion::Logging.debug "[cft] average_switch_cost=#{cost.round(2)} window=#{window}"
+                log.debug { "[flexibility_training] action=average_switch_cost cost=#{cost.round(2)}" }
                 { success: true, average_switch_cost: cost, label: Helpers::Constants.label_for(cost, Helpers::Constants::SWITCH_COST_LABELS) }
               end
 
@@ -73,7 +75,7 @@ module Legion
               def flexibility_score(engine: nil, **)
                 eng   = engine || flexibility_engine
                 score = eng.flexibility_score
-                Legion::Logging.debug "[cft] flexibility_score=#{score.round(2)}"
+                log.debug { "[flexibility_training] action=flexibility_score score=#{score.round(2)}" }
                 { success: true, flexibility_score: score,
                   label: Helpers::Constants.label_for(score, Helpers::Constants::FLEXIBILITY_LABELS) }
               end
@@ -81,7 +83,7 @@ module Legion
               def improvement_rate(engine: nil, **)
                 eng  = engine || flexibility_engine
                 rate = eng.improvement_rate
-                Legion::Logging.debug "[cft] improvement_rate=#{rate.round(2)}"
+                log.debug { "[flexibility_training] action=improvement_rate rate=#{rate.round(2)}" }
                 { success: true, improvement_rate: rate }
               end
 
@@ -100,7 +102,7 @@ module Legion
               def training_report(engine: nil, **)
                 eng    = engine || flexibility_engine
                 report = eng.training_report
-                Legion::Logging.debug "[cft] training_report flexibility=#{report[:flexibility_score]&.round(2)}"
+                log.debug { "[flexibility_training] action=training_report score=#{report[:flexibility_score]&.round(2)}" }
                 { success: true, report: report }
               end
 

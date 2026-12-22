@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -17,6 +18,7 @@ module Legion
 
             class << self
               include Legion::JSON::Helper
+              include Legion::Logging::Helper
 
               # The v1 format fits one atomic batch of at most 128 receipts.
               # Neither an expected verdict nor an executable instruction is input.
@@ -31,13 +33,20 @@ module Legion
               end
 
               def measure(document:, focus:, preferred: nil, **)
-                return [] unless valid?(document: document, focus: focus)
-                return [] if preferred && !METHODS.include?(preferred)
+                unless valid?(document: document, focus: focus)
+                  log.warn '[executive] action=measure status=rejected reason=invalid_document'
+                  return []
+                end
+                if preferred && !METHODS.include?(preferred)
+                  log.warn '[executive] action=measure status=rejected reason=invalid_method'
+                  return []
+                end
 
                 # Evaluate the selected method first and the alternative against
                 # the same observation. A tie cannot manufacture a preference.
                 order = preferred ? [preferred] | METHODS : METHODS
-                document[:trials].flat_map do |trial|
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+                results = document[:trials].flat_map do |trial|
                   id = observation_id(trial)
                   required = trial.fetch(:required).sort
                   fixture = trial.fetch(:fixture).transform_keys(&:to_s)
@@ -50,6 +59,9 @@ module Legion
                     { observation_id: id, method: method, source: 'verified', verified: true, success: predicted == observed }.freeze
                   end
                 end.freeze
+                elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+                log.debug { "[executive] action=measure comparisons=#{results.size} elapsed_ms=#{elapsed_ms}" }
+                results
               end
 
               private

@@ -180,6 +180,22 @@ retry or replan carries no success credit. Unexpected exceptions reach Runner.
 After a crash, pending work can be reissued. An expired model lease may require
 another attempt, so a recorded result does not guarantee a single provider call.
 
+### Following an Executive job
+
+At debug level, follow `action=reserve`, `action=inference` and `action=finish`.
+An expired lease, a changed request and a revoked owner have distinct reasons.
+Provider time covers the model call. The runner reports the full job duration
+with `action=advance` and the returned stage. Only an advanced stage earns an
+info entry. Warnings flag invalid model output, refused checks and blocked work.
+For a release check, `action=measure` counts comparisons. Look for
+`action=advance status=checked` to confirm that the host saved a fresh result.
+
+These entries use Legion's logging context. They exclude operation references,
+lease tokens, task arguments, private evidence, prompts and drafts.
+All Executive runners use the same logger. Debug output covers decisions such
+as control mode changes, task switches and intention selection. The flexibility
+timer logs changes in switching cost and stays quiet when the cost is unchanged.
+
 ### Local release checks
 
 For an active release review, the host can schedule one private comparison after

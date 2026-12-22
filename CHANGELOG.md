@@ -3,6 +3,8 @@
 ## [0.2.8] - 2026-12-22
 
 ### Added
+- Trace local goal handoffs, claim and permission checks, inference time, release comparisons and final outcomes with native logging. Keep idle timers and unrelated task feedback quiet.
+- Use the host logger for all Executive runners, including standalone clients. Build debug messages lazily and use counts and dispositions in place of private input text.
 - Run an approved local release check through the existing private goal job. Compare missing fields predicted by fixture replay and contract comparison against an independently observed record.
 - Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
 

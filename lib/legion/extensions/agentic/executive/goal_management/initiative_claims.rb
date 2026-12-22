@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 
 module Legion
@@ -9,6 +10,8 @@ module Legion
         module GoalManagement
           # Match a stored lease to its owner, generation and project on every read and write.
           class InitiativeClaims
+            include Legion::Logging::Helper
+
             def initialize(store:, partnership:, **)
               @store = store
               @partnership = partnership
@@ -30,6 +33,7 @@ module Legion
                   values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
                   Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: values)
                   context[:work_due] = now + values[:retry_seconds]
+                  log.debug { "[executive] action=reserve status=deferred reason=owner_denied retry_s=#{values[:retry_seconds]}" }
                   next
                 end
 
@@ -38,21 +42,36 @@ module Legion
             end
 
             def current_work?(claim:, now: Time.now.to_i, **)
-              return false unless scoped?(claim)
+              unless scoped?(claim)
+                log.warn '[executive] action=claim status=rejected reason=invalid_scope'
+                return false
+              end
 
-              @store.current_work?(owner: claim[:owner], generation: claim[:generation]) do |state|
+              accessed = false
+              current = @store.current_work?(owner: claim[:owner], generation: claim[:generation]) do |state|
+                accessed = true
                 partner = partnership(state, claim)
                 next false unless partner
 
                 partner.current?(claim: claim, now: now)
               end
+              log.debug { '[executive] action=claim status=stale reason=scope_unavailable' } unless accessed
+              current
             end
 
             def finish_work(claim:, response:, now: Time.now.to_i, **)
-              return unless scoped?(claim)
+              unless scoped?(claim)
+                log.warn '[executive] action=finish status=rejected reason=invalid_scope'
+                return
+              end
 
-              @store.finish_work(owner: claim[:owner], generation: claim[:generation]) do |state|
-                next if block_given? && !yield
+              accessed = false
+              receipt = @store.finish_work(owner: claim[:owner], generation: claim[:generation]) do |state|
+                accessed = true
+                if block_given? && !yield
+                  log.debug { '[executive] action=finish status=stale reason=authorization_lost' }
+                  next
+                end
 
                 result = partnership(state, claim)&.finish(claim: claim, response: response, now: now)
                 if result && claim[:operation_id]
@@ -61,6 +80,8 @@ module Legion
                 end
                 result
               end
+              log.debug { '[executive] action=finish status=stale reason=scope_unavailable' } unless accessed
+              receipt
             end
 
             private
@@ -69,11 +90,11 @@ module Legion
             # second queue or debit a different owner's budget on admission.
             def reserve_operation(operation, now, authorized)
               claim = nil
+              refusal = :scope_unavailable
               @store.finish_work(**operation.slice(:owner, :generation)) do |state|
                 context = state[:contexts].find { |row| row[:key] == operation[:key] }
-                next unless context && context[:work_due] && context[:work_due] <= now
-                next unless current_operation?(context, operation[:id]) && authorized&.call(state[:owner])
-                next if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
+                refusal = reservation_refusal(context, operation, now, authorized, state)
+                next if refusal
 
                 partner = @partnership.call(store: @store, state: state, context: context)
                 work = partner.reserve(now: now)
@@ -85,7 +106,17 @@ module Legion
                 end
                 true
               end
+              log.debug { "[executive] action=reserve status=refused reason=#{refusal}" } if refusal
               claim
+            end
+
+            def reservation_refusal(context, operation, now, authorized, state)
+              return :project_missing unless context
+              return :not_due unless context[:work_due] && context[:work_due] <= now
+              return :operation_replaced unless current_operation?(context, operation[:id])
+              return :owner_denied unless authorized&.call(state[:owner])
+
+              :eligibility_changed if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
             end
 
             def current_operation?(context, id)
@@ -99,9 +130,16 @@ module Legion
 
             def partnership(state, claim)
               context = state[:contexts].find { |row| row[:key] == claim[:key] }
-              return if claim[:operation_id] && !current_operation?(context, claim[:operation_id])
+              unless context
+                log.debug { '[executive] action=claim status=stale reason=project_missing' }
+                return
+              end
+              if claim[:operation_id] && !current_operation?(context, claim[:operation_id])
+                log.debug { '[executive] action=claim status=stale reason=operation_replaced' }
+                return
+              end
 
-              @partnership.call(store: @store, state: state, context: context) if context
+              @partnership.call(store: @store, state: state, context: context)
             end
           end
         end

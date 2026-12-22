@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Dwell
           module Runners
             module CognitiveDwell
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def add_topic(content:, topic_type: :concept, salience: 0.5,
@@ -15,12 +18,14 @@ module Legion
                 topic = eng.add_topic(content: content, topic_type: topic_type, salience: salience,
                                       novelty: novelty, emotional_intensity: emotional_intensity,
                                       complexity: complexity)
+                log.debug { '[dwell] action=add_topic status=added' }
                 { success: true, topic: topic.to_h }
               end
 
               def focus_on(topic_id:, engine: nil, **)
                 eng = engine || default_engine
                 topic = eng.focus_on(topic_id: topic_id)
+                log.debug { "[dwell] action=focus_on found=#{!topic.nil?}" }
                 return { success: false, error: 'topic not found' } unless topic
 
                 { success: true, topic: topic.to_h }
@@ -29,6 +34,7 @@ module Legion
               def disengage(topic_id:, force: 0.0, engine: nil, **)
                 eng = engine || default_engine
                 topic = eng.disengage(topic_id: topic_id, force: force)
+                log.debug { "[dwell] action=disengage found=#{!topic.nil?}" }
                 return { success: false, error: 'topic not found' } unless topic
 
                 { success: true, topic: topic.to_h }
@@ -37,6 +43,7 @@ module Legion
               def decay(engine: nil, **)
                 eng = engine || default_engine
                 result = eng.decay_all!
+                log.debug { "[dwell] action=decay topics=#{result[:topics_decayed]}" } if result[:topics_decayed].positive?
                 { success: true, **result }
               end
 

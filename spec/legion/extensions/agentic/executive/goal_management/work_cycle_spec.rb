@@ -76,6 +76,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   it 'checks scheduled evidence inside the same writer that prepares the project' do
+    expect(described_class.log).to receive(:debug) { |&message| expect(message.call).to include('action=prepare', 'reason=eligibility_changed') }
     operation = { id: 'a' * 64, kind: 'preparation', key: 'global', owner: 'owner', generation: 'first' }
     project = { key: 'global', pending: true, goal_operation: operation.slice(:id, :kind).merge(status: 'running') }
     snapshot = { contexts: [project] }
@@ -132,6 +133,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   it 'discards an in-flight result on changed consent, lease or policy' do
+    events = []
+    allow(cycle.log).to receive(:debug) { |&message| events << message.call }
     { owner: 'other', current: false, revision: 'v2' }.each do |key, value|
       original = state[key]
       state[:during] = -> { state[key] = value }
@@ -140,6 +143,20 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     end
     expect(calls.size).to eq(3)
     expect(mind).not_to have_received(:finish_work)
+    expect(events).to include(a_string_including('reason=owner_revoked'), a_string_including('reason=policy_changed'))
+  end
+
+  it 'keeps the exact failure for the scheduler but excludes untrusted model output and reasons from logging' do
+    events = []
+    allow(described_class.log).to receive(:debug) { |&message| events << message.call }
+    allow(described_class.log).to receive(:warn) { |message| events << message }
+    error = { success: false, reason: 'private error' }
+    expect(described_class.perform(claim: claim, ask: ->(**) { error })).to eq(error)
+    expect(described_class.perform(claim: claim, ask: ->(**) { { success: true, data: { body: 'private body' } } })).to include(reason: :invalid_output)
+    expect(described_class.perform(claim: claim, ask: model)).to include(success: true)
+    expect(events).to include(a_string_including('reason=provider_error elapsed_ms='), a_string_including('reason=invalid_output elapsed_ms='),
+                              a_string_including('status=validated elapsed_ms='))
+    expect(events.join).not_to include('private', 'local only', 'Review a small sample')
   end
 
   it 'checks the policy again in the completion transaction' do

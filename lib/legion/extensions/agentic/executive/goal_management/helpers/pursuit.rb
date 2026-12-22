@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
@@ -17,6 +18,7 @@ module Legion
             # A single private context. The host owns authorisation, durable writes, retries
             # after process loss and model execution. This reducer never calls a tool or model.
             class Pursuit
+              include Legion::Logging::Helper
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
@@ -56,6 +58,14 @@ module Legion
                          else
                            :review
                          end
+                if reason == :invalid_event
+                  log.warn '[executive] action=pursuit status=rejected reason=invalid_event'
+                elsif reason != :review
+                  log.debug do
+                    status = reason != :retry && FEEDBACK.include?(reason.to_s) ? :feedback : reason
+                    "[executive] action=pursuit status=#{status} changed=#{@changed}"
+                  end
+                end
                 result(reason)
               end
 

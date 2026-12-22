@@ -18,17 +18,18 @@ module Legion
               def update_working_memory(**)
                 buffer.tick_decay
                 candidates = buffer.consolidation_candidates
-                log.debug "[working_memory] tick: size=#{buffer.size} load=#{buffer.load_level} candidates=#{candidates.size}"
+                log.debug { "[working_memory] action=tick size=#{buffer.size} candidates=#{candidates.size}" } if buffer.size.positive?
                 { success: true, status: buffer.to_h, consolidation_candidates: candidates.map(&:to_h) }
               end
 
               def store_item(content:, buffer_type: :episodic, priority: :normal, tags: [], **)
-                log.debug '[working_memory] buffer full, eviction will occur' if buffer.full?
-
                 item = buffer.store(content: content, buffer_type: buffer_type, priority: priority, tags: tags)
-                return { success: false, reason: :limit_reached } unless item
+                unless item
+                  log.debug { '[working_memory] action=store_item status=refused reason=limit_reached' }
+                  return { success: false, reason: :limit_reached }
+                end
 
-                log.debug "[working_memory] stored item=#{item.id} type=#{buffer_type} priority=#{priority}"
+                log.debug { "[working_memory] action=store_item status=stored size=#{buffer.size}" }
                 { success: true, item: item.to_h }
               end
 
@@ -43,7 +44,7 @@ module Legion
                 item = buffer.rehearse(id)
                 return { success: false, reason: :not_found } unless item
 
-                log.debug "[working_memory] rehearsed item=#{id} activation=#{item.activation.round(4)}"
+                log.debug { "[working_memory] action=rehearse_item activation=#{item.activation.round(4)}" }
                 { success: true, item: item.to_h }
               end
 
@@ -59,7 +60,7 @@ module Legion
 
               def remove_item(id:, **)
                 buffer.remove(id)
-                log.debug "[working_memory] removed item=#{id}"
+                log.debug { "[working_memory] action=remove_item size=#{buffer.size}" }
                 { success: true }
               end
 
@@ -86,7 +87,7 @@ module Legion
 
               def clear_buffer(**)
                 buffer.clear
-                log.debug '[working_memory] buffer cleared'
+                log.debug { '[working_memory] action=clear_buffer status=cleared' }
                 { success: true }
               end
 

@@ -19,11 +19,15 @@ module Legion
 
               def handle_task_event(task_id:, status:, result: nil, runner_class: nil, **)
                 update = @engine.update_from_task_event(task_id: task_id, status: status, result: result, runner_class: runner_class)
-                goal_id = update[:goal_id] if update.is_a?(Hash)
-                new_status = update[:new_status] if update.is_a?(Hash)
-                unhandled_status = update[:unhandled_status] if update.is_a?(Hash)
-                log.info "[feedback_listener] task event task_id=#{task_id} goal_id=#{goal_id} " \
-                         "task_status=#{status} new_status=#{new_status} unhandled_status=#{unhandled_status}"
+                return update unless update.is_a?(Hash) && update[:found]
+
+                if update[:ignored] || update.key?(:unhandled_status)
+                  log.debug { '[feedback_listener] action=task_feedback status=ignored' }
+                elsif update[:new_status] == :blocked
+                  log.warn '[feedback_listener] action=task_feedback status=blocked'
+                elsif update[:new_status] == :completed
+                  log.info '[feedback_listener] action=task_feedback status=completed'
+                end
                 update
               end
 

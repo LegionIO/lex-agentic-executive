@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,14 @@ module Legion
         module Compass
           module Runners
             module CognitiveCompass
+              include Legion::Logging::Helper
               extend self
 
               def take_bearing(direction:, context:, confidence: nil, engine: nil, **)
                 eng     = resolve_engine(engine)
                 bearing = eng.take_bearing(direction: direction, context: context,
                                            confidence: confidence)
+                log.debug { '[compass] action=take_bearing status=recorded' }
                 { success: true, bearing: bearing.to_h }
               rescue ArgumentError => e
                 { success: false, error: e.message }
@@ -23,6 +27,7 @@ module Legion
                 eng  = resolve_engine(engine)
                 bias = eng.register_bias(bias_type: bias_type, domain: domain,
                                          declination: declination, strength: strength)
+                log.debug { '[compass] action=register_bias status=registered' }
                 { success: true, bias: bias.to_h }
               rescue ArgumentError => e
                 { success: false, error: e.message }
@@ -33,6 +38,7 @@ module Legion
                 opts = { bias_id: bias_id }
                 opts[:amount] = amount if amount
                 bias = eng.calibrate(**opts)
+                log.info '[compass] action=calibrate status=calibrated'
                 { success: true, bias: bias.to_h }
               rescue ArgumentError => e
                 { success: false, error: e.message }
@@ -42,6 +48,7 @@ module Legion
                 eng     = resolve_engine(engine)
                 results = eng.all_bearings
                 results = results.select { |b| b.direction == direction.to_sym } if direction
+                log.debug { "[compass] action=list_bearings count=#{results.size}" }
                 { success: true, bearings: results.map(&:to_h), count: results.size }
               end
 

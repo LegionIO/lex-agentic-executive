@@ -89,6 +89,22 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
       expect(runner.advance(**args)).to eq(success: true, status: :planned, initiative: { status: :planned, stage: 'plan' })
     end
 
+    it 'reports the committed outcome with timing and never interpolates caller or host payloads' do
+      events = []
+      allow(runner.log).to receive(:debug) { |&message| events << message.call }
+      expect(runner.log).to receive(:info).with(a_string_matching(/\A\[executive\] action=advance status=planned tick=3 elapsed_ms=\d+\.\d+\z/))
+      expect(runner.log).to receive(:warn).with(a_string_matching(/\A\[executive\] action=advance status=unexpected tick=3 elapsed_ms=\d+\.\d+\z/))
+      allow(host).to receive(:call).and_return(
+        { initiative: { status: :planned, request: 'private request' } }, nil,
+        { initiative: { status: 'private status', stage: 'private stage', reason: 'private reason' } }
+      )
+      expect(runner.advance(**args, operation_id: 'private reference', task_id: 'private task')).to include(success: true)
+      expect(runner.advance(**args)).to eq(success: false, status: :stale)
+      expect(runner.advance(**args)).to include(success: false, status: 'private status')
+      expect(events).to include(a_string_including('reason=no_current_work'))
+      expect(events.join).not_to include('private')
+    end
+
     it 'does nothing when the tick is no longer current' do
       expect(host).to receive(:call).with(**args, operation_id: nil, task_id: nil).and_return(nil)
       expect(runner.advance(**args)).to eq(success: false, status: :stale)

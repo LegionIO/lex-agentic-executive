@@ -30,7 +30,7 @@ module Legion
                                            else
                                              [decompose_heuristic(goal), :heuristic]
                                            end
-                log.info "[decomposer] decomposed goal=#{goal[:id]} strategy=#{strategy_used}"
+                log.info "[decomposer] action=decompose strategy=#{strategy_used} sub_goals=#{sub_goals.size}"
                 { success: true, sub_goals: sub_goals, strategy_used: strategy_used }
               end
 

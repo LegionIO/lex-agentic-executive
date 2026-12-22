@@ -11,6 +11,9 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::ReleaseCh
   let(:document) { { task: 'release_review', focus: 'rollback', trials: [trial] } }
 
   it 'grades the complete missing field set rather than merely the first failing lookup' do
+    expect(described_class.log).to receive(:debug) do |&message|
+      expect(message.call).to match(/\A\[executive\] action=measure comparisons=2 elapsed_ms=\d+\.\d+\z/)
+    end
     results = described_class.measure(document: document, focus: 'rollback')
     expect(results).to match([
                                hash_including(method: 'fixture_replay', success: true),
@@ -30,6 +33,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::ReleaseCh
   end
 
   it 'rejects a duplicate observation even after reordering fields, predictions and changing unrelated values' do
+    expect(described_class.log).to receive(:warn).with('[executive] action=measure status=rejected reason=invalid_document')
     document[:trials] << trial.merge(required: trial[:required].reverse, fixture: { timeout: 1 }, observed: { queue: 'changed' })
     expect(described_class.measure(document: document, focus: 'rollback')).to be_empty
   end

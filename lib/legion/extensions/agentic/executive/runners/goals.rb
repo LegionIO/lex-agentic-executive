@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/work_cycle'
 require 'legion/extensions/agentic/executive/helpers/goal_routes'
 
@@ -10,6 +11,7 @@ module Legion
         module Runners
           module Goals
             # The host builder adds Lex. The offline demo can invoke this same receiver.
+            include Legion::Logging::Helper
             extend self
             extend Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes
 
@@ -33,21 +35,41 @@ module Legion
             end
 
             def advance(tick:, started_at:, prepare_only: false, operation_id: nil, **metadata)
-              return { success: false, status: :invalid } unless tick.is_a?(Integer) && tick.positive? && [true, false].include?(prepare_only)
-              return { success: false, status: :invalid } unless started_at.is_a?(String) && started_at.ascii_only? && !started_at.strip.empty?
+              unless tick.is_a?(Integer) && tick.positive? && [true, false].include?(prepare_only) &&
+                     started_at.is_a?(String) && started_at.ascii_only? && !started_at.strip.empty?
+                log.warn '[executive] action=advance status=invalid reason=invalid_wake'
+                return { success: false, status: :invalid }
+              end
 
               host = Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes.context
-              return { success: false, status: :inactive } unless host
+              unless host
+                log.debug { '[executive] action=advance status=inactive reason=unbound_host' }
+                return { success: false, status: :inactive }
+              end
 
               # Resolve current state locally. Task arguments never supply a mind, identity, prompt or operation.
+              log.debug { "[executive] action=advance status=starting tick=#{tick} prepare_only=#{prepare_only}" }
+              started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               outcome = host.call(tick: tick, started_at: started_at, operation_id: operation_id,
                                   prepare_only: prepare_only, task_id: metadata[:task_id]) do |**context|
                 Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(**context).call(prepare_only: prepare_only)
               end
-              return { success: false, status: :stale } if outcome.nil? || outcome.empty?
+              elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+              if outcome.nil? || outcome.empty?
+                log.debug { "[executive] action=advance status=stale reason=no_current_work tick=#{tick} elapsed_ms=#{elapsed_ms}" }
+                return { success: false, status: :stale }
+              end
 
               stage = outcome.dig(:check, :status) || outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
               advanced = %i[checked prepared planned drafted ready].include?(stage)
+              if advanced
+                log.info "[executive] action=advance status=#{stage} tick=#{tick} elapsed_ms=#{elapsed_ms}"
+              elsif %i[stale deferred retry replan].include?(stage)
+                log.debug { "[executive] action=advance status=#{stage} tick=#{tick} elapsed_ms=#{elapsed_ms}" }
+              else
+                status = %i[blocked failed rejected].include?(stage) ? stage : :unexpected
+                log.warn "[executive] action=advance status=#{status} tick=#{tick} elapsed_ms=#{elapsed_ms}"
+              end
               { success: advanced, status: stage }.merge(receipt(outcome))
             end
 

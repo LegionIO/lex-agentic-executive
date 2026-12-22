@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,42 +9,44 @@ module Legion
         module DualProcess
           module Runners
             module DualProcess
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def register_heuristic(pattern:, domain:, response:, confidence: nil, **)
-                Legion::Logging.debug "[dual_process] register_heuristic pattern=#{pattern} domain=#{domain}"
                 opts = { pattern: pattern, domain: domain, response: response }
                 opts[:confidence] = confidence unless confidence.nil?
                 heuristic = engine.register_heuristic(**opts)
+                log.debug { '[dual_process] action=register_heuristic status=registered' }
                 { success: true, heuristic: heuristic.to_h }
               end
 
               def route_decision(query:, domain:, complexity:, **)
-                Legion::Logging.debug "[dual_process] route_decision domain=#{domain} complexity=#{complexity}"
                 route = engine.route_decision(query: query, domain: domain, complexity: complexity)
+                log.debug { "[dual_process] action=route_decision system=#{route[:system]} reason=#{route[:reason]}" }
                 { success: true, **route }
               end
 
               def execute_system_one(query:, domain:, **)
-                Legion::Logging.debug "[dual_process] execute_system_one domain=#{domain}"
                 result = engine.execute_system_one(query: query, domain: domain)
+                log.debug { "[dual_process] action=execute system=#{result[:system]}" }
                 { success: true, **result }
               end
 
               def execute_system_two(query:, domain:, deliberation: {}, **)
-                Legion::Logging.debug "[dual_process] execute_system_two domain=#{domain}"
                 result = engine.execute_system_two(query: query, domain: domain, deliberation: deliberation)
+                log.debug { "[dual_process] action=execute system=#{result[:system]}" }
                 { success: true, **result }
               end
 
               def record_decision_outcome(decision_id:, outcome:, **)
-                Legion::Logging.debug "[dual_process] record_outcome decision_id=#{decision_id} outcome=#{outcome}"
-                engine.record_outcome(decision_id: decision_id, outcome: outcome)
+                result = engine.record_outcome(decision_id: decision_id, outcome: outcome)
+                log.debug { "[dual_process] action=record_outcome success=#{result[:success]}" }
+                result
               end
 
               def effort_assessment(**)
-                Legion::Logging.debug '[dual_process] effort_assessment'
+                log.debug { "[dual_process] action=effort_assessment level=#{engine.effort_level}" }
                 {
                   success:       true,
                   effort_level:  engine.effort_level,
@@ -52,24 +56,23 @@ module Legion
               end
 
               def best_heuristics(limit: 5, **)
-                Legion::Logging.debug "[dual_process] best_heuristics limit=#{limit}"
+                log.debug { '[dual_process] action=best_heuristics status=requested' }
                 { success: true, heuristics: engine.best_heuristics(limit: limit) }
               end
 
               def system_usage_stats(**)
-                Legion::Logging.debug '[dual_process] system_usage_stats'
                 { success: true, stats: engine.system_stats }
               end
 
               def update_dual_process(**)
-                Legion::Logging.debug '[dual_process] update_dual_process'
+                previous = engine.effort_level
                 engine.recover_effort
                 engine.decay_heuristics
+                log.debug { "[dual_process] action=recover effort=#{engine.effort_level}" } if previous != engine.effort_level
                 { success: true, effort_level: engine.effort_level, routing_label: engine.routing_label }
               end
 
               def dual_process_stats(**)
-                Legion::Logging.debug '[dual_process] dual_process_stats'
                 { success: true, **engine.to_h }
               end
 

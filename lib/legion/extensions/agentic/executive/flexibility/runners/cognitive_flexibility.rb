@@ -13,20 +13,20 @@ module Legion
               extend self
 
               def create_task_set(name:, domain: :general, **)
-                log.debug "[cognitive_flexibility] create: #{name}"
                 ts = engine.create_task_set(name: name, domain: domain)
+                log.debug { "[cognitive_flexibility] action=create_task_set success=#{!ts.nil?}" }
                 ts ? { success: true, task_set: ts.to_h } : { success: false, reason: :limit_reached }
               end
 
               def add_rule(set_id:, type:, condition:, action:, **)
-                log.debug "[cognitive_flexibility] rule: set=#{set_id} type=#{type}"
                 rule = engine.add_rule(set_id: set_id.to_sym, type: type.to_sym, condition: condition, action: action)
+                log.debug { "[cognitive_flexibility] action=add_rule success=#{!rule.nil?}" }
                 rule ? { success: true, rule: rule } : { success: false, reason: :invalid }
               end
 
               def switch_set(set_id:, **)
-                log.debug "[cognitive_flexibility] switch to #{set_id}"
                 ts = engine.switch_to(set_id: set_id.to_sym)
+                log.debug { "[cognitive_flexibility] action=switch_set success=#{!ts.nil?}" }
                 if ts
                   { success: true, task_set: ts.to_h, switch_cost: engine.switch_cost.round(4) }
                 else
@@ -55,13 +55,13 @@ module Legion
               end
 
               def update_cognitive_flexibility(**)
-                log.debug '[cognitive_flexibility] tick'
+                prior = engine.switch_cost
                 engine.tick
+                log.debug { "[cognitive_flexibility] action=tick switch_cost=#{engine.switch_cost.round(4)}" } if prior != engine.switch_cost
                 { success: true, switch_cost: engine.switch_cost.round(4) }
               end
 
               def cognitive_flexibility_stats(**)
-                log.debug '[cognitive_flexibility] stats'
                 { success: true, stats: engine.to_h }
               end
 

@@ -66,6 +66,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       end
 
       it 'dispatches a leaf goal and returns task_id' do
+        expect(dispatcher.log).to receive(:info).with(a_string_including('function=health_check status=completed elapsed_ms='))
         result = dispatcher.dispatch_goal(goal: goal_hash)
         expect(result[:success]).to be true
         expect(result[:task_id]).to eq('task-abc')
@@ -74,6 +75,16 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
           args: { extension: { name: 'safety' } }, generate_task: true, check_subtask: true
         )
         expect(result[:dispatched]).to be true
+      end
+
+      it 'keeps queued work pending and suppresses private task references' do
+        allow(Legion::Runner).to receive(:run).and_return(success: true, status: 'task.queued', task_id: 'private task')
+        expect(dispatcher.log).not_to receive(:info)
+        expect(dispatcher.log).not_to receive(:warn)
+        expect(dispatcher.log).to receive(:debug) do |&message|
+          expect(message.call).to match(/\A\[task_dispatcher\] action=dispatch function=health_check status=pending elapsed_ms=\d+\.\d+\z/)
+        end
+        expect(dispatcher.dispatch_goal(goal: goal_hash)).to include(dispatched: true, success: false, task_id: 'private task')
       end
 
       it 'includes runner_mapping in the response' do

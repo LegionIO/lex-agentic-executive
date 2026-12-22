@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'securerandom'
 require 'legion/json'
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit'
 
@@ -15,6 +16,7 @@ module Legion
           # owns the snapshot and supplies the selection and budget policies.
           class Initiative
             include Legion::JSON::Helper
+            include Legion::Logging::Helper
 
             GOAL_OUTCOMES = %w[helpful unhelpful cancelled resolved forgotten kept retry].freeze
             RETRY = { unavailable: :provider_missing, disabled: :provider_missing, invalid_output: :invalid_response,
@@ -83,7 +85,10 @@ module Legion
                 agent_id: @agent_id, identity: @identity, generation: @scope,
                 needs: needs, history: plan[:history], imprint: imprint || @imprint.call
               )
-              return unless option[:status] == :chosen
+              unless option[:status] == :chosen
+                log.debug { "[executive] action=select status=abstained candidates=#{needs.size}" }
+                return
+              end
 
               remember(review(selection: option))
             end
@@ -108,31 +113,38 @@ module Legion
 
             def reserve(now:, **)
               plan = remember(review, now: now)
-              step = plan[:next_step] unless paused?(goal: plan[:selected])
-              return unless step && @context[:work_due] <= now
+              held = paused?(goal: plan[:selected])
+              step = plan[:next_step] unless held
+              unless step && @context[:work_due] <= now
+                reason = if held
+                           :held
+                         elsif step
+                           :not_due
+                         else
+                           :no_step
+                         end
+                log.debug { "[executive] action=reserve status=deferred reason=#{reason}" }
+                return
+              end
 
               lease = SecureRandom.hex(32)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
               @context[:work_due] = limit[:retry_at] || (now + Legion::Extensions::Agentic::Executive.settings[:goal_management][:retry_seconds])
-              return unless limit[:allowed]
+              unless limit[:allowed]
+                log.debug { '[executive] action=reserve status=deferred reason=budget' }
+                return
+              end
 
               @context[:budget] = limit[:state]
+              log.debug { "[executive] action=reserve status=leased stage=#{step[:stage]} lease_s=#{@context[:work_due] - now}" }
               { owner: @identity, generation: @generation, key: @context[:key], lease: lease, expires_at: @context[:work_due],
                 epoch: @context[:work_epoch], request: request_for(step), step: step.slice(:goal_id, :attempt_id, :stage) }
             end
 
             def current?(claim:, now: Time.now.to_i, **)
-              return false unless claim.is_a?(Hash) && claim[:epoch] == @context[:work_epoch]
-              return false unless claim.values_at(:owner, :generation, :key) == [@identity, @generation, @context[:key]]
-              return false unless claim[:expires_at] == @context[:work_due] && @context[:work_due] && now < @context[:work_due]
-              return false unless @context.dig(:budget, :leased) && @context.dig(:budget, :debits)&.last&.last == claim[:lease]
-              return false if now < @context[:budget][:at]
-
-              plan = review
-              step = plan[:next_step]
-              return false unless step && !paused?(goal: plan[:selected])
-
-              step.slice(:goal_id, :attempt_id, :stage) == claim[:step] && request_for(step) == claim[:request]
+              reason = stale_reason(claim, now)
+              log.debug { "[executive] action=lease status=stale reason=#{reason}" } if reason
+              reason.nil?
             end
 
             # A completion only advances the exact leased step. Provider
@@ -143,11 +155,17 @@ module Legion
               step = claim.fetch(:step)
               outcome = response[:success] == true ? :success : RETRY.fetch(response[:reason], :error)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
-              return unless limit[:allowed]
+              unless limit[:allowed]
+                log.warn '[executive] action=finish status=rejected reason=budget_refused'
+                return
+              end
 
               @context[:budget] = limit[:state]
               @context[:work_due] = limit[:retry_at] || now
-              return { status: :deferred, reason: outcome } unless %i[success invalid_response].include?(outcome)
+              unless %i[success invalid_response].include?(outcome)
+                log.debug { "[executive] action=finish status=deferred reason=#{outcome}" }
+                return { status: :deferred, reason: outcome }
+              end
 
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
@@ -157,6 +175,28 @@ module Legion
             end
 
             private
+
+            def stale_reason(claim, now)
+              return :invalid_claim unless claim.is_a?(Hash)
+              return :epoch_changed unless claim[:epoch] == @context[:work_epoch]
+              return :scope_changed unless claim.values_at(:owner, :generation, :key) == [@identity, @generation, @context[:key]]
+              return :deadline_changed unless claim[:expires_at] == @context[:work_due] && @context[:work_due]
+              return :expired unless now < @context[:work_due]
+              return :lease_lost unless @context.dig(:budget, :leased) && @context.dig(:budget, :debits)&.last&.last == claim[:lease]
+              return :clock_reversed if now < @context[:budget][:at]
+
+              changed_step_reason(claim)
+            end
+
+            def changed_step_reason(claim)
+              plan = review
+              step = plan[:next_step]
+              return :no_step unless step
+              return :held if paused?(goal: plan[:selected])
+              return :step_changed unless step.slice(:goal_id, :attempt_id, :stage) == claim[:step]
+
+              :request_changed unless request_for(step) == claim[:request]
+            end
 
             def request_for(step)
               Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.build(step: step)

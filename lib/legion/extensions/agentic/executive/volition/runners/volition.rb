@@ -33,8 +33,12 @@ module Legion
                 current = intention_stack.top
                 proactive = evaluate_proactive_outreach(tick_results, bond_state)
 
-                log.debug "[volition] drives=#{format_drives(drives)} pushed=#{pushed_intentions.size} expired=#{expired} " \
-                          "active=#{intention_stack.active_count} has_current=#{!current.nil?}"
+                if tick_results.any? || cognitive_state.any? || new_intentions.any? || expired.positive? || proactive
+                  log.debug do
+                    "[volition] action=form_intentions candidates=#{new_intentions.size} pushed=#{pushed_intentions.size} " \
+                      "expired=#{expired} active=#{intention_stack.active_count} has_current=#{!current.nil?}"
+                  end
+                end
 
                 result = {
                   drives:             drives,
@@ -87,6 +91,7 @@ module Legion
 
               def reinforce_intention(intention_id:, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 result = intention_stack.reinforce(intention_id, amount: amount)
+                log.debug { "[volition] action=reinforce_intention status=#{result}" }
                 { status: result, intention_id: intention_id }
               end
 
@@ -163,10 +168,6 @@ module Legion
                   state:        intention[:state],
                   age_ticks:    intention[:age_ticks]
                 }
-              end
-
-              def format_drives(drives)
-                drives.map { |k, v| "#{k}=#{v.round(2)}" }.join(' ')
               end
 
               def evaluate_proactive_outreach(tick_results, bond_state)

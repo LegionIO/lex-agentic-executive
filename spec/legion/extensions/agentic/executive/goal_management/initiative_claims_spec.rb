@@ -203,6 +203,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
   end
 
   it 'records the scoped reservation and outcome with the same operation, keeping its lease secret' do
+    events = []
+    allow(work.log).to receive(:debug) { |&message| events << message.call }
     initiative.select_work
     other = { key: 'other', pending: true, work_due: 0 }
     state[:contexts].unshift(other)
@@ -220,6 +222,22 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(context[:goal_operation]).to include(id: operation[:id], task_id: 999, stage: 'plan', status: 'planned', at: 11)
     expect(work.finish_work(claim: claim, response: { success: true, data: plan }, now: 11)).to be_nil
     expect(other).to eq(key: 'other', pending: true, work_due: 0)
+    expect(events).to include(a_string_including('reason=owner_denied'), a_string_including('reason=operation_replaced'),
+                              a_string_including('reason=eligibility_changed'))
+    expect(events.join).not_to include(operation[:id], claim[:lease], state[:owner], state[:generation], fact[:topic])
+  end
+
+  it 'distinguishes an expired lease from changed evidence without rendering private claim data' do
+    events = []
+    allow(initiative.log).to receive(:debug) { |&message| events << message.call }
+    initiative.select_work
+    claim = initiative.reserve(now: 100)
+    expect(initiative.current?(claim: claim, now: 220)).to be(false)
+    expect(initiative.current?(claim: claim.merge(request: 'private request'), now: 101)).to be(false)
+    expect(initiative.current?(claim: claim.merge(lease: 'private lease'), now: 101)).to be(false)
+    expect(events).to include(a_string_including('status=leased stage=plan lease_s=120'), a_string_including('reason=expired'),
+                              a_string_including('reason=request_changed'), a_string_including('reason=lease_lost'))
+    expect(events.join).not_to include('private', claim[:lease], fact[:topic], state[:owner])
   end
 
   it 'does not claim an unsupported need or a paused source and keeps pending evidence out of selection' do

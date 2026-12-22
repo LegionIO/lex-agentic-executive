@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/executive/goal_management/release_check'
 
@@ -11,6 +12,9 @@ module Legion
           # All model input is built after admission and discarded on return.
           # The caller supplies local capabilities, never serialized task data.
           class WorkCycle
+            include Legion::Logging::Helper
+            extend Legion::Logging::Helper
+
             RESULTS = {
               'preparation' => %w[prepared].freeze,
               'check'       => %w[checked].freeze,
@@ -52,13 +56,26 @@ module Legion
             # rules (including correction hints and text grounding) run on commit.
             def self.perform(claim:, ask:, **)
               request = claim[:request] if claim.is_a?(Hash)
-              return { success: false, reason: :invalid_request } unless valid_request?(request)
+              unless valid_request?(request)
+                log.warn '[executive] action=inference status=rejected reason=invalid_request'
+                return { success: false, reason: :invalid_request }
+              end
 
+              log.debug { '[executive] action=inference status=starting' }
+              started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               result = ask.call(request: request.slice(:system, :input, :schema))
-              return { success: false, reason: :invalid_output } unless result.is_a?(Hash)
-              return result.slice(:success, :reason) if result[:success] == false
-              return { success: false, reason: :invalid_output } unless result[:success] == true && safe_output?(result[:data], request[:schema])
+              elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+              if result.is_a?(Hash) && result[:success] == false
+                reason = %i[busy timeout unavailable disabled invalid_output invalid_request].include?(result[:reason]) ? result[:reason] : :provider_error
+                log.warn "[executive] action=inference status=failed reason=#{reason} elapsed_ms=#{elapsed_ms}"
+                return result.slice(:success, :reason)
+              end
+              unless result.is_a?(Hash) && result[:success] == true && safe_output?(result[:data], request[:schema])
+                log.warn "[executive] action=inference status=rejected reason=invalid_output elapsed_ms=#{elapsed_ms}"
+                return { success: false, reason: :invalid_output }
+              end
 
+              log.debug { "[executive] action=inference status=validated elapsed_ms=#{elapsed_ms}" }
               result.slice(:success, :data)
             end
 
@@ -76,12 +93,11 @@ module Legion
 
             def self.prepare_next(store:, agenda:, render:, operation: nil, **)
               if operation
-                return store.finish_work(**operation.slice(:owner, :generation)) do |state|
+                refusal = :scope_unavailable
+                receipt = store.finish_work(**operation.slice(:owner, :generation)) do |state|
                   context = state[:contexts].find { |row| row[:key] == operation[:key] }
-                  next unless context && context[:pending] && context.dig(:goal_operation, :id) == operation[:id]
-                  next unless context.dig(:goal_operation, :status) == 'running'
-                  next unless (operation[:kind] == 'check') == context.key?(:pending_release_check)
-                  next if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
+                  refusal = preparation_refusal(state, context, operation)
+                  next if refusal
 
                   result = prepare_context(store: store, state: state, context: context, agenda: agenda, render: render)
                   if result[:release_check]
@@ -91,6 +107,8 @@ module Legion
                   end
                   result
                 end
+                log.debug { "[executive] action=prepare status=refused reason=#{refusal}" } if refusal
+                return receipt
               end
 
               store.prepare_next do |state|
@@ -119,18 +137,33 @@ module Legion
               remaining = goals.reject { |goal| prepared.any? { |item| item[:goal_id] == goal[:id] } }
               context[:pending] = remaining.size > 1
               goal = remaining.max_by { |entry| entry[:priority] }
-              return unless goal
+              unless goal
+                log.debug { '[executive] action=prepare status=deferred reason=no_pending_goal' }
+                return
+              end
 
               decision = agenda.decide(task: goal[:domain])
-              return unless decision[:focus] == goal[:focus]
+              unless decision[:focus] == goal[:focus]
+                log.debug { '[executive] action=prepare status=deferred reason=focus_changed' }
+                return
+              end
 
               item = render.call(goal: goal, decision: decision)
+              log.debug { '[executive] action=prepare status=deferred reason=no_rendered_item' } unless item
               prepared << item if item
               item
             end
 
             class << self
               private
+
+              def preparation_refusal(state, context, operation)
+                return :no_pending_work unless context && context[:pending]
+                return :operation_replaced unless context.dig(:goal_operation, :id) == operation[:id] && context.dig(:goal_operation, :status) == 'running'
+                return :work_changed unless (operation[:kind] == 'check') == context.key?(:pending_release_check)
+
+                :eligibility_changed if operation[:eligible] && !operation[:eligible].call(state: state, context: context)
+              end
 
               def valid_disposition?(row)
                 return false if row.key?(:stage) && (row[:kind] != 'initiative' || !%w[plan work verify].include?(row[:stage]))
@@ -181,9 +214,13 @@ module Legion
             private
 
             def prepare_step(prepare_only)
-              return {} unless @ready.call
+              unless @ready.call
+                log.debug { '[executive] action=reserve status=deferred reason=host_not_ready' }
+                return {}
+              end
 
               if @operation&.fetch(:kind) == 'initiative'
+                log.debug { '[executive] action=reserve status=deferred reason=prepare_only' } if prepare_only
                 claim = reserve unless prepare_only
                 return claim ? { claim: claim } : { initiative: { status: :deferred } }
               end
@@ -204,18 +241,28 @@ module Legion
             end
 
             def verify_release(claim)
-              return { check: { status: :deferred } } unless @release_check
+              unless @release_check
+                log.warn '[executive] action=release_check status=deferred reason=missing_capability'
+                return { check: { status: :deferred } }
+              end
 
               authorized = @legacy_lock ? @legacy_lock.synchronize { authorized?(claim) } : authorized?(claim)
-              return { check: { status: :stale } } unless authorized
+              unless authorized
+                log.debug { '[executive] action=release_check status=stale reason=authorization_lost' }
+                return { check: { status: :stale } }
+              end
 
               result = @release_check.call(claim: claim)
+              log.debug { '[executive] action=release_check status=stale reason=no_new_receipt' } unless result == :checked
               { check: { status: result == :checked ? :checked : :stale } }
             end
 
             def reserve
               revision = @revision.call
-              return if revision.nil?
+              if revision.nil?
+                log.debug { '[executive] action=reserve status=deferred reason=no_policy' }
+                return
+              end
 
               work = @mind.reserve_work(operation: @operation) { |owner| @owner.call(owner: owner) }
               return unless work
@@ -225,7 +272,15 @@ module Legion
             end
 
             def permitted?(claim)
-              @revision.call.eql?(claim.fetch(:policy)) && (!@operation || @ready.call) && @owner.call(owner: claim.fetch(:owner))
+              reason = if !@revision.call.eql?(claim.fetch(:policy))
+                         :policy_changed
+                       elsif @operation && !@ready.call
+                         :host_not_ready
+                       elsif !@owner.call(owner: claim.fetch(:owner))
+                         :owner_revoked
+                       end
+              log.debug { "[executive] action=claim status=stale reason=#{reason}" } if reason
+              reason.nil?
             end
 
             def authorized?(claim)

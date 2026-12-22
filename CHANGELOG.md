@@ -8,6 +8,7 @@
 
 ### Changed
 - Resolve the active goal operation from a boot-scoped host binding after Runner admission. Each private wake selects one project and one action. Store the stage and disposition with the goal, even when the shared task store is unavailable.
+- Recheck a temporarily suspended initiative after the configured retry delay. Respect existing lease deadlines, skip withdrawn or held work and resume the same eligible step without another conversation.
 - Keep suspended withdrawals out of planning and allow confirmed removal during a pause without opening another initiative.
 - Ignore a gut signal and its arousal when the source marks it unreliable. Separately measured emotion remains available.
 - Use the published Defense, Mesh and Privatecore dependencies in pull request checks.

@@ -116,6 +116,46 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
   describe 'retry settings' do
     include_context 'with Executive goal settings'
 
+    it 'rechecks temporary policy suspension after restart without selecting again or debiting a lease' do
+      policy[:retry_seconds] = 17
+      initiative.select_work
+      goal = initiative.goals.first
+      policy[:min_explicit_confidence] = 0.99
+      expect(work.reserve_work(now: 100)).to be_nil
+      expect(context[:work_due]).to eq(117)
+      state.replace(Legion::JSON.load(Legion::JSON.dump(state)))
+      resumed = state[:contexts].first
+      expect(work.reserve_work(now: 116)).to be_nil
+      expect(work.reserve_work(now: 117)).to be_nil
+      expect(resumed[:work_due]).to eq(134)
+      expect(debits).to be_empty
+      expect(choices.size).to eq(1)
+      policy[:min_explicit_confidence] = 0.8
+      expect(work.reserve_work(now: 133)).to be_nil
+      claim = work.reserve_work(now: 134)
+      expect(claim[:step]).to include(goal_id: goal[:id], stage: goal[:stage])
+      expect(debits.size).to eq(1)
+      expect(choices.size).to eq(1)
+    end
+
+    it 'does not poll under a user hold, withdrawal or permanently unsupported evidence' do
+      initiative.select_work
+      policy[:min_explicit_confidence] = 0.99
+      context[:suspended_removals] = [fact[:id]]
+      expect(work.reserve_work(now: 110)).to be_nil
+      expect(context).not_to have_key(:work_due)
+      policy[:min_explicit_confidence] = 0.8
+      expect(work.reserve_work(now: 900)).to be_nil
+      context[:suspended_removals].clear
+      initiative.reconcile!
+      expect(context[:work_due]).to eq(0)
+      facts.clear
+      expect(work.reserve_work(now: 901)).to be_nil
+      expect(context).not_to have_key(:work_due)
+      expect(initiative.goals).to be_empty
+      expect(debits).to be_empty
+    end
+
     it 'honors the budget provider deadline and never revives an expired lease after a policy change' do
       policy[:retry_seconds] = 8
       claim = start_work

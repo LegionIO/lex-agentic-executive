@@ -115,12 +115,15 @@ For example, this configuration requires three observations and pauses new work 
 | `min_inferred_evidence` | 2 | Require 2 to 64 distinct evidence IDs for inferred work. |
 | `max_waiting`, `candidate_limit` | 4, 32 | Pause new work at 1 to 16 pending reviews. Offer 1 to 32 candidates at a time. |
 | `attempt_limit` | 12 | Allow 3 to 12 attempts across planning, drafting and verification. The original per-stage failure and revision limits still apply. |
-| `retry_seconds` | 60 | Positive integer delay after access denial or when the budget supplies no deadline. A supplied deadline always wins. |
+| `retry_seconds` | 60 | Positive integer delay after access denial or temporary policy suspension, or when the budget supplies no deadline. A supplied deadline always wins. |
 | `stop_words` | [Built-in words](lib/legion/extensions/agentic/executive/settings.rb) | Additional words to ignore when checking new drafts. Each word must be 1 to 64 UTF-8 bytes. The original grounding checks still apply. |
 
 Invalid settings raise `ArgumentError`. A review applies human decisions against the saved revision, then refreshes priorities.
 Stricter confidence or attempt limits withhold the next step while retaining the current goal and receipts.
-Restoring eligibility resumes that step on the next review. A settings change cannot extend a lease, erase a withdrawal or regrade an already verified draft.
+The scheduler checks a temporarily suspended active step again after `retry_seconds`.
+The check consumes no model budget and preserves the current attempt and evidence.
+Held, withdrawn and terminal goals wait for their own explicit transitions.
+A settings change cannot extend a lease, erase a withdrawal or regrade an already verified draft.
 
 The `max_closed` and `max_evidence` limits affect the returned agenda. Executive retains the original records for duplicate checks.
 The 256 recent event IDs, 128 withdrawal markers and 256 stops remain fixed so reducing a budget cannot make old events or denied work eligible again.

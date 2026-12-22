@@ -107,12 +107,9 @@ module Legion
             end
 
             def reserve(now:, **)
-              plan = review
+              plan = remember(review, now: now)
               step = plan[:next_step] unless paused?(goal: plan[:selected])
-              unless step
-                @context.delete(:work_due)
-                return
-              end
+              return unless step && @context[:work_due] <= now
 
               lease = SecureRandom.hex(32)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
@@ -154,7 +151,7 @@ module Legion
 
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
-              result = remember(review(event: event))
+              result = remember(review(event: event), now: now)
               select_work if result[:needs].any?
               { status: result[:reason], stage: step[:stage] }
             end
@@ -188,13 +185,17 @@ module Legion
               end
             end
 
-            def remember(result)
+            def remember(result, now: Time.now.to_i)
               @context[:pursuit] = result.fetch(:snapshot) if result[:changed]
               prune_withdrawals(result) if @context[:pending_removals]&.any? || @context[:suspended_removals]&.any?
-              if result[:next_step] && !paused?(goal: result[:selected])
-                @context[:work_due] ||= 0
-              else
+              if !result[:selected] || paused?(goal: result[:selected])
                 @context.delete(:work_due)
+              elsif result[:next_step]
+                @context[:work_due] ||= 0
+              elsif !@context[:work_due] || @context[:work_due] <= now
+                # The original evidence still supports this active pursuit.
+                # A stricter policy can withhold the next step temporarily.
+                @context[:work_due] = now + Legion::Extensions::Agentic::Executive.settings[:goal_management][:retry_seconds]
               end
               result
             end

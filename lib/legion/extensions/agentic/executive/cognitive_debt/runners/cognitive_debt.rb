@@ -42,22 +42,30 @@ module Legion
 
               def debt_by_type(debt_type:, engine: nil, **)
                 eng = engine || default_engine
-                eng.debt_by_type(debt_type: debt_type)
+                result = eng.debt_by_type(debt_type: debt_type)
+                log.debug { "[cognitive_debt] action=debt_by_type count=#{result[:count]}" }
+                result
               end
 
               def debt_by_domain(domain:, engine: nil, **)
                 eng = engine || default_engine
-                eng.debt_by_domain(domain: domain)
+                result = eng.debt_by_domain(domain: domain)
+                log.debug { "[cognitive_debt] action=debt_by_domain count=#{result[:count]}" }
+                result
               end
 
               def most_costly(limit: 10, engine: nil, **)
                 eng = engine || default_engine
-                eng.most_costly(limit: limit)
+                result = eng.most_costly(limit: limit)
+                log.debug { "[cognitive_debt] action=most_costly count=#{result[:count]}" }
+                result
               end
 
               def oldest_debts(limit: 10, engine: nil, **)
                 eng = engine || default_engine
-                eng.oldest_debts(limit: limit)
+                result = eng.oldest_debts(limit: limit)
+                log.debug { "[cognitive_debt] action=oldest_debts count=#{result[:count]}" }
+                result
               end
 
               def debt_report(engine: nil, **)

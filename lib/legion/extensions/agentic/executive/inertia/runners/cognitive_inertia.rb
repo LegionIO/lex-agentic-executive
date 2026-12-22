@@ -55,17 +55,23 @@ module Legion
 
               def average_inertia(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, inertia: eng.average_inertia }
+                inertia = eng.average_inertia
+                log.debug { "[inertia] action=average_inertia value=#{inertia.round(4)}" }
+                { success: true, inertia: inertia }
               end
 
               def overall_flexibility(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, flexibility: eng.overall_flexibility }
+                flexibility = eng.overall_flexibility
+                log.debug { "[inertia] action=overall_flexibility value=#{flexibility.round(4)}" }
+                { success: true, flexibility: flexibility }
               end
 
               def inertia_report(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, report: eng.inertia_report }
+                report = eng.inertia_report
+                log.debug { "[inertia] action=inertia_report beliefs=#{report[:total_beliefs]} entrenched=#{report[:entrenched_count]}" }
+                { success: true, report: report }
               end
 
               private

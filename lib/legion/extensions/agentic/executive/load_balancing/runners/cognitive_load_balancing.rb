@@ -59,15 +59,20 @@ module Legion
 
               def most_loaded_report(limit: 5, **)
                 subs = engine.most_loaded(limit: limit)
+                log.debug { "[load_balancing] action=most_loaded_report count=#{subs.size}" }
                 { success: true, limit: limit, subsystems: subs.map(&:to_h) }
               end
 
               def cognitive_load_balance_report(**)
-                engine.balance_report
+                report = engine.balance_report
+                log.debug { "[load_balancing] action=cognitive_load_balance_report subsystems=#{report[:total_subsystems]} overloaded=#{report[:overloaded_count]}" }
+                report
               end
 
               def cognitive_load_balancing_stats(**)
-                engine.to_h
+                stats = engine.to_h
+                log.debug { "[load_balancing] action=cognitive_load_balancing_stats subsystems=#{stats[:total_subsystems]}" }
+                stats
               end
             end
           end

@@ -68,7 +68,9 @@ module Legion
               end
 
               def buffer_status(**)
-                { success: true, status: buffer.to_h }
+                status = buffer.to_h
+                log.debug { "[working_memory] action=buffer_status size=#{status[:size]} capacity=#{status[:capacity]}" }
+                { success: true, status: status }
               end
 
               def consolidation_candidates(**)
@@ -78,7 +80,7 @@ module Legion
               end
 
               def working_memory_stats(**)
-                {
+                stats = {
                   success:    true,
                   size:       buffer.size,
                   capacity:   buffer.capacity,
@@ -87,6 +89,8 @@ module Legion
                   full:       buffer.full?,
                   available:  buffer.available_slots
                 }
+                log.debug { "[working_memory] action=working_memory_stats size=#{stats[:size]} available=#{stats[:available]}" }
+                stats
               end
 
               def clear_buffer(**)

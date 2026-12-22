@@ -60,6 +60,7 @@ module Legion
 
               def current_intention(**)
                 intention = intention_stack.top
+                log.debug { "[volition] action=current_intention found=#{!intention.nil?}" }
                 return { intention: nil, has_will: false } unless intention
 
                 {
@@ -132,6 +133,7 @@ module Legion
                 stats = intention_stack.stats
                 drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
 
+                log.debug { "[volition] action=volition_status active=#{stats[:active]} total=#{stats[:total]}" }
                 {
                   success:         true,
                   intention_stats: stats,
@@ -143,6 +145,7 @@ module Legion
 
               def intention_history(limit: Legion::Extensions::Agentic::Executive.settings[:volition][:history_limit], **)
                 all = intention_stack.intentions.last(limit)
+                log.debug { "[volition] action=intention_history count=#{all.size}" }
                 {
                   intentions: all.map { |i| format_intention(i) },
                   count:      all.size

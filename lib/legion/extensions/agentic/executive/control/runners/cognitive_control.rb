@@ -42,8 +42,10 @@ module Legion
               end
 
               def current_control_mode(**)
-                { success: true, mode: controller.current_mode, should_override: controller.should_override?,
-                  should_control: controller.should_control? }
+                result = { success: true, mode: controller.current_mode, should_override: controller.should_override?,
+                           should_control: controller.should_control? }
+                log.debug { "[control] action=current_control_mode override=#{result[:should_override]} control=#{result[:should_control]}" }
+                result
               end
 
               def active_control_goals(**)
@@ -54,6 +56,7 @@ module Legion
 
               def top_control_goal(**)
                 goal = controller.top_goal
+                log.debug { "[control] action=top_control_goal found=#{!goal.nil?}" }
                 return { success: false, reason: :no_active_goals } unless goal
 
                 { success: true }.merge(goal)
@@ -67,7 +70,9 @@ module Legion
               end
 
               def cognitive_control_stats(**)
-                { success: true }.merge(controller.to_h)
+                stats = controller.to_h
+                log.debug { "[control] action=cognitive_control_stats goals=#{stats[:goal_count]} active=#{stats[:active_goals]}" }
+                { success: true }.merge(stats)
               end
 
               private

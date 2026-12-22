@@ -78,7 +78,9 @@ module Legion
               end
 
               def cognitive_disengagement_stats(**)
-                { success: true, stats: engine.to_h }
+                stats = engine.to_h
+                log.debug { "[disengagement] action=cognitive_disengagement_stats goals=#{stats[:total_goals]} stalled=#{stats[:stalled_goals]}" }
+                { success: true, stats: stats }
               end
 
               private

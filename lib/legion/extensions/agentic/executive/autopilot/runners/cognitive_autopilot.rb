@@ -62,22 +62,29 @@ module Legion
 
               def autopilot_routines(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, routines: eng.autopilot_routines.map(&:to_h), count: eng.autopilot_routines.size }
+                routines = eng.autopilot_routines
+                log.debug { "[autopilot] action=autopilot_routines count=#{routines.size}" }
+                { success: true, routines: routines.map(&:to_h), count: routines.size }
               end
 
               def novel_routines(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, routines: eng.novel_routines.map(&:to_h), count: eng.novel_routines.size }
+                routines = eng.novel_routines
+                log.debug { "[autopilot] action=novel_routines count=#{routines.size}" }
+                { success: true, routines: routines.map(&:to_h), count: routines.size }
               end
 
               def most_familiar(limit: 5, engine: nil, **)
                 eng = engine || default_engine
-                { success: true, routines: eng.most_familiar(limit: limit).map(&:to_h) }
+                routines = eng.most_familiar(limit: limit)
+                log.debug { "[autopilot] action=most_familiar count=#{routines.size}" }
+                { success: true, routines: routines.map(&:to_h) }
               end
 
               def get_routine(routine_id:, engine: nil, **)
                 eng = engine || default_engine
                 routine = eng.find_routine(routine_id: routine_id)
+                log.debug { "[autopilot] action=get_routine found=#{!routine.nil?}" }
                 return { success: false, error: 'routine not found' } unless routine
 
                 { success: true, routine: routine.to_h }
@@ -85,7 +92,9 @@ module Legion
 
               def autopilot_status(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, **eng.autopilot_report }
+                report = eng.autopilot_report
+                log.debug { "[autopilot] action=autopilot_status routines=#{report[:total_routines]} ready=#{report[:autopilot_ready]}" }
+                { success: true, **report }
               end
 
               private

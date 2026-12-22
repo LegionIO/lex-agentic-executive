@@ -68,29 +68,35 @@ module Legion
 
               def active_demands(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, demands: eng.active_demands.map(&:to_h), count: eng.active_demands.size }
+                demands = eng.active_demands
+                log.debug { "[triage] action=active_demands count=#{demands.size}" }
+                { success: true, demands: demands.map(&:to_h), count: demands.size }
               end
 
               def red_demands(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, demands: eng.red_demands.map(&:to_h), count: eng.red_demands.size }
+                demands = eng.red_demands
+                log.debug { "[triage] action=red_demands count=#{demands.size}" }
+                { success: true, demands: demands.map(&:to_h), count: demands.size }
               end
 
               def demands_by_severity(severity:, engine: nil, **)
                 eng = engine || default_engine
                 demands = eng.demands_by_severity(severity: severity)
+                log.debug { "[triage] action=demands_by_severity count=#{demands.size}" }
                 { success: true, demands: demands.map(&:to_h), count: demands.size }
               end
 
               def demands_by_domain(domain:, engine: nil, **)
                 eng = engine || default_engine
                 demands = eng.demands_by_domain(domain: domain)
+                log.debug { "[triage] action=demands_by_domain count=#{demands.size}" }
                 { success: true, demands: demands.map(&:to_h), count: demands.size }
               end
 
               def capacity_status(engine: nil, **)
                 eng = engine || default_engine
-                {
+                result = {
                   success:        true,
                   capacity:       eng.capacity,
                   capacity_label: eng.capacity_label,
@@ -98,11 +104,15 @@ module Legion
                   queue_pressure: eng.queue_pressure,
                   queue_label:    eng.queue_label
                 }
+                log.debug { "[triage] action=capacity_status overloaded=#{result[:overloaded]} queue_pressure=#{result[:queue_pressure]}" }
+                result
               end
 
               def triage_report(engine: nil, **)
                 eng = engine || default_engine
-                { success: true, report: eng.triage_report }
+                report = eng.triage_report
+                log.debug { "[triage] action=triage_report active=#{report[:active_count]} deferred=#{report[:deferred]}" }
+                { success: true, report: report }
               end
 
               private

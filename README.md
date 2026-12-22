@@ -200,6 +200,10 @@ unhandled events from a new goal status. The event listener reports only
 its own matched deliveries. `decay_urgency` counts intentions whose urgency
 actually fell, leaving empty and unchanged passes quiet.
 
+Direct queries and reports emit one lazy debug message with the operation and
+a count, a numeric summary or a yes/no result. A lookup can report that it
+found a record without logging the search terms, identifiers or returned data.
+
 ### Local release checks
 
 For an active release review, the host can schedule one private comparison after

@@ -87,6 +87,7 @@ module Legion
 
               def executive_function_stats(**)
                 stats = controller.to_h
+                log.debug { "[executive_function] action=executive_function_stats updates=#{stats[:update_count]} inhibitions=#{stats[:inhibition_count]}" }
                 { success: true }.merge(stats)
               end
 

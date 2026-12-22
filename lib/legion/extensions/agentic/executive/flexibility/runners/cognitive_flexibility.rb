@@ -36,22 +36,26 @@ module Legion
 
               def current_task_set(**)
                 cs = engine.current_set
+                log.debug { "[cognitive_flexibility] action=current_task_set found=#{!cs.nil?}" }
                 cs ? { success: true, task_set: cs.to_h } : { success: true, task_set: nil }
               end
 
               def available_sets(**)
                 sets = engine.available_sets
+                log.debug { "[cognitive_flexibility] action=available_sets count=#{sets.size}" }
                 { success: true, sets: sets, count: sets.size }
               end
 
               def flexibility_level(**)
-                {
+                level = {
                   success:       true,
                   flexibility:   engine.flexibility.round(4),
                   label:         engine.flexibility_label,
                   perseverating: engine.perseverating?,
                   switch_cost:   engine.switch_cost.round(4)
                 }
+                log.debug { "[cognitive_flexibility] action=flexibility_level flexibility=#{level[:flexibility]} switch_cost=#{level[:switch_cost]}" }
+                level
               end
 
               def update_cognitive_flexibility(**)
@@ -62,7 +66,9 @@ module Legion
               end
 
               def cognitive_flexibility_stats(**)
-                { success: true, stats: engine.to_h }
+                stats = engine.to_h
+                log.debug { "[cognitive_flexibility] action=cognitive_flexibility_stats sets=#{stats[:set_count]} switches=#{stats[:switch_count]}" }
+                { success: true, stats: stats }
               end
 
               private

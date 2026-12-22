@@ -57,13 +57,16 @@ module Legion
 
               def list_biases(engine: nil, **)
                 eng = resolve_engine(engine)
-                { success: true, biases: eng.all_biases.map(&:to_h),
-                  count: eng.all_biases.size }
+                biases = eng.all_biases
+                log.debug { "[compass] action=list_biases count=#{biases.size}" }
+                { success: true, biases: biases.map(&:to_h), count: biases.size }
               end
 
               def compass_status(engine: nil, **)
                 eng = resolve_engine(engine)
-                { success: true, report: eng.compass_report }
+                report = eng.compass_report
+                log.debug { "[compass] action=compass_status bearings=#{report[:total_bearings]} biases=#{report[:total_biases]}" }
+                { success: true, report: report }
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)

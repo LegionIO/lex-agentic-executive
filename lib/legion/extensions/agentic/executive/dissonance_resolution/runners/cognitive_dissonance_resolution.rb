@@ -48,20 +48,26 @@ module Legion
 
               def ongoing_dissonance_report(**)
                 conflicts = engine.ongoing_conflicts
+                log.debug { "[dissonance_resolution] action=ongoing_dissonance_report count=#{conflicts.size}" }
                 { success: true, count: conflicts.size, conflicts: conflicts.map(&:to_h) }
               end
 
               def most_tense_report(limit: 5, **)
                 conflicts = engine.most_tense(limit: limit)
+                log.debug { "[dissonance_resolution] action=most_tense_report count=#{conflicts.size}" }
                 { success: true, limit: limit, conflicts: conflicts.map(&:to_h) }
               end
 
               def strategy_effectiveness_report(**)
-                { success: true, strategies: engine.strategy_report, best: engine.best_strategy }
+                strategies = engine.strategy_report
+                log.debug { "[dissonance_resolution] action=strategy_effectiveness_report strategies=#{strategies.size}" }
+                { success: true, strategies: strategies, best: engine.best_strategy }
               end
 
               def dissonance_report(**)
-                engine.dissonance_report
+                report = engine.dissonance_report
+                log.debug { "[dissonance_resolution] action=dissonance_report ongoing=#{report[:ongoing]} resolved=#{report[:resolved]}" }
+                report
               end
 
               def update_dissonance_resolution(**)
@@ -71,7 +77,9 @@ module Legion
               end
 
               def dissonance_resolution_stats(**)
-                engine.to_h
+                stats = engine.to_h
+                log.debug { "[dissonance_resolution] action=dissonance_resolution_stats conflicts=#{stats[:total_conflicts]}" }
+                stats
               end
             end
           end

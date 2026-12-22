@@ -61,7 +61,9 @@ module Legion
               end
 
               def system_usage_stats(**)
-                { success: true, stats: engine.system_stats }
+                stats = engine.system_stats
+                log.debug { "[dual_process] action=system_usage_stats decisions=#{stats[:total]}" }
+                { success: true, stats: stats }
               end
 
               def update_dual_process(**)
@@ -73,7 +75,9 @@ module Legion
               end
 
               def dual_process_stats(**)
-                { success: true, **engine.to_h }
+                stats = engine.to_h
+                log.debug { "[dual_process] action=dual_process_stats heuristics=#{stats[:heuristic_count]} decisions=#{stats[:decision_count]}" }
+                { success: true, **stats }
               end
 
               private

@@ -91,12 +91,14 @@ module Legion
               def hardest_switches(limit: 5, engine: nil, **)
                 eng     = engine || flexibility_engine
                 results = eng.hardest_switches(limit: limit)
+                log.debug { "[flexibility_training] action=hardest_switches count=#{results.size}" }
                 { success: true, switches: results, count: results.size }
               end
 
               def easiest_switches(limit: 5, engine: nil, **)
                 eng     = engine || flexibility_engine
                 results = eng.easiest_switches(limit: limit)
+                log.debug { "[flexibility_training] action=easiest_switches count=#{results.size}" }
                 { success: true, switches: results, count: results.size }
               end
 
@@ -109,18 +111,23 @@ module Legion
 
               def list_tasks(engine: nil, **)
                 eng = engine || flexibility_engine
-                { success: true, tasks: eng.tasks.values.map(&:to_h), count: eng.tasks.size }
+                tasks = eng.tasks.values
+                log.debug { "[flexibility_training] action=list_tasks count=#{tasks.size}" }
+                { success: true, tasks: tasks.map(&:to_h), count: tasks.size }
               end
 
               def get_task(task_id:, engine: nil, **)
                 eng  = engine || flexibility_engine
                 task = eng.tasks[task_id]
+                log.debug { "[flexibility_training] action=get_task found=#{!task.nil?}" }
                 task ? { success: true, task: task.to_h } : { success: false, reason: :not_found }
               end
 
               def list_trials(engine: nil, **)
                 eng = engine || flexibility_engine
-                { success: true, trials: eng.trials.map(&:to_h), count: eng.trials.size }
+                trials = eng.trials
+                log.debug { "[flexibility_training] action=list_trials count=#{trials.size}" }
+                { success: true, trials: trials.map(&:to_h), count: trials.size }
               end
 
               private

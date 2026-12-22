@@ -3,6 +3,7 @@
 ## [0.2.8] - 2026-12-22
 
 ### Added
+- Include public queries and reports in native debug logging. Report counts, numeric summaries and lookup outcomes while keeping the full response with the caller.
 - Report direct task feedback, listener startup, changes in intention urgency, working memory lookups and task switch costs. A decay pass with no change produces no message.
 - Trace local goal handoffs, claim and permission checks, inference time, release comparisons and final outcomes with native logging. Keep idle timers and unrelated task feedback quiet.
 - Use the host logger for all Executive runners, including standalone clients. Build debug messages lazily and use counts and dispositions in place of private input text.

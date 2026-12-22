@@ -41,6 +41,53 @@ RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
     end
   end
 
+  describe 'direct queries' do
+    let(:arguments) do
+      {
+        get_routine:         { routine_id: 'private routine' },
+        get_task:            { task_id: 'private task' },
+        debt_by_type:        { debt_type: :private_type },
+        debt_by_domain:      { domain: 'private domain' },
+        demands_by_severity: { severity: :private_severity },
+        demands_by_domain:   { domain: :private_domain }
+      }
+    end
+
+    {
+      Autopilot:            %i[autopilot_routines novel_routines most_familiar get_routine autopilot_status],
+      CognitiveDebt:        %i[debt_by_type debt_by_domain most_costly oldest_debts],
+      Compass:              %i[list_biases compass_status],
+      Control:              %i[current_control_mode top_control_goal cognitive_control_stats],
+      Disengagement:        %i[cognitive_disengagement_stats],
+      DissonanceResolution: %i[ongoing_dissonance_report most_tense_report strategy_effectiveness_report dissonance_report dissonance_resolution_stats],
+      DualProcess:          %i[system_usage_stats dual_process_stats],
+      Dwell:                %i[current_topic sticky_topics ruminating_topics most_engaging dwell_report status],
+      ExecutiveFunction:    %i[executive_function_stats],
+      Flexibility:          %i[current_task_set available_sets flexibility_level cognitive_flexibility_stats],
+      FlexibilityTraining:  %i[hardest_switches easiest_switches list_tasks get_task list_trials],
+      Inertia:              %i[average_inertia overall_flexibility inertia_report],
+      Inhibition:           %i[inhibition_stats],
+      LoadBalancing:        %i[most_loaded_report cognitive_load_balance_report cognitive_load_balancing_stats],
+      Triage:               %i[active_demands red_demands demands_by_severity demands_by_domain capacity_status triage_report],
+      Volition:             %i[current_intention volition_status intention_history],
+      WorkingMemory:        %i[buffer_status working_memory_stats]
+    }.each do |component, operations|
+      operations.each do |operation|
+        it "emits one bounded lazy debug event for #{component} #{operation} and returns the same result" do
+          client = described_class.const_get(component, false)::Client.new
+          params = arguments.fetch(operation, {})
+          baseline = client.public_send(operation, **params)
+
+          expect(client.log).to receive(:debug).once do |*positional, &entry|
+            expect(positional).to be_empty
+            expect(entry.call).to match(/\A\[[a-z_]+\] action=#{operation}(?: [a-z_]+=(?:true|false|\d+(?:\.\d+)?)){1,2}\z/)
+          end
+          expect(client.public_send(operation, **params)).to eq(baseline)
+        end
+      end
+    end
+  end
+
   it 'keeps the inhibition history available while logging only its size' do
     client = described_class::Inhibition::Client.new
     client.evaluate_impulse(action: 'private action')

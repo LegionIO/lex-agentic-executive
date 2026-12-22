@@ -105,7 +105,9 @@ module Legion
               end
 
               def inhibition_stats(**)
-                inhibition_store.stats
+                stats = inhibition_store.stats
+                log.debug { "[inhibition] action=inhibition_stats impulses=#{stats[:total_impulses]} suppressed=#{stats[:suppressed]}" }
+                stats
               end
 
               private

@@ -24,6 +24,7 @@ module Legion
                 log.debug { '[disengagement] action=check_goal_progress status=accepted' }
                 { success: true, goal_id: goal_id, delta: delta }
               rescue ArgumentError => e
+                handle_exception(e.exception('goal progress unavailable'), level: :warn, operation: :check_goal_progress)
                 { success: false, error: e.message }
               end
 
@@ -32,6 +33,7 @@ module Legion
                 log.debug { '[disengagement] action=assess_goal_disengagement status=accepted' }
                 { success: true, assessment: assessment }
               rescue ArgumentError => e
+                handle_exception(e.exception('goal assessment unavailable'), level: :warn, operation: :assess_goal_disengagement)
                 { success: false, error: e.message }
               end
 
@@ -40,6 +42,7 @@ module Legion
                 log.debug { '[disengagement] action=disengage_from_goal status=accepted' }
                 { success: true, goal: goal.to_h }
               rescue ArgumentError => e
+                handle_exception(e.exception('goal disengagement refused'), level: :warn, operation: :disengage_from_goal)
                 { success: false, error: e.message }
               end
 

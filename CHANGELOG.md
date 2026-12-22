@@ -5,6 +5,7 @@
 ### Added
 - Trace local goal handoffs, claim and permission checks, inference time, release comparisons and final outcomes with native logging. Keep idle timers and unrelated task feedback quiet.
 - Use the host logger for all Executive runners, including standalone clients. Build debug messages lazily and use counts and dispositions in place of private input text.
+- Report Compass and Disengagement argument errors through the native exception handler. Preserve the backtrace and the original caller response without logging private arguments.
 - Run an approved local release check through the existing private goal job. Compare missing fields predicted by fixture replay and contract comparison against an independently observed record.
 - Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
 

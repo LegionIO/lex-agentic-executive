@@ -49,4 +49,23 @@ RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
     end
     expect(client.inhibition_history).to include(total: 1, log: an_array_matching([a_kind_of(Hash)]))
   end
+
+  it 'reports invalid arguments with their backtrace while returning the original error to the caller' do
+    compass = described_class::Compass::Client.new
+    goals = described_class::Disengagement::Client.new
+    [
+      [compass, :take_bearing, { direction: :private, context: 'private' }],
+      [compass, :register_bias, { bias_type: :private, domain: :general }],
+      [compass, :calibrate, { bias_id: 'private' }],
+      [goals, :check_goal_progress, { goal_id: 'private', new_progress: 0.5 }],
+      [goals, :assess_goal_disengagement, { goal_id: 'private' }],
+      [goals, :disengage_from_goal, { goal_id: 'private', reason: :private }]
+    ].each do |client, operation, arguments|
+      expect(client).to receive(:handle_exception).with(an_instance_of(ArgumentError), level: :warn, operation: operation) do |exception, **|
+        expect(exception.message).not_to include('private')
+        expect(exception.backtrace.first).to include('/helpers/')
+      end
+      expect(client.public_send(operation, **arguments)).to include(success: false, error: a_string_including('private'))
+    end
+  end
 end

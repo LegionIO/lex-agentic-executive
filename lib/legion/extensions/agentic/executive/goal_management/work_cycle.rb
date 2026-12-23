@@ -47,6 +47,9 @@ module Legion
               return step unless step[:claim]
 
               claim = step.fetch(:claim)
+              # The final lease lookup can outlast a policy change, including a stop and release.
+              return {} unless permitted?(claim)
+
               response = self.class.perform(claim: claim, ask: @ask)
               result = @legacy_lock ? @legacy_lock.synchronize { finish(claim, response) } : finish(claim, response)
               result ? { initiative: result } : {}

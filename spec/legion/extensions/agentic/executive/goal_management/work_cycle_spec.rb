@@ -52,8 +52,55 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   it 'runs one leased step outside both transactions and returns a receipt without its payload' do
     expect(cycle.call).to eq(initiative: stage)
     expect(calls).to eq([request])
+    expect(mind).to have_received(:reserve_work).once
+    expect(mind).to have_received(:current_work?).twice
     expect(mind).to have_received(:finish_work).once
     expect(cycle.inspect).not_to include('local only')
+  end
+
+  describe 'authorization after the final scheduled lease lookup' do
+    let(:operation) { { id: 'a' * 64, kind: 'initiative', key: 'global', owner: 'owner', generation: 'first' } }
+    let(:scheduled) do
+      described_class.new(
+        mind: mind, operation: operation, ready: -> { state[:ready] }, revision: -> { state.fetch(:revision) },
+        owner: ->(owner:) { owner == state[:owner] }, ask: model
+      )
+    end
+
+    before do
+      allow(mind).to receive(:reserve_work).with(operation: operation) do |&authorized|
+        claim if authorized.call('owner')
+      end
+    end
+
+    {
+      'an active stop'           => [{ revision: nil }, :policy_changed],
+      'a stop and release'       => [{ revision: 'v2' }, :policy_changed],
+      'a revoked owner'          => [{ owner: 'another' }, :owner_revoked],
+      'a retired host operation' => [{ ready: false }, :host_not_ready]
+    }.each do |change, (updates, reason)|
+      it "rejects #{change} while reading the claim, before calling the provider" do
+        allow(mind).to receive(:current_work?) do |claim:|
+          expect(claim[:policy]).to eq('v1')
+          state.merge!(updates)
+          true
+        end
+        expect(scheduled.log).to receive(:debug) { |&message| expect(message.call).to include('action=claim status=stale', "reason=#{reason}") }
+        expect(scheduled.call).to eq({})
+        expect(calls).to be_empty
+        expect(mind).not_to have_received(:finish_work)
+      end
+    end
+
+    it 'propagates an error reading the final policy without dispatching or committing' do
+      allow(mind).to receive(:current_work?) do
+        state.delete(:revision)
+        true
+      end
+      expect { scheduled.call }.to raise_error(KeyError, /revision/)
+      expect(calls).to be_empty
+      expect(mind).not_to have_received(:finish_work)
+    end
   end
 
   it 'uses the scheduled operation without a host lock and rejects a revoked completion' do

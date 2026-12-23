@@ -2,6 +2,9 @@
 
 ## [0.2.8] - 2026-12-22
 
+### Fixed
+- Recheck authorization after reading the current initiative lease and before model dispatch. A stop, changed policy revision, withdrawn owner or retired job during the lookup now prevents that request.
+
 ### Added
 - Mark Executive-owned goal decomposition calls with native `log.unknown` events immediately before dispatch. Report the API, prompt byte count and available goal and task IDs. Heuristic and unavailable paths stay quiet.
 - Include public queries and reports in native debug logging. Report counts, numeric summaries and lookup outcomes while keeping the full response with the caller.

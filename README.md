@@ -166,9 +166,12 @@ without a bound operation returns `inactive`.
 
 One wake performs one preparation, approved comparison or leased initiative
 step. A later heartbeat cannot make a still-current operation stale. The host
-rechecks the selected work inside the store transaction. Executive runs
-inference outside that transaction and checks authorization, lease, stage
-and evidence on return. Existing local callers can still supply their own
+rechecks the selected work inside the store transaction. After the final
+lease lookup Executive verifies the policy revision, owner and scheduled
+operation again before sending anything to the provider. A stop followed by
+a release invalidates the outstanding claim. Executive runs inference outside
+the transaction and checks authorization, lease, stage and evidence on return.
+Existing local callers can still supply their own
 `lock:` for reservation and completion.
 The private record retains the operation reference, disposition, time and
 assigned task ID when present. Model requests, leases and partner records

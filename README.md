@@ -189,6 +189,12 @@ retry or replan carries no success credit. Unexpected exceptions reach Runner.
 After a crash, pending work can be reissued. An expired model lease may require
 another attempt, so a recorded result does not guarantee a single provider call.
 
+For a tracked `advance`, a stale wake, an empty preparation or a declined
+initiative reservation reports `task.skipped`. The nested stage receipt keeps
+its original disposition. The idle budget owns the next due time. Provider
+timeouts and other failed attempts retain the original failure and reason.
+Calls made outside Runner keep the existing symbol statuses.
+
 ### Research during a goal
 
 A scheduled draft can start with a Knowledge lookup. The next decision might

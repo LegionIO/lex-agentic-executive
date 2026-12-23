@@ -117,6 +117,49 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
       end
     end
 
+    context 'when Runner owns the task' do
+      let(:task) { { task_id: 91, runner_class: runner.name, function: 'advance' } }
+
+      before do
+        stub_const('Legion::Context', Module.new)
+        allow(Legion::Context).to receive(:current_task_context).and_return(task)
+      end
+
+      it 'reports a declined reservation as skipped and keeps the original nested disposition' do
+        allow(host).to receive(:call).and_return(initiative: { status: :deferred })
+        expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', initiative: { status: :deferred })
+      end
+
+      it 'does not turn an empty preparation or stale wake into technical failure' do
+        allow(host).to receive(:call).and_return(nil, { check: { status: :stale } }, { preparation: { status: :deferred } })
+        expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', reason: :stale)
+        expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', check: { status: :stale })
+        expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', preparation: { status: :deferred })
+      end
+
+      it 'preserves actual provider errors and failed checks even when the planner will try again' do
+        %i[provider_missing error timeout busy].each do |reason|
+          allow(host).to receive(:call).and_return(initiative: { status: :deferred, reason: reason })
+          expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: :deferred, initiative: { status: :deferred, reason: reason })
+        end
+        %i[retry replan blocked failed rejected].each do |status|
+          allow(host).to receive(:call).and_return(initiative: { status: status })
+          expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: status, initiative: { status: status })
+        end
+      end
+
+      it 'keeps stand-alone calls and unrelated task IDs on the existing public API' do
+        allow(host).to receive(:call).and_return(initiative: { status: :deferred })
+        expect(runner.advance(**args, task_id: 92)).to eq(success: false, status: :deferred, initiative: { status: :deferred })
+        task[:function] = 'other'
+        expect(runner.advance(**args, task_id: 91)).to include(status: :deferred)
+        task.merge!(runner_class: 'Other', function: :advance)
+        expect(runner.advance(**args, task_id: 91)).to include(status: :deferred)
+        allow(Legion::Context).to receive(:current_task_context).and_return(nil)
+        expect(runner.advance(**args, task_id: 91)).to include(status: :deferred)
+      end
+    end
+
     it 'runs only the locally authorized check without mixing another initiative or reporting private inputs' do
       mind = double('active mind')
       lock = Mutex.new

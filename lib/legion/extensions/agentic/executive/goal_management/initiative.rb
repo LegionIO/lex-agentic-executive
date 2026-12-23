@@ -142,7 +142,7 @@ module Legion
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
               @context[:work_due] = limit[:retry_at] || (now + Legion::Extensions::Agentic::Executive.settings[:goal_management][:retry_seconds])
               unless limit[:allowed]
-                log.debug { '[executive] action=reserve status=deferred reason=budget' }
+                log.debug { "[executive] action=reserve status=deferred reason=budget decision=#{limit[:reason]} retry_at=#{@context[:work_due]}" }
                 return
               end
 

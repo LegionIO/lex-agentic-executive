@@ -55,8 +55,16 @@ module Legion
                 Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(**context).call(prepare_only: prepare_only)
               end
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+              goal_receipt(outcome: outcome, task_id: metadata[:task_id], tick: tick, elapsed_ms: elapsed_ms)
+            end
+
+            private
+
+            def goal_receipt(outcome:, task_id:, tick:, elapsed_ms:)
               if outcome.nil? || outcome.empty?
                 log.debug { "[executive] action=advance status=stale reason=no_current_work tick=#{tick} elapsed_ms=#{elapsed_ms}" }
+                return { success: false, status: 'task.skipped', reason: :stale } if tracked?(task_id: task_id)
+
                 return { success: false, status: :stale }
               end
 
@@ -70,10 +78,29 @@ module Legion
                 status = %i[blocked failed rejected].include?(stage) ? stage : :unexpected
                 log.warn "[executive] action=advance status=#{status} tick=#{tick} elapsed_ms=#{elapsed_ms}"
               end
-              { success: advanced, status: stage }.merge(receipt(outcome))
+              status = skipped?(stage: stage, outcome: outcome) && tracked?(task_id: task_id) ? 'task.skipped' : stage
+              { success: advanced, status: status }.merge(receipt(outcome))
             end
 
-            private
+            # Only the executing host can supply a tracked task context. Passing
+            # a task ID to a standalone client does not change its public result.
+            def tracked?(task_id:)
+              return false unless task_id && defined?(Legion::Context.current_task_context)
+
+              task = Legion::Context.current_task_context
+              task && task[:task_id] == task_id && task[:runner_class] == Legion::Extensions::Agentic::Executive::Runners::Goals.name &&
+                task[:function].to_s == 'advance'
+            end
+
+            def skipped?(stage:, outcome:)
+              return true if stage == :stale
+              return false unless stage == :deferred
+
+              # A refused reservation has no provider result. Once inference
+              # starts, its failure reason must survive as a real failed attempt.
+              entry = outcome[:initiative] || outcome[:preparation]
+              entry && !entry[:reason]
+            end
 
             # A host can attach private material to an in-process result.
             # Only the work disposition belongs in a tracked task or relationship.

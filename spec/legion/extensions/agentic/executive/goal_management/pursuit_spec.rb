@@ -89,6 +89,43 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(run_review(facts: [inferred.merge(confidence: 0.81)])[:needs].length).to eq(1)
     end
 
+    it 'offers only independent votes to Self while Memory keeps the full withdrawal ledger' do
+      observations = ['a' * 64, 'b' * 64, 'c' * 64]
+      need = fact.merge(source: 'inferred', confidence: 0.77, evidence_ids: observations, support_ids: observations.first(2))
+      original = restart(value: need)
+      expect(run_review(facts: [need])[:needs].first[:evidence_ids]).to eq(need[:support_ids])
+      expect(need).to eq(original)
+      expect(select_need(candidates: [need], evidence_ids: observations)).to include(reason: :stale_selection)
+      selected = select_need(candidates: [need])
+      expect(selected[:selected][:evidence_ids]).to eq(need[:support_ids])
+      policy[:min_inferred_evidence] = 3
+      expect(run_review(facts: [need])[:needs]).to be_empty
+      expect(run_review(current: selected, facts: [need])).to include(next_step: nil, snapshot: selected[:snapshot])
+      supported = need.merge(support_ids: observations)
+      expect(run_review(current: selected, facts: [supported])[:next_step]).to eq(selected[:next_step])
+      expect(run_review(current: selected, facts: [])).to include(goals: [], needs: [], next_step: nil)
+    end
+
+    it 'retains issued work and verifies earlier Memory snapshots without a separate support field' do
+      ids = ['d' * 64, 'e' * 64, 'f' * 64]
+      legacy = fact.merge(source: 'inferred', confidence: 0.86, evidence_ids: ids)
+      prior = select_need(candidates: [legacy])
+      now = legacy.merge(support_ids: ids.first(2))
+      expect(run_review(current: prior, facts: [now])).to include(snapshot: prior[:snapshot], next_step: prior[:next_step])
+      expect(run_review(current: prior, facts: [now.merge(evidence_ids: ids.first(2))])[:goals]).to be_empty
+      policy[:min_inferred_evidence] = 3
+      expect(run_review(facts: [legacy])[:needs].first[:evidence_ids]).to eq(ids)
+      expect(run_review(facts: [now])[:needs]).to be_empty
+    end
+
+    it 'does not accept fabricated or repeated support, even if the ledger is long enough' do
+      ids = ['d' * 64, 'e' * 64, 'f' * 64]
+      inferred = fact.merge(source: 'inferred', evidence_ids: ids)
+      [nil, {}, [], ['d' * 64], [ids.first, ids.first], [ids.first, 'a' * 64]].each do |support|
+        expect(run_review(facts: [inferred.merge(support_ids: support)])[:needs]).to be_empty
+      end
+    end
+
     it 'pauses a stored attempt at a lowered ceiling and resumes the same step without reissuing a receipt' do
       prior = step(current: drafted, data: negative)
       policy[:attempt_limit] = 3

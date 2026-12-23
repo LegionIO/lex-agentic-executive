@@ -112,11 +112,17 @@ For example, this configuration requires three observations and pauses new work 
 | `max_closed` | 16 | Show the latest 1 to 16 closed agenda entries. |
 | `max_evidence` | 8 | Count and show 2 to 8 evidence IDs per agenda goal, keeping the first ID and most recent observations. Must cover `min_support`. |
 | `min_explicit_confidence`, `min_inferred_confidence` | 0.8, 0.7 | Minimum confidence to propose or advance a need or opportunity. Operators can raise each threshold up to 1. |
-| `min_inferred_evidence` | 2 | Require 2 to 64 distinct evidence IDs for inferred work. |
+| `min_inferred_evidence` | 2 | Require 2 to 64 distinct qualifying votes for inferred work. |
 | `max_waiting`, `candidate_limit` | 4, 32 | Pause new work at 1 to 16 pending reviews. Offer 1 to 32 candidates at a time. |
 | `attempt_limit` | 12 | Allow 3 to 12 attempts across planning, drafting and verification. The original per-stage failure and revision limits still apply. |
 | `retry_seconds` | 60 | Positive integer delay after access denial or temporary policy suspension, or when the budget supplies no deadline. A supplied deadline always wins. |
 | `stop_words` | [Built-in words](lib/legion/extensions/agentic/executive/settings.rb) | Additional words to ignore when checking new drafts. Each word must be 1 to 64 UTF-8 bytes. The original grounding checks still apply. |
+
+When Memory supplies `support_ids` on an inferred need or opportunity, Executive
+checks those IDs against the full `evidence_ids` ledger and offers only the qualifying
+votes to Self. An observation can remain in the ledger for withdrawal even if its
+confidence is too low to justify new work. Older clients that supply only
+`evidence_ids` keep their original behavior.
 
 Invalid settings raise `ArgumentError`. A review applies human decisions against the saved revision, then refreshes priorities.
 Stricter confidence or attempt limits withhold the next step while retaining the current goal and receipts.

@@ -102,9 +102,21 @@ module Legion
 
                 case fact[:source]
                 when 'explicit' then confidence >= policy[:min_explicit_confidence] && fact[:evidence_ids].any?
-                when 'inferred' then confidence >= policy[:min_inferred_confidence] && fact[:evidence_ids].length >= policy[:min_inferred_evidence]
+                when 'inferred' then confidence >= policy[:min_inferred_confidence] && supporting_ids(fact: fact).size >= policy[:min_inferred_evidence]
                 else false
                 end
+              end
+
+              # Memory retains weaker observations for withdrawal. Only its
+              # qualifying votes can justify adoption. Legacy facts carry one list.
+              def supporting_ids(fact:)
+                retained = fact[:evidence_ids]
+                return retained unless fact[:source] == 'inferred' && fact.key?(:support_ids)
+
+                votes = fact[:support_ids]
+                return [] unless ids?(votes, retained.size) && (votes - retained).empty?
+
+                votes
               end
 
               def canonical(text)
@@ -184,7 +196,8 @@ module Legion
                       .map do |fact|
                   preference = preferred_approach(fact)
                   options = APPROACHES.fetch(fact[:kind])
-                  fact.slice(:id, :kind, :source, :confidence, :evidence_ids).merge(
+                  fact.slice(:id, :kind, :source, :confidence).merge(
+                    evidence_ids: supporting_ids(fact: fact),
                     scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
                     explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
                     options: preference ? [preference] | options : options, preferred_approach: preference,

@@ -131,6 +131,36 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(steps).to eq([{ success: true, data: draft }])
   end
 
+  it 'returns a provider timeout to the idle budget without immediately starting another model request' do
+    expect(ask).to receive(:call).once.with(request: hash_including(input: hash_including(stage: 'research')))
+                                 .and_return(success: false, reason: :timeout, raw: 'discard')
+    cycle.call
+    expect(steps).to eq([{ success: false, reason: :timeout }])
+    expect(calls).to be_empty
+  end
+
+  it 'stops before the next call if the admission deadline expires while choosing' do
+    now = 1.0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
+    policy[:research] = { max_elapsed_seconds: 2 }
+    allow(next_choice).to receive(:call) do
+      now += 2
+      choices.shift
+    end
+    cycle.call
+    expect(calls).to be_empty
+    expect(steps).to eq([{ success: true, data: draft }])
+  end
+
+  it 'rejects the operation when the research policy changes during a lookup' do
+    live[:during_tool] = ->(_packet) { policy[:research] = { tools: { knowledge: false } } }
+    expect(cycle.call).to eq({})
+    expect(calls.size).to eq(1)
+    expect(requests.size).to eq(1)
+    expect(steps).to be_empty
+  end
+
   it 'does not contact the tool host for a disabled policy' do
     policy[:research] = { enabled: false }
     expect(server).not_to receive(:handle_json)

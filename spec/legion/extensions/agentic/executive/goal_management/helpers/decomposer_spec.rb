@@ -36,6 +36,13 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         expect(result[:strategy_used]).to eq(:heuristic)
       end
 
+      it 'keeps the heuristic path when the host has loaded only the optional LLM version' do
+        plugin = stub_const('Legion::LLM', Module.new)
+        plugin.const_set(:VERSION, '0.1.0')
+        expect(described_class.log).not_to receive(:unknown)
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic)
+      end
+
       it 'marks a single chat immediately before dispatch using the complete prompt byte count' do
         goal = goal_hash.merge(content: '検証する', task_id: 17)
         llm = Module.new

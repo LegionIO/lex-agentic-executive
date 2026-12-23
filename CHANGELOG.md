@@ -11,7 +11,8 @@
 - Let Mind Growth inspect the installed extension inventory. Use its measured outcomes for safety reviews and keep the goal open when no measurements are available.
 - Pass actual tick observations to Curiosity when dispatching a perception goal. A missing observation leaves the goal open.
 - Restrict a Synapse workflow report to the current technical question’s target and confirmed outcomes. Keep pending deliveries separate from completed work.
-- Parse completed Legion LLM replies during goal decomposition, retain older direct-call forms and report the original JSON parse error.
+- Parse completed Legion LLM replies during goal decomposition, retain older direct-call forms and report the original JSON parse error. Use the heuristic when the optional LLM service has only loaded its version.
+- Return research timeouts to the existing idle budget before starting a draft request.
 
 ## [0.2.8] - 2026-12-22
 

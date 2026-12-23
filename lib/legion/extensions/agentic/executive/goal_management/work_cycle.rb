@@ -73,6 +73,7 @@ module Legion
               if research && request[:input][:stage] == 'work'
                 research.gather(input: request[:input], technical_question: claim[:technical_question], technical_target: claim[:technical_target])
                 return { success: false, reason: :stale } unless research.current?
+                return research.failure if research.failure
 
                 request = research.draft(request: request)
               end
@@ -81,12 +82,16 @@ module Legion
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               result = ask.call(request: request)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+              checked_response(result: result, schema: request[:schema], research: research, elapsed_ms: elapsed_ms)
+            end
+
+            def self.checked_response(result:, schema:, research:, elapsed_ms:)
               if result.is_a?(Hash) && result[:success] == false
                 reason = %i[busy timeout unavailable disabled invalid_output invalid_request].include?(result[:reason]) ? result[:reason] : :provider_error
                 log.warn "[executive] action=inference status=failed reason=#{reason} elapsed_ms=#{elapsed_ms}"
                 return result.slice(:success, :reason)
               end
-              unless result.is_a?(Hash) && result[:success] == true && safe_output?(result[:data], request[:schema])
+              unless result.is_a?(Hash) && result[:success] == true && safe_output?(result[:data], schema)
                 log.warn "[executive] action=inference status=rejected reason=invalid_output elapsed_ms=#{elapsed_ms}"
                 return { success: false, reason: :invalid_output }
               end
@@ -96,6 +101,7 @@ module Legion
               response[:research] = research.references if research&.references&.any?
               response
             end
+            private_class_method :checked_response
 
             def self.valid_operation?(context:, **)
               return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: context)

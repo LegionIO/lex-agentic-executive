@@ -44,8 +44,9 @@ module Legion
               end
 
               def decompose_with_llm(goal)
-                # The optional LLM plugin is only used for explicitly requested model decomposition.
-                return nil unless defined?(Legion::LLM)
+                # Bundler can load only the optional LLM version when the host
+                # skips the service. The namespace alone cannot accept a chat.
+                return nil unless defined?(Legion::LLM.chat)
 
                 prompt = build_decomposition_prompt(goal)
                 context = +''

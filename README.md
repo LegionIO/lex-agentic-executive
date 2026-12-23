@@ -235,7 +235,11 @@ For ordinary goal decomposition, look for `action=gaia_llm_call` with
 `unknown` event records the chat prompt size in bytes and any available
 goal and task IDs. A session that requires a further `ask` receives its
 own event. Heuristic decomposition and an absent LLM produce no call event.
-GAIA owns the model marker for its private goal callback.
+GAIA marks the model turns for a research decision and its draft. Follow
+`action=tool_call` and `action=tool_observation` by call ID to see which
+source returned observations. `action=goal_research` reports admitted bytes
+and successful receipts. A provider timeout returns to the existing idle
+budget before any draft request.
 
 At debug level, follow `action=reserve`, `action=inference` and `action=finish`.
 An expired lease, a changed request and a revoked owner have distinct reasons.
@@ -245,8 +249,9 @@ info entry. Warnings flag invalid model output, refused checks and blocked work.
 For a release check, `action=measure` counts comparisons. Look for
 `action=advance status=checked` to confirm that the host saved a fresh result.
 
-These entries use Legion's logging context. They exclude operation references,
-lease tokens, task arguments, private evidence, prompts and drafts.
+These entries use Legion's logging context. Tool requests identify the
+operation and tool. The registered task receipt contains the disposition
+and stage, leaving the research conversation in the active call.
 All Executive runners use the same logger. Debug output covers decisions such
 as control mode changes, task switches and intention selection. The flexibility
 timer logs changes in switching cost and stays quiet when the cost is unchanged.

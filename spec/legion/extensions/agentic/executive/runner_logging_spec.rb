@@ -118,22 +118,26 @@ RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
     expect(client.switch_cost_between(from_task_id: 'private source', to_task_id: 'private target')).to include(average_switch_cost: 0.0)
   end
 
-  it 'reports invalid arguments with their backtrace while returning the original error to the caller' do
+  it 'reports the original argument error and helper backtrace while preserving the runner response' do
     compass = described_class::Compass::Client.new
     goals = described_class::Disengagement::Client.new
     [
-      [compass, :take_bearing, { direction: :private, context: 'private' }],
-      [compass, :register_bias, { bias_type: :private, domain: :general }],
-      [compass, :calibrate, { bias_id: 'private' }],
-      [goals, :check_goal_progress, { goal_id: 'private', new_progress: 0.5 }],
-      [goals, :assess_goal_disengagement, { goal_id: 'private' }],
-      [goals, :disengage_from_goal, { goal_id: 'private', reason: :private }]
+      [compass, :take_bearing, { direction: :missing, context: 'sample context' }],
+      [compass, :register_bias, { bias_type: :missing, domain: :general }],
+      [compass, :calibrate, { bias_id: 'missing' }],
+      [goals, :check_goal_progress, { goal_id: 'missing', new_progress: 0.5 }],
+      [goals, :assess_goal_disengagement, { goal_id: 'missing' }],
+      [goals, :disengage_from_goal, { goal_id: 'sample-id', reason: :missing }]
     ].each do |client, operation, arguments|
+      reported = nil
       expect(client).to receive(:handle_exception).with(an_instance_of(ArgumentError), level: :warn, operation: operation) do |exception, **|
-        expect(exception.message).not_to include('private')
-        expect(exception.backtrace.first).to include('/helpers/')
+        reported = exception
       end
-      expect(client.public_send(operation, **arguments)).to include(success: false, error: a_string_including('private'))
+      result = client.public_send(operation, **arguments)
+      expect(reported.backtrace.first).to include('/helpers/')
+      expect(reported.message).to include('missing')
+      expect(reported.message).not_to include('sample context')
+      expect(result).to eq(success: false, error: reported.message)
     end
   end
 end

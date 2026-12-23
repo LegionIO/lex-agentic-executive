@@ -15,6 +15,7 @@
 - Return research timeouts to the existing idle budget before starting a draft request.
 - Count only Memory's qualifying support IDs for an inferred initiative and Self's selection. Preserve older evidence lists and the complete withdrawal history.
 - Record an exhausted idle budget, a stale wake or an empty preparation as `task.skipped` on tracked goal jobs. Preserve direct-call dispositions and keep actual provider failures distinct.
+- Pass the original Compass and Disengagement argument errors to the framework handler so its warning has the same message as the runner response and the original helper backtrace.
 
 ## [0.2.8] - 2026-12-22
 

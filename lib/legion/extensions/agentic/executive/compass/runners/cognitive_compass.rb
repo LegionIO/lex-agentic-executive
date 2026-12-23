@@ -19,7 +19,7 @@ module Legion
                 log.debug { '[compass] action=take_bearing status=recorded' }
                 { success: true, bearing: bearing.to_h }
               rescue ArgumentError => e
-                handle_exception(e.exception('invalid bearing'), level: :warn, operation: :take_bearing)
+                handle_exception(e, level: :warn, operation: :take_bearing)
                 { success: false, error: e.message }
               end
 
@@ -31,7 +31,7 @@ module Legion
                 log.debug { '[compass] action=register_bias status=registered' }
                 { success: true, bias: bias.to_h }
               rescue ArgumentError => e
-                handle_exception(e.exception('bias registration refused'), level: :warn, operation: :register_bias)
+                handle_exception(e, level: :warn, operation: :register_bias)
                 { success: false, error: e.message }
               end
 
@@ -43,7 +43,7 @@ module Legion
                 log.info '[compass] action=calibrate status=calibrated'
                 { success: true, bias: bias.to_h }
               rescue ArgumentError => e
-                handle_exception(e.exception('bias calibration refused'), level: :warn, operation: :calibrate)
+                handle_exception(e, level: :warn, operation: :calibrate)
                 { success: false, error: e.message }
               end
 

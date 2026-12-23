@@ -182,6 +182,13 @@ another attempt, so a recorded result does not guarantee a single provider call.
 
 ### Following an Executive job
 
+For ordinary goal decomposition, look for `action=gaia_llm_call` with
+`source=lex-agentic-executive` and `operation=decompose`. The native
+`unknown` event records the chat prompt size in bytes and any available
+goal and task IDs. A session that requires a further `ask` receives its
+own event. Heuristic decomposition and an absent LLM produce no call event.
+GAIA owns the model marker for its private goal callback.
+
 At debug level, follow `action=reserve`, `action=inference` and `action=finish`.
 An expired lease, a changed request and a revoked owner have distinct reasons.
 Provider time covers the model call. The runner reports the full job duration

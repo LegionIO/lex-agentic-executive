@@ -3,6 +3,7 @@
 ## [0.2.8] - 2026-12-22
 
 ### Added
+- Mark Executive-owned goal decomposition calls with native `log.unknown` events immediately before dispatch. Report the API, prompt byte count and available goal and task IDs. Heuristic and unavailable paths stay quiet.
 - Include public queries and reports in native debug logging. Report counts, numeric summaries and lookup outcomes while keeping the full response with the caller.
 - Report direct task feedback, listener startup, changes in intention urgency, working memory lookups and task switch costs. A decay pass with no change produces no message.
 - Trace local goal handoffs, claim and permission checks, inference time, release comparisons and final outcomes with native logging. Keep idle timers and unrelated task feedback quiet.

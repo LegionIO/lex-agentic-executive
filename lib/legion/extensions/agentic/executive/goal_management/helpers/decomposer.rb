@@ -47,12 +47,16 @@ module Legion
                 # The optional LLM plugin is only used for explicitly requested model decomposition.
                 return nil unless defined?(Legion::LLM)
 
-                prompt   = build_decomposition_prompt(goal)
+                prompt = build_decomposition_prompt(goal)
+                context = +''
+                context << " goal_id=#{goal[:id]}" if goal[:id]
+                context << " task_id=#{goal[:task_id]}" if goal[:task_id]
+                log.unknown("action=gaia_llm_call source=lex-agentic-executive operation=decompose api=chat input_bytes=#{prompt.bytesize}#{context}")
                 response = Legion::LLM.chat(
                   message: prompt,
                   caller:  { extension: 'lex-agentic-executive', operation: 'decompose' }
                 )
-                parse_sub_goals(extract_response_content(response, prompt), goal[:domain])
+                parse_sub_goals(extract_response_content(response, prompt, context: context), goal[:domain])
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :decompose_with_llm)
                 nil
@@ -112,13 +116,14 @@ module Legion
                 nil
               end
 
-              def extract_response_content(response, prompt)
+              def extract_response_content(response, prompt, context: '', **)
                 return response.strip if response.is_a?(String)
                 return response.content if response.respond_to?(:content)
 
                 if response.respond_to?(:ask)
+                  log.unknown("action=gaia_llm_call source=lex-agentic-executive operation=decompose api=ask input_bytes=#{prompt.bytesize}#{context}")
                   asked = response.ask(prompt)
-                  return extract_response_content(asked, prompt)
+                  return extract_response_content(asked, prompt, context: context)
                 end
 
                 return nil unless response.is_a?(Hash)

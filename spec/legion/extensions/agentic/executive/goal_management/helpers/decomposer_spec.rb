@@ -27,11 +27,50 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       end
     end
 
-    context 'with llm strategy when llm unavailable' do
+    context 'with model decomposition' do
       it 'falls back to heuristic' do
+        hide_const('Legion::LLM')
+        expect(described_class.log).not_to receive(:unknown)
         result = described_class.decompose(goal: goal_hash, strategy: :llm)
         expect(result[:success]).to be true
         expect(result[:strategy_used]).to eq(:heuristic)
+      end
+
+      it 'marks a single chat immediately before dispatch using the complete prompt byte count' do
+        goal = goal_hash.merge(content: '検証する', task_id: 17)
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        prompt = described_class.build_decomposition_prompt(goal)
+        expect(described_class.log).to receive(:unknown).with(
+          "action=gaia_llm_call source=lex-agentic-executive operation=decompose api=chat input_bytes=#{prompt.bytesize} goal_id=goal-001 task_id=17"
+        ).once.ordered
+        expect(llm).to receive(:chat).with(message: prompt, caller: { extension: 'lex-agentic-executive', operation: 'decompose' })
+                                     .once.ordered.and_return('[{"content":"verify"}]')
+
+        expect(described_class.decompose(goal: goal, strategy: :llm)).to include(strategy_used: :llm)
+      end
+
+      it 'marks the additional ask only when a session actually receives the prompt' do
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        session = double('chat session')
+        prompt = described_class.build_decomposition_prompt(goal_hash)
+        event = 'action=gaia_llm_call source=lex-agentic-executive operation=decompose'
+        expect(described_class.log).to receive(:unknown).with("#{event} api=chat input_bytes=#{prompt.bytesize} goal_id=goal-001").once.ordered
+        expect(llm).to receive(:chat).once.ordered.and_return(session)
+        expect(described_class.log).to receive(:unknown).with("#{event} api=ask input_bytes=#{prompt.bytesize} goal_id=goal-001").once.ordered
+        expect(session).to receive(:ask).with(prompt).once.ordered.and_return('[{"content":"verify"}]')
+
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :llm)
+      end
+
+      it 'does not mark heuristic work when a provider is loaded' do
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        expect(llm).not_to receive(:chat)
+        expect(described_class.log).not_to receive(:unknown)
+
+        expect(described_class.decompose(goal: goal_hash)).to include(strategy_used: :heuristic)
       end
 
       it 'parses native hash responses from Legion::LLM.chat' do

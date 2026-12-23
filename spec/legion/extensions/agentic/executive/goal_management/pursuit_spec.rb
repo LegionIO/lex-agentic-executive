@@ -712,6 +712,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
   end
 
   describe 'grounding and disclosure' do
+    it 'enforces a retained independent review in standalone requests, receipts and restored snapshots' do
+      check = 'Compara el color con una segunda muestra antes de aprobarlo.'
+      pending = step(current: planned, data: artifact.merge(body: "#{artifact[:body]} #{check}"))
+      pending[:snapshot][:goals].first[:independent_review] = true
+      current = run_review(current: pending)
+      request = described_class.pursuit_request(step: current[:next_step])
+      expect(request[:input][:verification]).to eq('verify_alternative')
+      expect(request[:schema][:required]).to include('alternative_quotes')
+      expect(step(current: current, data: positive)[:reason]).to eq(:retry)
+      verdict = positive.merge(alternative_quotes: [check])
+      claim = { request: request, step: current[:next_step] }
+      ask = ->(request:) { { success: true, data: verdict } if request == claim[:request] }
+      expect(described_class::WorkCycle.perform(claim: claim, ask: ask)).to eq(success: true, data: verdict)
+      checked = step(current: current, data: verdict)
+      expect(checked[:reason]).to eq(:ready)
+      expect(checked[:snapshot][:goals].first).not_to have_key(:independent_review)
+      checked[:snapshot][:goals].first[:independent_review] = true
+      expect(valid_context?(snapshot: checked[:snapshot])).to be(false)
+      pending[:snapshot][:goals].first[:independent_review] = 'true'
+      expect(valid_context?(snapshot: pending[:snapshot])).to be(false)
+    end
+
     it 'rejects a truthful excerpt from an unrelated document even if its title repeats the topic' do
       garden = { title: 'Cuaderno de muestras', body: 'Water the roses at sunrise. Keep the roots shaded in hot weather. Remove weeds before planting more bulbs.' }
       wrong = step(current: planned, data: garden)

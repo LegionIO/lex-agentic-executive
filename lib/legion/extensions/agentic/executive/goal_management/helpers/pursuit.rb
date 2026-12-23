@@ -59,7 +59,7 @@ module Legion
                 history.select { |item| retained.key?(item[:attempt_id] || item[:id]) }
               end
 
-              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **)
+              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **options)
                 raise ArgumentError, 'invalid pursuit owner or state' unless valid?(snapshot: snapshot)
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
@@ -68,6 +68,7 @@ module Legion
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: @goal_settings)
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
                 @held_ids = held_ids
+                @review_goal = options[:review_goal]
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
                 @changed = reconcile
@@ -81,6 +82,7 @@ module Legion
                          else
                            :review
                          end
+                reconcile_review
                 if @changed
                   trim_grades
                   reconcile_references
@@ -90,6 +92,21 @@ module Legion
               end
 
               private
+
+              # A departure may expire before the reviewer answers. Retain the
+              # criterion only for this pending draft, including schema retries.
+              def reconcile_review
+                return unless @changed || @review_goal
+
+                @state[:goals].each do |goal|
+                  if goal[:stage] != 'verify'
+                    goal.delete(:independent_review)
+                  elsif goal[:id] == @review_goal && !goal[:independent_review]
+                    goal[:independent_review] = true
+                    @changed = true
+                  end
+                end
+              end
 
               def log_review(reason)
                 if reason == :invalid_event
@@ -307,6 +324,7 @@ module Legion
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
                 step[:artifact] = goal[:draft] if goal[:draft]
+                step[:independent_review] = true if goal[:independent_review]
                 step[:revision_note] = goal[:note] if goal[:note]
                 step[:retry_reason] = goal[:retry_reason] if goal[:retry_reason]
                 step
@@ -339,6 +357,11 @@ module Legion
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
+                if goal[:stage] == 'verify' && (goal[:independent_review] || @review_goal == goal[:id])
+                  return retry_or_block(goal, 'schema') unless valid_independent_review?(artifact: goal[:draft], data: data, limits: @goal_settings[:prompt])
+
+                  data = data.except(:alternative_quotes)
+                end
                 invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @goal_settings[:prompt])
                 return retry_or_block(goal, invalid) if invalid
                 return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && echo?(goal, data)

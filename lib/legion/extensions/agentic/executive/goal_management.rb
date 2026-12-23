@@ -40,7 +40,9 @@ module Legion
           end
 
           def self.pursuit_request(step:, **)
-            Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.build(step: step)
+            prompts = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+            request = prompts.build(step: step)
+            step[:independent_review] == true ? prompts.with_independent_check(request: request) : request
           end
 
           def self.valid_pursuit?(snapshot:, agent_id:, identity:, generation:, **)

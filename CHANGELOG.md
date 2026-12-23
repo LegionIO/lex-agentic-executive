@@ -21,6 +21,7 @@
 - Pass the original Compass and Disengagement argument errors to the framework handler so its warning has the same message as the runner response and the original helper backtrace.
 - Run each distinct research operation once per argument set. Retain both Knowledge and Apollo receipts when a shared source ID and digest identify a single observation.
 - Preserve a direct rating when Memory refreshes the same explicit need. Withhold paused history from new choices and remove old references after correction or erasure.
+- Keep the independent review requirement on the pending draft when the peer notice expires or the host restarts. Clear it when the draft leaves review.
 
 ## [0.2.8] - 2026-12-22
 

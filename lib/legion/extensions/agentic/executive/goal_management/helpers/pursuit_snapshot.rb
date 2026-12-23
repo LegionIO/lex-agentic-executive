@@ -23,7 +23,7 @@ module Legion
               REFERENCE = /\A[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\z/
               KEYS = %i[id number need_id focus source evidence_ids approach status stage attempts revision failures replans receipts history
                         plan draft review note retry_reason seal outcome constraint_ids constraint_marks constraint_signature
-                        basis redacted outcome_ids explicit_need].freeze
+                        basis redacted outcome_ids explicit_need independent_review].freeze
               GRADED_KEYS = %i[id number need_id focus source evidence_ids approach receipts history outcome explicit_need constraint_ids constraint_marks].freeze
 
               def valid?(snapshot:, **)
@@ -162,6 +162,7 @@ module Legion
 
               def valid_goal?(goal, sequence)
                 return false unless goal.is_a?(Hash) && (goal.keys - KEYS).empty?
+                return false if goal.key?(:independent_review) && !(goal[:independent_review] == true && goal[:stage] == 'verify')
                 return false unless valid_origin?(goal, sequence)
 
                 valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) && valid_schedule?(goal)

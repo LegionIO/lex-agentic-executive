@@ -120,14 +120,21 @@ module Legion
                 !note || note == CITATION_GUIDANCE || model_text?(value: note, minimum: 8, maximum: limits[:detail_characters])
               end
 
-              # The lease retains the original request. The host owns this
-              # transient requirement and can withdraw it between calls.
+              # The lease retains the original request. An admitted draft
+              # keeps its review criterion without retaining any peer state.
+              def independent_check?(claim:, **)
+                claim[:verification] == :verify_alternative || (claim[:step].is_a?(Hash) && claim[:step][:independent_review] == true)
+              end
+
               def with_independent_check(request:, **)
                 stage = request.dig(:input, :stage)
                 return request unless INDEPENDENT_CHECK.key?(stage)
 
                 input = request.fetch(:input).merge(verification: 'verify_alternative')
-                enriched = request.merge(input: input, system: request.fetch(:system) + INDEPENDENT_CHECK.fetch(stage))
+                instruction = INDEPENDENT_CHECK.fetch(stage)
+                system = request.fetch(:system)
+                system += instruction unless system.end_with?(instruction)
+                enriched = request.merge(input: input, system: system)
                 return enriched if stage == WORK
 
                 schema = request.fetch(:schema)
@@ -136,7 +143,7 @@ module Legion
                 enriched.merge(schema: schema.merge(properties: fields, required: fields.keys.map(&:to_s)))
               end
 
-              def valid_independent_review?(request:, data:, **)
+              def valid_independent_review?(artifact:, data:, limits:, **)
                 return false unless data.is_a?(Hash) && data[:alternative_quotes].is_a?(Array)
 
                 citations = data[:alternative_quotes]
@@ -144,9 +151,9 @@ module Legion
                 return false unless data[:passed] == true && citations.size == 1
 
                 excerpt = citations.first
-                rule = request.dig(:schema, :properties, :quotes)
+                rule = schema(stage: VERIFY, limits: limits).dig(:properties, :quotes)
                 return false unless valid_field?(value: excerpt, rule: rule[:items]) && valid_field?(value: data[:quotes], rule: rule)
-                return false unless request.dig(:input, :artifact, :body).include?(excerpt)
+                return false unless artifact.fetch(:body).include?(excerpt)
 
                 data[:quotes].none? { |text| text.include?(excerpt.strip) || excerpt.include?(text.strip) }
               end

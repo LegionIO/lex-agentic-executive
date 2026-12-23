@@ -78,7 +78,7 @@ module Legion
                 request = research.draft(request: request)
               end
 
-              if claim[:verification] == :verify_alternative
+              if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
                 request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_independent_check(request: request)
               end
               log.debug { '[executive] action=inference status=starting' }

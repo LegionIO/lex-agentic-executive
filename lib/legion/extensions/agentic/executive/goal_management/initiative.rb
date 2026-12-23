@@ -20,6 +20,7 @@ module Legion
             include Legion::Logging::Helper
 
             GOAL_OUTCOMES = %w[helpful unhelpful cancelled resolved forgotten kept retry].freeze
+            LEASE_FIELDS = %i[goal_id attempt_id stage independent_review].freeze
             RETRY = { unavailable: :provider_missing, disabled: :provider_missing, invalid_output: :invalid_response,
                       invalid_request: :invalid_response, busy: :busy, timeout: :timeout }.freeze
 
@@ -150,7 +151,7 @@ module Legion
               @context[:budget] = limit[:state]
               log.debug { "[executive] action=reserve status=leased stage=#{step[:stage]} lease_s=#{@context[:work_due] - now}" }
               { owner: @identity, generation: @generation, key: @context[:key], lease: lease, expires_at: @context[:work_due],
-                epoch: @context[:work_epoch], request: request_for(step), step: step.slice(:goal_id, :attempt_id, :stage) }
+                epoch: @context[:work_epoch], request: request_for(step), step: step.slice(*LEASE_FIELDS) }
             end
 
             def current?(claim:, now: Time.now.to_i, **)
@@ -165,9 +166,8 @@ module Legion
               return unless current?(claim: claim, now: now)
 
               step = claim.fetch(:step)
-              if claim[:verification] == :verify_alternative && step[:stage] == 'verify' && response[:success] == true
-                response = independent_check(claim: claim, response: response)
-              end
+              review_goal = step[:goal_id] if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
+              response = independent_check(claim: claim, response: response) if review_goal && step[:stage] == 'verify' && response[:success] == true
               outcome = response[:success] == true ? :success : RETRY.fetch(response[:reason], :error)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
               unless limit[:allowed]
@@ -177,14 +177,11 @@ module Legion
 
               @context[:budget] = limit[:state]
               @context[:work_due] = limit[:retry_at] || now
-              unless %i[success invalid_response].include?(outcome)
-                log.debug { "[executive] action=finish status=deferred reason=#{outcome}" }
-                return { status: :deferred, reason: outcome }
-              end
+              return defer(step: step, review_goal: review_goal, outcome: outcome, now: now) unless %i[success invalid_response].include?(outcome)
 
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
-              result = remember(review(event: event), now: now)
+              result = remember(review(event: event, review_goal: review_goal), now: now)
               if result[:reason] == :drafted && response[:research]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.retain(
                   context: @context, step: step, calls: response[:research]
@@ -196,11 +193,19 @@ module Legion
 
             private
 
+            def defer(step:, review_goal:, outcome:, now:)
+              remember(review(review_goal: review_goal), now: now) if review_goal && step[:stage] == 'verify' && !step[:independent_review]
+              log.debug { "[executive] action=finish status=deferred reason=#{outcome}" }
+              { status: :deferred, reason: outcome }
+            end
+
             def independent_check(claim:, response:)
               review = response[:data]
-              if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.valid_independent_review?(request: claim[:request], data: review)
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
+              if prompt.valid_independent_review?(artifact: claim.dig(:request, :input, :artifact), data: review, limits: limits)
                 log.debug { "[executive] action=verify_alternative status=#{review[:passed] ? 'cited' : 'declined'}" }
-                return response.merge(data: review.except(:alternative_quotes))
+                return response
               end
 
               log.warn '[executive] action=verify_alternative status=rejected reason=invalid_citation'
@@ -224,7 +229,7 @@ module Legion
               step = plan[:next_step]
               return :no_step unless step
               return :held if paused?(goal: plan[:selected])
-              return :step_changed unless step.slice(:goal_id, :attempt_id, :stage) == claim[:step]
+              return :step_changed unless step.slice(*LEASE_FIELDS) == claim[:step]
 
               :request_changed unless request_for(step) == claim[:request]
             end
@@ -241,10 +246,10 @@ module Legion
               value.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
             end
 
-            def review(selection: nil, event: nil)
+            def review(selection: nil, event: nil, review_goal: nil)
               @planner.review(
                 domain: 'general', facts: @knowledge.call[:facts], snapshot: @context[:pursuit],
-                constraints: constraints, selection: selection, event: event,
+                constraints: constraints, selection: selection, event: event, review_goal: review_goal,
                 held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals])
               )
             end

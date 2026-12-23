@@ -365,9 +365,10 @@ that check before the draft can be shown. The ordinary criteria still apply.
 This checks the proposed procedure only. It does not report that anyone
 ran it, alter a preference or record a successful external operation.
 
-The requirement stays on the current claim. The host can withdraw it and
-reject a stale response after a rejoin. The stored request and ordinary
-review format remain unchanged.
+The host rejects a stale response after a rejoin. Once a draft needs the
+extra review, its requirement survives restarts, retries and peer expiry.
+Only a flag stays with the pending draft. Approval, replanning, withdrawal
+or a blocked review clears it. The stored review format remains unchanged.
 
 ### Learning after a goal leaves the list
 

@@ -149,10 +149,11 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       cycle.perform(claim: claim, ask: ask)
     end
 
-    def submit_marked_draft
+    def submit_marked_draft(mark_work: true)
       first = start_work.merge(verification: :verify_alternative)
       work.finish_work(claim: first, now: 101, response: answer(first, plan))
-      claim = work.reserve_work(now: 102).merge(verification: :verify_alternative)
+      claim = work.reserve_work(now: 102)
+      claim[:verification] = :verify_alternative if mark_work
       ask = lambda do |request:|
         requests << request
         { success: true, data: request[:input][:verification] == 'verify_alternative' ? revised : draft }
@@ -196,6 +197,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       failed = answer(claim, { passed: false, quotes: [], alternative_quotes: [], reason: 'La comparación no comprueba el resultado.' })
       expect(work.finish_work(claim: claim, now: 136, response: failed)).to include(status: :replan)
       expect(initiative.goals.first).not_to have_key(:artifact)
+      expect(context[:pursuit][:goals].first).not_to have_key(:independent_review)
       expect(initiative.reconcile![:history].last).to include(kind: 'check', success: false)
     end
 
@@ -214,8 +216,49 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       expect(requests.last).to eq(claim[:request])
     end
 
+    [true, false].each do |marked|
+      it "retains the citation requirement on an unverified draft across expiry and restart (marked work: #{marked})" do
+        claim = submit_marked_draft(mark_work: marked)
+        failed = answer(claim, verdict.merge(alternative_quotes: ['Fabricated comparison']))
+        expect(work.finish_work(claim: claim, now: 105, response: failed)).to include(status: :retry)
+        state.replace(Legion::JSON.load(Legion::JSON.dump(state)))
+        retry_claim = work.reserve_work(now: 135)
+        expect(retry_claim).not_to have_key(:verification)
+        expect(retry_claim[:step]).to include(independent_review: true)
+        tampered = retry_claim.merge(step: retry_claim[:step].except(:independent_review))
+        expect(work.current_work?(claim: tampered, now: 136)).to be(false)
+        reply = answer(retry_claim, verdict)
+        expect(requests.last[:input]).to include(verification: 'verify_alternative')
+        expect(work.finish_work(claim: retry_claim, now: 136, response: reply)).to include(status: :blocked)
+        restored = state[:contexts].first
+        expect(restored[:pursuit][:goals].first).not_to have_key(:independent_review)
+        expect(partnership(store: store, state: state, context: restored).goals.first).not_to have_key(:artifact)
+      end
+    end
+
+    it 'requires a real citation when the first marked draft is restored without the original peer' do
+      claim = submit_marked_draft.except(:verification)
+      expect(claim[:step]).to include(independent_review: true)
+      result = answer(claim, verdict.merge(alternative_quotes: [check]))
+      expect(requests.last[:input]).to include(verification: 'verify_alternative')
+      expect(work.finish_work(claim: claim, now: 105, response: result)).to include(status: :ready)
+      expect(initiative.goals.first[:artifact]).to include(body: revised[:body])
+      expect(context[:pursuit][:goals].first).not_to have_key(:independent_review)
+    end
+
+    it 'retains a late review criterion on provider timeout without recording a grade or changing the budget' do
+      claim = submit_marked_draft(mark_work: false)
+      expect(work.finish_work(claim: claim, now: 105, response: { success: false, reason: :timeout })).to eq(status: :deferred, reason: :timeout)
+      expect(context[:work_due]).to eq(135)
+      expect(work.reserve_work(now: 134)).to be_nil
+      expect(initiative.reconcile![:history].map { |entry| entry[:kind] }).to eq(%w[attempt])
+      retry_claim = work.reserve_work(now: 135)
+      expect(retry_claim[:step]).to include(independent_review: true)
+      expect(work.finish_work(claim: retry_claim, now: 136, response: { success: true, data: verdict })).to include(status: :retry)
+    end
+
     it 'drops a revoked review and leaves a replacement ordinary claim on the original schema' do
-      claim = submit_marked_draft
+      claim = submit_marked_draft(mark_work: false)
       response = answer(claim, verdict.merge(alternative_quotes: [check]))
       initiative.invalidate!(token: 'rejoined')
       expect(work.finish_work(claim: claim, now: 105, response: response)).to be_nil

@@ -10,6 +10,23 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::ReleaseCh
   end
   let(:document) { { task: 'release_review', focus: 'rollback', trials: [trial] } }
 
+  it 'identifies prior observations without running the comparison or counting a partial overlap twice' do
+    known = described_class.observation_ids(document: document, focus: 'rollback')
+    expect(known).to match([a_string_matching(/\A[0-9a-f]{64}\z/)])
+    fresh = trial.merge(observed: { queue: 'active', priority: 1 })
+    repeated = trial.merge(required: trial[:required].reverse, fixture: { timeout: 50 }, observed: { queue: 'updated' })
+    changed = document.merge(trials: [fresh, repeated])
+    expected = described_class.measure(document: changed, focus: 'rollback').map { |entry| entry[:observation_id] }.uniq
+    expect(described_class).not_to receive(:measure)
+    ids = described_class.observation_ids(document: changed, focus: 'rollback')
+    expect(ids).to eq(expected)
+    expect(ids & known).to eq(known)
+    expect(ids - known).to eq([ids.first])
+    expect(described_class.observation_ids(document: document.merge(trials: [trial, repeated]), focus: 'rollback')).to be_empty
+    expect(described_class.observation_ids(document: changed, focus: 'upgrade')).to be_empty
+    expect(described_class.observation_ids(document: nil, focus: 'rollback')).to be_empty
+  end
+
   it 'grades the complete missing field set rather than merely the first failing lookup' do
     expect(described_class.log).to receive(:debug) do |&message|
       expect(message.call).to match(/\A\[executive\] action=measure comparisons=2 elapsed_ms=\d+\.\d+\z/)

@@ -65,7 +65,7 @@ module Legion
                   # and sixteen goals. Only the operating limits can be changed.
                   limits = {
                     min_support: 2..8, min_inferred_evidence: 2..64, max_waiting: 1..16,
-                    max_open: 1..16, max_closed: 1..16, max_evidence: 2..8,
+                    max_open: 1..16, max_closed: 1..16, max_prior_grades: 0..16, max_evidence: 2..8,
                     candidate_limit: 1..32, attempt_limit: 3..12, retry_seconds: 1..
                   }
                   limits.each do |key, range|

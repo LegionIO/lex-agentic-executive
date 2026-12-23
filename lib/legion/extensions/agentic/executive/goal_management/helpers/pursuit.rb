@@ -8,6 +8,7 @@ require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_pre
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_snapshot'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_history'
 
 module Legion
   module Extensions
@@ -20,6 +21,7 @@ module Legion
             class Pursuit
               include Legion::Logging::Helper
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitHistory
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
 
@@ -38,7 +40,26 @@ module Legion
                 "#<#{self.class.name}>"
               end
 
-              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], **)
+              # The host can supply a lower read limit than the snapshot format.
+              # A late assessment belongs with the attempt it graded.
+              def self.bounded_history(history:, limit:, **)
+                return history if history.size <= limit
+
+                groups = history.group_by { |item| item[:attempt_id] || item[:id] }
+                retained = {}
+                history.reverse_each do |item|
+                  key = item[:attempt_id] || item[:id]
+                  next if retained.key?(key)
+
+                  limit -= groups.fetch(key).size
+                  break if limit.negative?
+
+                  retained[key] = true
+                end
+                history.select { |item| retained.key?(item[:attempt_id] || item[:id]) }
+              end
+
+              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **)
                 raise ArgumentError, 'invalid pursuit owner or state' unless valid?(snapshot: snapshot)
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
@@ -46,9 +67,11 @@ module Legion
                 @goal_settings = Legion::Extensions::Agentic::Executive.settings[:goal_management]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: @goal_settings)
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
+                @held_ids = held_ids
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
                 @changed = reconcile
+                @changed = true if snapshot && snapshot[:graded] != @state[:graded]
                 reason = if event
                            receive(event)
                          elsif selection
@@ -58,6 +81,17 @@ module Legion
                          else
                            :review
                          end
+                if @changed
+                  trim_grades
+                  reconcile_references
+                end
+                log_review(reason)
+                result(reason)
+              end
+
+              private
+
+              def log_review(reason)
                 if reason == :invalid_event
                   log.warn '[executive] action=pursuit status=rejected reason=invalid_event'
                 elsif reason != :review
@@ -66,10 +100,7 @@ module Legion
                     "[executive] action=pursuit status=#{status} changed=#{@changed}"
                   end
                 end
-                result(reason)
               end
-
-              private
 
               def copy(value)
                 json_load(json_dump(value))
@@ -133,10 +164,20 @@ module Legion
                 eligible = @facts.keys.map { |id| retirement_key(id) }
                 pruned = @state[:retired].select! { |key| eligible.include?(key) }
                 changed = !pruned.nil?
+                graded.select! { |group| reconcile_grade(group) }
                 @state[:goals].dup.each do |goal|
                   fact = @facts[goal[:need_id]]
-                  if !fact || goal[:source] != fingerprint(fact) || !(goal[:evidence_ids] - fact[:evidence_ids]).empty?
+                  if !fact || goal[:source] != fingerprint(fact)
                     @state[:goals].delete(goal)
+                    changed = true
+                  elsif (goal[:evidence_ids] - fact[:evidence_ids]).any?
+                    if renewed_judgment?(goal, fact)
+                      goal[:explicit_need] = true
+                      goal[:evidence_ids] = fact[:evidence_ids]
+                      retire_work(goal)
+                    else
+                      @state[:goals].delete(goal)
+                    end
                     changed = true
                   elsif goal[:seal] && !grounded?(goal, goal[:review])
                     goal[:stage] == 'closed' ? remove(goal) : @state[:goals].delete(goal)
@@ -187,8 +228,9 @@ module Legion
 
               def needs
                 return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= @goal_settings[:max_waiting]
+                return [] if at_capacity? && !retirable
 
-                used = @state[:goals].map { |goal| goal[:source] }
+                used = (@state[:goals] + graded).map { |goal| goal[:source] }
                 @facts.values.select { |fact| supported?(fact) }
                       .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
                       .uniq { |fact| fingerprint(fact) }
@@ -211,38 +253,43 @@ module Legion
                 return :abstained unless selection.is_a?(Hash) && selection[:status].to_s == 'chosen' && owner_matches?(selection)
 
                 need = needs.find { |entry| entry[:id] == selection[:need_id] }
-                return :stale_selection unless need && eligible_selection?(need, selection)
+                events = history
+                return :stale_selection unless need && eligible_selection?(need, selection, events)
 
-                make_room
+                basis, outcomes = selection_basis(selection, events)
+                retire_work(retirable) if at_capacity?
                 @state[:sequence] += 1
                 record = {
                   id: goal_id(need[:id], @state[:sequence]), number: @state[:sequence], need_id: need[:id],
                   focus: need[:focus], source: fingerprint(@facts.fetch(need[:id])), evidence_ids: need[:evidence_ids],
-                  approach: selection[:approach], basis: reason_for(selection), status: 'active', stage: 'plan', attempts: 0, revision: 1,
+                  approach: selection[:approach], basis: basis, status: 'active', stage: 'plan', attempts: 0, revision: 1,
                   failures: 0, replans: 0, receipts: [], history: []
                 }
+                record[:explicit_need] = true if need[:explicit]
+                record[:outcome_ids] = outcomes if outcomes.any?
                 bind_preferences(record, @facts.fetch(need[:id]))
                 @state[:goals] << record
                 @changed = true
                 :adopted
               end
 
-              def eligible_selection?(need, selection)
+              def eligible_selection?(need, selection, events)
+                return false if @held_ids.include?(need[:id])
                 return false unless need[:options].include?(selection[:approach])
                 return false if selection.key?(:scope) && selection[:scope] != @scope
                 return false unless %i[domain focus evidence_ids].all? { |k| need[k] == selection[k] }
 
                 refs = selection.fetch(:outcome_ids, [])
-                ids?(refs, 128) && (refs - history.map { |item| item[:id] }).empty?
+                ids?(refs, Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_HISTORY) &&
+                  (refs - events.map { |item| item[:id] }).empty?
               end
 
-              def make_room
-                return if @state[:goals].size < Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
+              def at_capacity?
+                @state[:goals].size >= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
+              end
 
-                oldest = @state[:goals].find { |entry| entry[:stage] == 'closed' }
-                raise RangeError, 'no private pursuit slots available' unless oldest
-
-                remove(oldest)
+              def retirable
+                @state[:goals].find { |entry| entry[:stage] == 'closed' && !held?(entry) }
               end
 
               def remove(goal)
@@ -277,10 +324,9 @@ module Legion
                 return :invalid_event if event.key?(:scope) && event[:scope] != @scope
 
                 goal = @state[:goals].find { |entry| entry[:id] == event[:goal_id] }
-                return :stale_event unless goal
-
                 receipt = digest([@scope, 'event', event[:id]])
-                return :duplicate if @state[:goals].any? { |record| record[:receipts].include?(receipt) }
+                return :duplicate if (@state[:goals] + graded).any? { |record| record[:receipts].include?(receipt) }
+                return remove_grade(event) unless goal
 
                 return feedback(goal, event, receipt) if event[:stage].to_s == 'feedback'
                 return :stale_event unless goal[:status] == 'active' && permitted_step?(goal)
@@ -419,24 +465,11 @@ module Legion
                 goal[:history] << { kind: kind, attempt_id: attempt.fetch(:id), id: receipt, order: @state[:sequence], success: success }
               end
 
-              def history
-                events = @state[:goals].flat_map do |goal|
-                  goal[:history].map do |event|
-                    if event[:kind] == 'attempt'
-                      event.merge(scope: @scope, domain: @state[:domain], focus: goal[:focus], need_id: goal[:need_id], approach: goal[:approach])
-                    else
-                      event.merge(scope: @scope, source: event[:kind] == 'benefit' ? 'human' : 'verified')
-                    end
-                  end
-                end
-                events.sort_by { |item| item[:order] }.map { |item| item.except(:order) }
-              end
-
-              def describe(goal)
+              def describe(goal, outcomes)
                 fact = @facts.fetch(goal[:need_id])
                 plan = goal[:plan] || {}
                 result = goal.slice(:id, :need_id, :approach, :status, :stage, :attempts, :revision, :replans, :evidence_ids, :outcome)
-                result.merge!(explain(goal))
+                result.merge!(explain(goal, outcomes))
                 result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,
                               objective: plan[:objective] || "Prepare a private #{goal[:approach].tr('_', ' ')} for #{fact[:topic]}.",
                               benefit: plan[:benefit] || fact[:value])
@@ -450,8 +483,10 @@ module Legion
 
               def result(reason)
                 current = active
-                values = { snapshot: @state, goals: @state[:goals].map { |goal| describe(goal) }, history: history, needs: needs,
-                           selected: current && describe(current), next_step: current && next_step(current) }
+                events = history
+                outcomes = events.to_h { |event| [event[:id], event] }
+                values = { snapshot: @state, goals: @state[:goals].map { |goal| describe(goal, outcomes) }, history: events, needs: needs,
+                           selected: current && describe(current, outcomes), next_step: current && next_step(current) }
                 copy(values).merge(changed: @changed, reason: reason)
               end
             end

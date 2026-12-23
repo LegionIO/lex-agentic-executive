@@ -6,6 +6,8 @@
 - Give a scheduled initiative an optional research conversation before drafting. Each choice can inspect a Knowledge passage, query Apollo, ask Plexus for a bounded second opinion or stop. The host supplies the current owner's MCP session. The job checks its lease, grants and settings between turns.
 - Carry earlier choices and observations through the native structured model conversation. Keep source references with the exact accepted draft across restarts. Surface them on a verified goal and remove them with the underlying work.
 - Accept one related technical question from the host as a research lead. It carries no authority or evidence credit.
+- Retain compact scoped attempts, checks and human ratings after closed goals leave the working list. Keep the outcome IDs behind each selection, enforce withdrawal and support checks, and accept erasure by original goal ID. Configure the recall limit through `goal_management.max_prior_grades`.
+- Expose validated release observation IDs so a host can identify previously checked inputs before scheduling a comparison.
 
 ### Fixed
 - Let Mind Growth inspect the installed extension inventory. Use its measured outcomes for safety reviews and keep the goal open when no measurements are available.
@@ -16,6 +18,8 @@
 - Count only Memory's qualifying support IDs for an inferred initiative and Self's selection. Preserve older evidence lists and the complete withdrawal history.
 - Record an exhausted idle budget, a stale wake or an empty preparation as `task.skipped` on tracked goal jobs. Preserve direct-call dispositions and keep actual provider failures distinct.
 - Pass the original Compass and Disengagement argument errors to the framework handler so its warning has the same message as the runner response and the original helper backtrace.
+- Run each distinct research operation once per argument set. Retain both Knowledge and Apollo receipts when a shared source ID and digest identify a single observation.
+- Preserve a direct rating when Memory refreshes the same explicit need. Withhold paused history from new choices and remove old references after correction or erasure.
 
 ## [0.2.8] - 2026-12-22
 

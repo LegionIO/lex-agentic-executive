@@ -270,6 +270,27 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
       expect(requests.first[:input][:available]).not_to include(report)
       expect(calls).to be_empty
     end
+
+    it 'calls a no-argument report once even when a later question is worded differently' do
+      claim[:technical_target] = target
+      payloads[report] = { success: true, workflow_outcomes_1h: [] }
+      choices[1] = { action: report, question: 'Which recent deliveries succeeded?' }
+      cycle.call
+      expect(calls.map { |packet| packet[:params] }).to eq([{ name: report, arguments: {} }])
+      expect(requests[1][:input][:available]).to include(notes, apollo)
+      expect(requests[1][:input][:available]).not_to include(report)
+      expect(requests.last[:input][:observation][:status]).to eq('no_evidence')
+    end
+
+    it 'moves to drafting when the sole granted operation has already run' do
+      claim[:technical_target] = target
+      names.replace([report])
+      row = { synapse_id: 14, runner: target[:runner_class], function: 'send_item', signals: 1, outcomes: { success: 1 } }
+      payloads[report] = { success: true, workflow_outcomes_1h: [row] }
+      cycle.call
+      expect(requests.map { |row| row[:input][:stage] }).to eq(%w[research work])
+      expect(steps.first[:research].first[:sources]).to contain_exactly(include(id: 14))
+    end
   end
 
   it 'preserves disagreement by withholding a review when only one seat fits' do
@@ -285,6 +306,23 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(calls.size).to eq(1)
     expect(requests.last[:input][:observation][:sources].first[:id]).to eq(52)
+  end
+
+  it 'allows a different query to the same source' do
+    choices[1] = { action: notes, question: 'Which release notes contain a follow-up measurement?' }
+    choices[2] = { action: 'done', question: '' }
+    expected = choices.first(2).map { |choice| { name: notes, arguments: { question: choice[:question] } } }
+    cycle.call
+    expect(calls.map { |packet| packet[:params] }).to eq(expected)
+  end
+
+  it 'keeps both receipts and tells the writer to count a shared passage once' do
+    payloads[apollo][:entries] = [payloads[notes][:sources].first.slice(:id, :content)]
+    choices[2] = { action: 'done', question: '' }
+    cycle.call
+    expect(steps.first[:research].map { |call| call[:tool] }).to eq([notes, apollo])
+    expect(steps.first[:research].map { |call| call[:sources] }.uniq.size).to eq(1)
+    expect(requests.last[:system]).to include('same source identifier and content digest', 'one observation')
   end
 
   it 'keeps a failed lookup, an acknowledgement and an unfinished review out of evidence' do

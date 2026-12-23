@@ -17,24 +17,27 @@ module Legion
               MAX_GOALS = 16
               MAX_FACTS = 128
               MAX_ATTEMPTS = 12
+              MAX_HISTORY = 128
               HEX = /\A[0-9a-f]{64}\z/
               TOKEN = /\A[a-z][a-z0-9_.-]{0,63}\z/
               REFERENCE = /\A[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\z/
               KEYS = %i[id number need_id focus source evidence_ids approach status stage attempts revision failures replans receipts history
-                        plan draft review note retry_reason seal outcome constraint_ids constraint_marks constraint_signature basis redacted].freeze
+                        plan draft review note retry_reason seal outcome constraint_ids constraint_marks constraint_signature
+                        basis redacted outcome_ids explicit_need].freeze
+              GRADED_KEYS = %i[id number need_id focus source evidence_ids approach receipts history outcome explicit_need constraint_ids constraint_marks].freeze
 
               def valid?(snapshot:, **)
                 return false unless @scope
                 return true if snapshot.nil?
                 return false unless valid_context?(snapshot)
 
-                valid_goals?(snapshot[:goals], snapshot[:sequence], snapshot[:retired])
+                valid_goals?(snapshot[:goals], snapshot[:sequence], snapshot[:retired]) && valid_grades?(snapshot)
               end
 
               private
 
               def valid_context?(snapshot)
-                return false unless snapshot.is_a?(Hash) && snapshot.size == 6 && snapshot[:scope] == @scope && snapshot[:version] == 1
+                return false unless snapshot.is_a?(Hash) && snapshot.except(:graded).size == 6 && snapshot[:scope] == @scope && snapshot[:version] == 1
                 return false unless token?(snapshot[:domain]) && integer?(snapshot[:sequence], 0, (1 << 63) - 1)
 
                 ids?(snapshot[:retired], MAX_FACTS)
@@ -46,6 +49,62 @@ module Legion
                 rows.count { |goal| goal[:status] == 'active' } <= 1 &&
                   %i[id need_id source].all? { |field| rows.uniq { |goal| goal[field] }.size == rows.size } &&
                   rows.none? { |goal| retired.include?(retirement_key(goal[:need_id])) }
+              end
+
+              def valid_grades?(snapshot)
+                records = snapshot.fetch(:graded, [])
+                return false unless records.is_a?(Array) && records.size <= MAX_GOALS
+                return false unless records.all? { |row| valid_grade_group?(row, snapshot[:sequence]) && snapshot[:retired].include?(retirement_key(row[:need_id])) }
+
+                all = records + snapshot[:goals]
+                return false unless all.uniq { |row| row[:need_id] }.size == all.size
+
+                receipts = all.flat_map { |row| row[:receipts] }
+                return false unless receipts.uniq.size == receipts.size
+
+                valid_outcomes?(all.flat_map { |row| row[:history] }, snapshot[:goals])
+              end
+
+              def valid_outcomes?(events, goals)
+                return false unless ids?(events.map { |row| row[:id] }, MAX_HISTORY)
+                return false unless events.uniq { |row| row[:order] }.size == events.size
+
+                outcomes = events.reject { |row| row[:kind] == 'attempt' }.to_h { |row| [row[:id], row[:order]] }
+                goals.all? do |goal|
+                  refs = goal.fetch(:outcome_ids, [])
+                  ids?(refs, MAX_HISTORY) && refs.all? { |id| outcomes.key?(id) && outcomes[id] < goal[:number] }
+                end
+              end
+
+              def valid_grade_group?(row, sequence)
+                return false unless row.is_a?(Hash) && (row.keys - GRADED_KEYS).empty? && valid_origin?(row, sequence)
+                return false unless ids?(row[:receipts], MAX_ATTEMPTS + 1) && valid_history?(row, sequence)
+
+                events = row[:history]
+                return false if events.empty? || row[:receipts].size < events.size + events.count { |event| event[:kind] == 'attempt' }
+                return false if row.key?(:outcome) && !%w[helpful unhelpful resolved].include?(row[:outcome])
+
+                valid_basis?(row) && scoped_attempts?(row)
+              end
+
+              # A linked set of checks from a different goal is still invalid.
+              # Reconstruct each work ID from this goal's acknowledged revisions.
+              def scoped_attempts?(group)
+                receipts = group[:receipts]
+                previous = 1
+                group[:history].each do |event|
+                  position = if event[:kind] == 'attempt'
+                               ((previous + 1)..receipts.length).find do |revision|
+                                 attempt_id({ id: group[:id], stage: 'work', revision: revision }) == event[:id]
+                               end
+                             else
+                               receipts.index(event[:id]) + 1
+                             end
+                  return false unless position && position > previous
+
+                  previous = position
+                end
+                true
               end
 
               def digest(parts)
@@ -103,14 +162,20 @@ module Legion
 
               def valid_goal?(goal, sequence)
                 return false unless goal.is_a?(Hash) && (goal.keys - KEYS).empty?
+                return false unless valid_origin?(goal, sequence)
+
+                valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) && valid_schedule?(goal)
+              end
+
+              def valid_origin?(goal, sequence)
                 return false unless integer?(goal[:number], 1, sequence) && %i[need_id focus source].all? { |k| digest?(goal[k]) }
                 return false unless goal[:id] == goal_id(goal[:need_id], goal[:number])
+                return false if goal.key?(:explicit_need) && goal[:explicit_need] != true
 
                 choices = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit::APPROACHES.values
                 return false unless choices.any? { |options| options.include?(goal[:approach]) }
-                return false unless ids?(goal[:evidence_ids], 64) && goal[:evidence_ids].any?
 
-                valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) && valid_schedule?(goal)
+                ids?(goal[:evidence_ids], 64) && goal[:evidence_ids].any?
               end
 
               def valid_basis?(goal)

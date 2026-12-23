@@ -110,6 +110,7 @@ For example, this configuration requires three observations and pauses new work 
 | `min_support` | 2 | Require 2 to 8 independent observations for goals without a standing preference. |
 | `max_open` | 16 | Pause new inferred goals at 1 to 16 open agenda entries. Existing goals and explicit preferences retain the fixed 16-entry storage capacity. |
 | `max_closed` | 16 | Show the latest 1 to 16 closed agenda entries. |
+| `max_prior_grades` | 16 | Consider 0 to 16 earlier goal histories after the original work leaves the list. Set to 0 to use only current goals. Changing this limit does not erase feedback. |
 | `max_evidence` | 8 | Count and show 2 to 8 evidence IDs per agenda goal, keeping the first ID and most recent observations. Must cover `min_support`. |
 | `min_explicit_confidence`, `min_inferred_confidence` | 0.8, 0.7 | Minimum confidence to propose or advance a need or opportunity. Operators can raise each threshold up to 1. |
 | `min_inferred_evidence` | 2 | Require 2 to 64 distinct qualifying votes for inferred work. |
@@ -201,6 +202,12 @@ A scheduled draft can start with a Knowledge lookup. The next decision might
 ask Apollo about one observation from the document, then ask Plexus to check
 a particular claim. Each choice sees earlier questions and returned evidence.
 The model can stop as soon as it has enough information.
+
+Executive compares each operation and its actual arguments to earlier
+calls in the same job. Synapse takes no arguments, so the report appears
+only until its first use. Knowledge and Apollo may both return the same
+passage. When the source ID and digest match, the writer is instructed
+to count one observation and keep both references.
 
 The host passes an optional `research:` callback with the admitted operation.
 It resolves the current owner and worker and returns a scoped LegionIO MCP
@@ -314,6 +321,11 @@ per list or flat record. Field names may use letters, digits, dots, underscores
 and hyphens, start with a letter or underscore, and contain up to 64 characters.
 Repeated field observations or extra verdict fields invalidate the document.
 
+`ReleaseCheck.observation_ids(document:, focus:)` gives the host the same
+ordered IDs that the comparison uses. It returns an empty list for an invalid
+document. A caller can identify earlier or partially overlapping observations
+without running either comparison or awarding credit.
+
 The job runs the preferred method first when one is available, then evaluates
 the alternative against the same observations. The host rechecks permissions
 and the selected goal before recording fresh evidence. `status: :checked` means
@@ -342,6 +354,29 @@ another goal.
 Model field lengths count Unicode code points. By default the title can contain 3–160 characters and the body 24–3,500 characters. To fit the answer channel, the body must also fit 3,500 UTF-8 bytes, and the title, one newline and body must fit 4,096 UTF-8 bytes together. Oversized work is returned for revision without clipping the text.
 
 The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
+
+### Learning after a goal leaves the list
+
+Suppose the owner rates a checklist unhelpful. After 15 other closures,
+the next goal can displace that checklist. The old draft, plan, tool
+results and instructions leave the working list. Self can still consider
+the attempted approach, what passed verification and the owner's actual
+rating. A blocked attempt with no assessment records only that the approach
+was tried. The selected goal's `outcome_ids` link its explanation to the
+checks and ratings used in that choice.
+
+The snapshot stores up to 16 earlier histories and 128 total events
+including work still on the list. It drops the oldest complete history
+when space runs out. A caller with a lower input budget can use
+`Helpers::Pursuit.bounded_history(history:, limit:)` to read whole attempts
+in order, including delayed ratings. Older snapshots load without this
+history. Feedback already discarded by an earlier version cannot be recovered.
+
+A pending or suspended removal withholds the affected history. An explicit
+rating can survive a refresh of the same explicit Memory need when its ID
+and source fingerprint still match. Changing or removing the need clears
+the associated history and its references in later explanations. The owner
+can also forget a retained rating using the original goal ID.
 
 ### Shaping work for one person
 

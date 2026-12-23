@@ -20,20 +20,26 @@ module Legion
               include Legion::JSON::Helper
               include Legion::Logging::Helper
 
-              # The v1 format fits one atomic batch of at most 128 receipts.
-              # Neither an expected verdict nor an executable instruction is input.
               def valid?(document:, focus:, **)
-                return false unless FOCI.include?(focus) && document.is_a?(Hash)
-                return false unless document.size == 3 && document[:task] == 'release_review' && document[:focus] == focus
+                observation_ids(document: document, focus: focus).any?
+              end
+
+              # The host can check for fresh observations before admitting the job.
+              # The v1 format fits one atomic batch of at most 128 receipts.
+              def observation_ids(document:, focus:, **)
+                return [] unless FOCI.include?(focus) && document.is_a?(Hash)
+                return [] unless document.size == 3 && document[:task] == 'release_review' && document[:focus] == focus
 
                 trials = document[:trials]
-                return false unless trials.is_a?(Array) && trials.size.between?(1, 64) && trials.all? { |trial| valid_trial?(trial) }
+                return [] unless trials.is_a?(Array) && trials.size.between?(1, 64) && trials.all? { |trial| valid_trial?(trial) }
 
-                trials.uniq { |trial| observation_id(trial) }.size == trials.size
+                ids = trials.map { |trial| observation_id(trial) }
+                ids.uniq.size == ids.size ? ids.freeze : []
               end
 
               def measure(document:, focus:, preferred: nil, **)
-                unless valid?(document: document, focus: focus)
+                ids = observation_ids(document: document, focus: focus)
+                if ids.empty?
                   log.warn '[executive] action=measure status=rejected reason=invalid_document'
                   return []
                 end
@@ -46,8 +52,8 @@ module Legion
                 # the same observation. A tie cannot manufacture a preference.
                 order = preferred ? [preferred] | METHODS : METHODS
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-                results = document[:trials].flat_map do |trial|
-                  id = observation_id(trial)
+                results = document[:trials].each_with_index.flat_map do |trial, index|
+                  id = ids.fetch(index)
                   required = trial.fetch(:required).sort
                   fixture = trial.fetch(:fixture).transform_keys(&:to_s)
                   observed = required - trial.fetch(:observed).keys.map(&:to_s)

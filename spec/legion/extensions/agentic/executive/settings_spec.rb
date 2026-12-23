@@ -28,7 +28,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive, '.settings' do
     [nil, 2, { base_priority: nil }, { base_priority: { rest: 0.5 } }, { base_priority: { skill_gap: Float::NAN } },
      { min_support: 1 }, { min_support: 9 }, { support_boost: Float::INFINITY }, { explicit_priority: -1 },
      { min_inferred_confidence: 0.5 }, { min_explicit_confidence: 1.1 }, { min_inferred_evidence: 1 },
-     { max_waiting: 17 }, { candidate_limit: 33 }, { attempt_limit: 13 }, { attempt_limit: 2 }, { retry_seconds: 0 },
+     { max_prior_grades: -1 }, { max_prior_grades: 17 }, { max_waiting: 17 }, { candidate_limit: 33 },
+     { attempt_limit: 13 }, { attempt_limit: 2 }, { retry_seconds: 0 },
      { stop_words: nil }, { stop_words: [''] }, { stop_words: ['x' * 65] }, { stop_words: [12] }].each do |invalid|
       Legion::Settings.with_overlay(extensions: { agentic: { executive: { goal_management: invalid } } }) do
         expect { review }.to raise_error(ArgumentError, /goal_management/)

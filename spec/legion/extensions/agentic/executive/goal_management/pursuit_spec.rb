@@ -760,6 +760,183 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     end
   end
 
+  describe 'learning after closed work leaves the goal list' do
+    include_context 'with Executive goal settings'
+
+    let(:rated) { feedback(current: ready, outcome: 'unhelpful') }
+    let(:grade_ids) { rated[:history].drop(1).map { |record| record[:id] } }
+    let(:filled) do
+      (2..16).reduce(rated) do |previous, number|
+        active = add_item(previous, number)
+        feedback(current: active, outcome: 'resolved', id: "resolved-#{number}", goal_id: active[:selected][:id])
+      end
+    end
+    let(:rolled) { add_item(filled, 17, approach: 'draft', reason: 'human_benefit', outcome_ids: grade_ids) }
+
+    def add_item(current, number, **choice)
+      facts << fact.merge(id: format('%064x', number), value: "#{fact[:value]} grupo #{number}", evidence_ids: [format('%064x', number + 100)])
+      select_need(current: current, **choice)
+    end
+
+    it 'preserves graded evidence and its selection references across the seventeenth adoption and restart' do
+      previous = filled[:snapshot]
+      expect(previous).not_to have_key(:graded)
+      expect(valid_context?(snapshot: previous)).to be(true)
+      restored = run_review(current: rolled)
+      expect(restored[:goals].size).to eq(16)
+      expect(restored[:goals].map { |goal| goal[:id] }).not_to include(rated[:goals].first[:id])
+      expect(restored[:history]).to eq(rated[:history])
+      expect(restored[:selected]).to include(approach: 'draft', outcome_ids: grade_ids, why: a_string_including('feedback'))
+      expect(restored[:changed]).to be(false)
+      expect(Legion::JSON.dump(restored[:snapshot][:graded])).not_to include(artifact[:body], plan[:objective], fact[:value], fact[:topic])
+      expect(Legion::JSON.dump(described_class.pursuit_request(step: restored[:next_step]))).not_to include(*grade_ids)
+      expect(previous).not_to have_key(:graded)
+    end
+
+    it 'removes the retained grade, explanation and causal references on owner erasure without reopening the retired goal' do
+      current = rolled
+      id = rated[:goals].first[:id]
+      refused = feedback(current: current, outcome: 'forgotten', goal_id: id, source: 'model')
+      expect(refused).to include(changed: false, history: rated[:history])
+      result = feedback(current: current, outcome: 'forgotten', goal_id: id)
+      expect(result).to include(changed: true, reason: :forgotten, history: [])
+      expect(result[:selected][:why]).not_to include('feedback')
+      expect(result[:selected]).not_to have_key(:outcome_ids)
+      expect(result[:snapshot]).not_to have_key(:graded)
+      expect(Legion::JSON.dump(result)).not_to include(*grade_ids)
+      remaining = run_review(current: result)
+      expect(remaining).to include(changed: false)
+      expect(remaining[:next_step]).to eq(current[:next_step])
+    end
+
+    it 'retracts a retired lesson on source removal or correction' do
+      current = rolled
+      [facts.drop(1), [fact.merge(value: 'Changed')] + facts.drop(1), [fact.merge(revoked: true)] + facts.drop(1)].each do |replacement|
+        revised = run_review(current: current, facts: replacement)
+        expect(revised).to include(changed: true, history: [])
+        expect(revised[:snapshot]).not_to have_key(:graded)
+        expect(revised[:selected]).not_to have_key(:outcome_ids)
+        expect(valid_context?(snapshot: revised[:snapshot])).to be(true)
+      end
+    end
+
+    it 'keeps the judgment but no draft when Memory rotates the supporting observations of the same explicit need' do
+      newer = fact.merge(evidence_ids: ['8' * 64])
+      current = feedback(current: ready, outcome: 'helpful')
+      result = run_review(current: current, facts: [newer])
+      expect(result).to include(goals: [], history: current[:history], needs: [])
+      expect(Legion::JSON.dump(result)).not_to include(artifact[:body], fact[:evidence_ids].first)
+      expect(run_review(current: result, facts: [newer.merge(id: '6' * 64)])[:history]).to be_empty
+      expect(run_review(current: ready, facts: [newer])).to include(goals: [], history: [])
+      older = restart(value: current)
+      older[:snapshot][:goals].first.delete(:explicit_need)
+      expect(run_review(current: older, facts: [newer])).to include(goals: [], history: current[:history], needs: [])
+      expect(run_review(current: result, facts: [newer.merge(evidence_ids: ['7' * 64])])[:history]).to eq(current[:history])
+    end
+
+    it 'trims entire retired histories as checks and grades arrive at the wire limit' do
+      current = nil
+      (1..27).each do |number|
+        current = number == 1 ? select_need : add_item(current, number)
+        id = current[:selected][:id]
+        [plan, artifact, negative, plan, artifact, positive].each { |result| current = step(current: current, data: result) }
+        current = feedback(current: current, goal_id: id, id: "grade-#{number}", outcome: 'helpful')
+      end
+      expect(valid_context?(snapshot: current[:snapshot])).to be(true)
+      expect(current[:goals].size).to eq(16)
+      expect(current[:history].size).to eq(125)
+      expect(current[:history].each_slice(5).map { |group| group.map { |event| event[:kind] } }.uniq).to eq([%w[attempt check attempt check benefit]])
+      expect(current[:snapshot][:graded].first[:need_id]).to eq(facts[2][:id])
+      expect(run_review(current: current, facts: [])).to include(goals: [], history: [])
+    end
+
+    it 'accepts older selection references to attempts without treating them as measurements' do
+      prior = rated[:history].first.fetch(:id)
+      decision = add_item(rated, 2, reason: 'human_benefit', outcome_ids: [prior])
+      expect(decision[:reason]).to eq(:adopted)
+      expect(decision[:selected]).not_to have_key(:outcome_ids)
+      expect(decision[:selected][:why]).not_to include('feedback')
+      expect(valid_context?(snapshot: decision[:snapshot])).to be(true)
+    end
+
+    context 'when verification was blocked without a judgment' do
+      let(:rated) { step(current: step(current: drafted, data: nil), data: nil) }
+
+      it 'remembers a tried approach without fabricating a grade' do
+        next_goal = add_item(filled, 17)
+        restored = run_review(current: next_goal)
+        expect(restored[:history]).to contain_exactly(include(kind: 'attempt', approach: 'checklist'))
+        expect(restored[:selected]).not_to have_key(:outcome_ids)
+        expect(Legion::JSON.dump(restored[:snapshot][:graded])).not_to include(artifact[:body])
+      end
+    end
+
+    it 'keeps a held grade unavailable until the hold ends or the original ID is forgotten' do
+      old_id = rated[:goals].first[:id]
+      context = { key: 'global', preferences: [], pursuit: rolled[:snapshot], suspended_removals: [old_id] }
+      initiative = described_class::Initiative.new(
+        owner: owner, scope: owner[:generation], context: context, knowledge: -> { { facts: facts, hypotheses: [] } },
+        budget: nil, selector: nil, imprint: nil
+      )
+      held = initiative.reconcile!
+      expect(context[:suspended_removals]).to eq([old_id])
+      expect(held[:history]).to be_empty
+      expect(held[:selected]).not_to have_key(:outcome_ids)
+      expect(initiative.record_feedback(goal_id: old_id, outcome: 'cancelled', token: 'deny')).to include(reason: :confirmation_required)
+      context[:suspended_removals].clear
+      expect(initiative.reconcile![:history]).to eq(rated[:history])
+      context[:pending_removals] = [old_id]
+      expect(initiative.record_feedback(goal_id: old_id, outcome: 'forgotten', token: 'erase', select_next: false)).to include(recorded: true)
+      expect(context[:pending_removals]).to be_empty
+      expect(context[:pursuit]).not_to have_key(:graded)
+      expect(initiative.reconcile![:history]).to be_empty
+    end
+
+    it 'uses the learning limit independently of agenda display limits without discarding receipts' do
+      current = rolled
+      policy[:max_closed] = 1
+      policy[:max_prior_grades] = 0
+      suppressed = run_review(current: current)
+      expect(suppressed).to include(changed: false, history: [], snapshot: current[:snapshot])
+      expect(suppressed[:selected]).not_to have_key(:outcome_ids)
+      expect(suppressed[:selected][:why]).not_to include('feedback')
+      policy[:max_prior_grades] = 1
+      expect(run_review(current: suppressed)[:history]).to eq(rated[:history])
+    end
+
+    it 'checks the scope, grade links, order, typed fields and references on restore' do
+      saved = rolled[:snapshot]
+      grade = saved[:graded].first
+      expect(valid_context?(snapshot: saved)).to be(true)
+      expect(valid_context?(snapshot: saved, generation: '9' * 64)).to be(false)
+      expect(valid_context?(snapshot: saved.merge(retired: []))).to be(false)
+      expect(valid_context?(snapshot: saved.merge(graded: [grade, grade]))).to be(false)
+      [grade.merge(id: '0' * 64), grade.merge(history: []), grade.merge(history: grade[:history].reverse),
+       grade.merge(draft: artifact), grade.merge(outcome: 'helpful'), grade.merge(evidence_ids: [])].each do |invalid|
+        expect(valid_context?(snapshot: saved.merge(graded: [invalid]))).to be(false)
+      end
+      forged = restart(value: saved)
+      forged[:goals].last[:outcome_ids] = ['9' * 64]
+      expect(valid_context?(snapshot: forged)).to be(false)
+      transferred = restart(value: saved)
+      attempt, *grades = transferred[:graded].first[:history]
+      attempt[:id] = '9' * 64
+      grades.each { |entry| entry[:attempt_id] = attempt[:id] }
+      expect(valid_context?(snapshot: transferred)).to be(false)
+    end
+
+    it 'limits chronological history in whole attempts even when a later vote refers to an older attempt' do
+      history = rated[:history]
+      extra = history.first(2).map { |row| row.merge(id: "#{row[:id]}-next") }
+      extra.last[:attempt_id] = extra.first[:id]
+      combined = history.first(2) + extra + [history.last]
+      planner = described_class::Helpers::Pursuit
+      expect(planner.bounded_history(history: combined, limit: 3)).to eq(history)
+      expect(planner.bounded_history(history: combined, limit: 2)).to be_empty
+      expect(planner.bounded_history(history: combined, limit: 5)).to eq(combined)
+    end
+  end
+
   describe 'feedback and source lifecycle' do
     it 'returns only a blocked need to Self for a distinct attempt on explicit human retry' do
       failed = step(current: step(current: drafted, data: nil), data: nil)

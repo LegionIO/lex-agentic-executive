@@ -113,6 +113,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(debits.map { |row| row[:event] }).to eq(%i[reserve finish] * 3)
   end
 
+  it 'does not let held prior ratings influence a new selection, and restores the vote when released' do
+    initiative.select_work
+    id = initiative.goals.first[:id]
+    [plan, draft, verdict].each_with_index do |result, index|
+      claim = work.reserve_work(now: 100 + index)
+      work.finish_work(now: 100 + index, claim: claim, response: { success: true, data: result })
+    end
+    initiative.record_feedback(goal_id: id, outcome: 'unhelpful', token: 'score', select_next: false)
+    facts << fact.merge(id: 'e' * 64, value: 'Comparar otras muestras')
+    saved = Legion::JSON.dump(context)
+    %i[pending_removals suspended_removals].each do |hold|
+      [id, fact[:id]].each do |reference|
+        copy = Legion::JSON.load(saved).merge(hold => [reference])
+        partnership(store: store, state: state, context: copy).select_work
+        expect(choices.last[:history]).to be_empty
+        expect(copy[hold]).to eq([reference])
+      end
+    end
+    initiative.select_work
+    expect(choices.last[:history].map { |event| event[:kind] }).to eq(%w[attempt check benefit])
+  end
+
   describe 'research receipts' do
     let(:sources) { [{ id: 42, digest: Digest::SHA256.hexdigest('source') }] }
     let(:references) { [{ id: 'b' * 64, tool: Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE, sources: sources }] }

@@ -108,6 +108,7 @@ module Legion
               return { recorded: false, reason: :unknown_goal } unless @context[:pursuit] && GOAL_OUTCOMES.include?(outcome)
 
               goal = goals.find { |entry| entry[:id] == goal_id }
+              goal ||= @context[:pursuit].fetch(:graded, []).find { |entry| entry[:id] == goal_id }
               return { recorded: false, reason: :confirmation_required } if paused?(goal: goal) && outcome != 'forgotten'
 
               event = { stage: 'feedback', goal_id: goal_id, outcome: outcome, id: token }
@@ -229,7 +230,8 @@ module Legion
             def review(selection: nil, event: nil)
               @planner.review(
                 domain: 'general', facts: @knowledge.call[:facts], snapshot: @context[:pursuit],
-                constraints: constraints, selection: selection, event: event
+                constraints: constraints, selection: selection, event: event,
+                held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals])
               )
             end
 
@@ -258,7 +260,7 @@ module Legion
             end
 
             def prune_withdrawals(result)
-              ids = (@knowledge.call.values_at(:facts, :hypotheses).flatten + result[:goals]).map { |row| row[:id] }
+              ids = (@knowledge.call.values_at(:facts, :hypotheses).flatten + result[:goals] + result[:snapshot].fetch(:graded, [])).map { |row| row[:id] }
               @context[:pending_removals]&.select! { |id| ids.include?(id) }
               @context[:suspended_removals]&.select! { |id| ids.include?(id) }
             end

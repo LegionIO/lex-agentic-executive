@@ -70,6 +70,7 @@ module Legion
               min_support:             2,
               max_open:                16,
               max_closed:              16,
+              max_prior_grades:        16,
               max_evidence:            8,
               **EVIDENCE_FLOORS,
               max_waiting:             4,
@@ -78,8 +79,7 @@ module Legion
               retry_seconds:           60,
               research:                {
                 enabled: true, tools: { knowledge: true, apollo: true, plexus: true, synapse: true }, max_rounds: 3, max_items: 4,
-                question_characters: 512, max_output_tokens: 384, max_elapsed_seconds: 45,
-                evidence_bytes: 65_536, plexus_turns: 2
+                question_characters: 512, max_output_tokens: 384, max_elapsed_seconds: 45, evidence_bytes: 65_536, plexus_turns: 2
               },
               prompt:                  PROMPT_CEILINGS.dup,
               stop_words:              GROUNDING_WORDS.dup

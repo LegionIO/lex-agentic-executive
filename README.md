@@ -372,6 +372,10 @@ or a blocked review clears it. The stored review format remains unchanged.
 
 ### Learning after a goal leaves the list
 
+`Initiative#history` returns a copy of the reviewed attempts, checks and
+human ratings available to Self in this scope. A read neither schedules
+work nor writes to the snapshot. Each check or rating names its attempt.
+
 Suppose the owner rates a checklist unhelpful. After 15 other closures,
 the next goal can displace that checklist. The old draft, plan, tool
 results and instructions leave the working list. Self can still consider

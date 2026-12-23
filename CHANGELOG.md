@@ -8,6 +8,7 @@
 - Accept one related technical question from the host as a research lead. It carries no authority or evidence credit.
 - Retain compact scoped attempts, checks and human ratings after closed goals leave the working list. Keep the outcome IDs behind each selection, enforce withdrawal and support checks, and accept erasure by original goal ID. Configure the recall limit through `goal_management.max_prior_grades`.
 - Expose validated release observation IDs so a host can identify previously checked inputs before scheduling a comparison.
+- Let GAIA read the same scoped attempts, checks and human ratings as Self through `Initiative#history`. The read excludes held and withdrawn evidence and leaves the snapshot unchanged.
 - On a host-confirmed specialist availability risk, request an independent verification step in the draft. Require the reviewer to cite that step separately before delivery. Keep the check distinct from an executed measurement.
 
 ### Fixed

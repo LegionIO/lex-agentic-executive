@@ -815,6 +815,34 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(previous).not_to have_key(:graded)
     end
 
+    it 'reads an isolated history from this owner after rollover and omits held or withdrawn judgments' do
+      context = { key: 'global', preferences: [], pursuit: restart(value: rolled[:snapshot]) }
+      before = restart(value: context)
+      options = { owner: owner, context: context, knowledge: -> { { facts: facts, hypotheses: [] } }, budget: nil, selector: nil, imprint: nil }
+      current = described_class::Initiative.new(**options, scope: owner[:generation])
+      events = current.history
+      expect(events).to eq(rated[:history])
+      expect(events.map { |event| event[:kind] }).to eq(%w[attempt check benefit])
+      expect(events.last).to include(source: 'human', success: false, attempt_id: events.first[:id])
+      events.first[:id].replace('modified')
+      events.last[:success] = true
+      events.clear
+      expect(current.history).to eq(rated[:history])
+      expect(context).to eq(before)
+      foreign = described_class::Initiative.new(**options, scope: '9' * 64)
+      expect { foreign.history }.to raise_error(ArgumentError, 'invalid pursuit owner or state')
+      context[:pending_removals] = [fact[:id]]
+      expect(current.history).to be_empty
+      context.delete(:pending_removals)
+      context[:suspended_removals] = [rated[:goals].first[:id]]
+      expect(current.history).to be_empty
+      context.delete(:suspended_removals)
+      expect(current.history).to eq(rated[:history])
+      facts.delete(fact)
+      expect(current.history).to be_empty
+      expect(context).to eq(before)
+    end
+
     it 'removes the retained grade, explanation and causal references on owner erasure without reopening the retired goal' do
       current = rolled
       id = rated[:goals].first[:id]

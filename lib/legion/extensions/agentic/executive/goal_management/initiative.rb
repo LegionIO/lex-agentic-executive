@@ -43,6 +43,8 @@ module Legion
               "#<#{self.class.name}>"
             end
 
+            def history(**) = review.fetch(:history)
+
             def goals(**)
               records = review[:goals]
               receipts = @context[:goal_research]

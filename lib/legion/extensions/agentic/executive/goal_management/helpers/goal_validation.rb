@@ -16,12 +16,30 @@ module Legion
 
                   validate_priorities(values: values)
                   validate_limits(values: values)
+                  validate_research(policy: values[:research])
                   validate_prompt(prompt: values[:prompt])
                   validate_words(words: values[:stop_words])
                   true
                 end
 
                 private
+
+                def validate_research(policy:)
+                  raise ArgumentError, 'goal_management.research.enabled must be boolean' unless policy.is_a?(Hash) && [true, false].include?(policy[:enabled])
+
+                  tools = policy[:tools]
+                  names = Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.keys
+                  unless tools.is_a?(Hash) && tools.size == names.size && (tools.keys - names).empty? && tools.values.all? { |v| [true, false].include?(v) }
+                    raise ArgumentError, 'goal_management.research.tools must specify boolean grants for supported operations'
+                  end
+
+                  %i[max_rounds max_items question_characters max_output_tokens max_elapsed_seconds evidence_bytes plexus_turns].each do |key|
+                    next if policy[key].is_a?(Integer) && policy[key].positive?
+
+                    raise ArgumentError, "goal_management.research.#{key} must be a positive integer"
+                  end
+                  raise ArgumentError, 'goal_management.research.plexus_turns needs at least two turns' if policy[:plexus_turns] < 2
+                end
 
                 def validate_priorities(values:)
                   weights = values[:base_priority]

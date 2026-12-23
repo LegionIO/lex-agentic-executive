@@ -44,8 +44,11 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         expect(described_class.log).to receive(:unknown).with(
           "action=gaia_llm_call source=lex-agentic-executive operation=decompose api=chat input_bytes=#{prompt.bytesize} goal_id=goal-001 task_id=17"
         ).once.ordered
-        expect(llm).to receive(:chat).with(message: prompt, caller: { extension: 'lex-agentic-executive', operation: 'decompose' })
-                                     .once.ordered.and_return('[{"content":"verify"}]')
+        expect(llm).to receive(:chat).with(
+          message: prompt, tools: [], tool_choice: { mode: :none }, debate: false,
+          caller: { extension: 'lex-agentic-executive', operation: 'decompose',
+                    requested_by: { identity: 'gaia:executive', type: :service, credential: :internal } }
+        ).once.ordered.and_return('[{"content":"verify"}]')
 
         expect(described_class.decompose(goal: goal, strategy: :llm)).to include(strategy_used: :llm)
       end
@@ -71,6 +74,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         expect(described_class.log).not_to receive(:unknown)
 
         expect(described_class.decompose(goal: goal_hash)).to include(strategy_used: :heuristic)
+      end
+
+      it 'consumes a completed canonical response directly and rejects partial replies or unresolved tool calls' do
+        llm = stub_const('Legion::LLM', Module.new)
+        type = stub_const('Legion::LLM::Inference::Response', Data.define(:message, :tools, :stop))
+        response = type.new(message: { role: :assistant, content: '[{"content":"Use the measured queue history"}]' },
+                            tools: [], stop: { reason: :end_turn })
+        expect(llm).to receive(:chat).exactly(3).times.and_return(
+          response, response.with(stop: { reason: :max_tokens }), response.with(tools: [:outstanding])
+        )
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(
+          strategy_used: :llm, sub_goals: [hash_including(content: 'Use the measured queue history')]
+        )
+        2.times { expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic) }
+      end
+
+      it 'never asks a legacy chat session a second time if the session returns itself' do
+        llm = stub_const('Legion::LLM', Module.new)
+        session = double('legacy chat session')
+        expect(llm).to receive(:chat).once.and_return(session)
+        expect(session).to receive(:ask).once.and_return(session)
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic)
       end
 
       it 'parses native hash responses from Legion::LLM.chat' do
@@ -183,6 +208,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     end
 
     it 'returns nil for invalid JSON' do
+      expect(described_class).to receive(:handle_exception).with(an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :parse_sub_goals)
       expect(described_class.parse_sub_goals('not json', :general)).to be_nil
     end
 

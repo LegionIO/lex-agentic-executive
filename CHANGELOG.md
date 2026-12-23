@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.9] - 2026-12-23
+
+### Added
+- Give a scheduled initiative an optional research conversation before drafting. Each choice can inspect a Knowledge passage, query Apollo, ask Plexus for a bounded second opinion or stop. The host supplies the current owner's MCP session. The job checks its lease, grants and settings between turns.
+- Carry earlier choices and observations through the native structured model conversation. Keep source references with the exact accepted draft across restarts. Surface them on a verified goal and remove them with the underlying work.
+- Accept one related technical question from the host as a research lead. It carries no authority or evidence credit.
+
+### Fixed
+- Let Mind Growth inspect the installed extension inventory. Use its measured outcomes for safety reviews and keep the goal open when no measurements are available.
+- Pass actual tick observations to Curiosity when dispatching a perception goal. A missing observation leaves the goal open.
+- Restrict a Synapse workflow report to the current technical question’s target and confirmed outcomes. Keep pending deliveries separate from completed work.
+- Parse completed Legion LLM replies during goal decomposition, retain older direct-call forms and report the original JSON parse error.
+
 ## [0.2.8] - 2026-12-22
 
 ### Fixed

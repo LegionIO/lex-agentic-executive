@@ -15,14 +15,14 @@ module Legion
 
               DOMAIN_RUNNERS = {
                 safety:        { runner_class: 'Legion::Extensions::MindGrowth::Runners::Monitor',
-                                 function:     :health_check,
-                                 args_builder: ->(goal) { { extension: { name: goal[:domain].to_s } } } }.freeze,
+                                 function:     :review_outcomes,
+                                 args_builder: ->(_goal) { {} } }.freeze,
                 cognition:     { runner_class: 'Legion::Extensions::MindGrowth::Runners::Analyzer',
                                  function:     :recommend_priorities,
-                                 args_builder: ->(_goal) { { existing_extensions: [] } } }.freeze,
+                                 args_builder: ->(_goal) { {} } }.freeze,
                 perception:    { client_class: 'Legion::Extensions::Agentic::Learning::Curiosity::Client',
                                  function:     :detect_gaps,
-                                 args_builder: ->(_goal) { { prior_results: {} } } }.freeze,
+                                 args_builder: ->(goal) { goal.slice(:prior_results) } }.freeze,
                 introspection: { client_class: 'Legion::Extensions::Agentic::Executive::Volition::Client',
                                  function:     :volition_status,
                                  args_builder: ->(_goal) { {} } }.freeze
@@ -36,19 +36,24 @@ module Legion
                   return { dispatched: false, reason: :no_runner, domain: domain, goal_id: goal[:id] }
                 end
 
-                # Learning and MindGrowth are optional plugins. The Runner is
-                # supplied by the host only for the MindGrowth destinations.
                 target = mapping[:runner_class] || mapping[:client_class]
-                if (domain != :introspection && !Object.const_defined?(target)) || (mapping[:runner_class] && !defined?(Legion::Runner))
-                  log.warn "[task_dispatcher] action=dispatch status=unavailable reason=runner_not_loaded target=#{target}"
-                  return { dispatched: false, reason: :runner_not_loaded, domain: domain, goal_id: goal[:id] }
-                end
-
                 function = mapping[:function]
                 args = mapping[:args_builder].call(goal)
+                reason = unavailable_reason(domain: domain, target: target, args: args)
+                if reason
+                  log.debug { "[task_dispatcher] action=dispatch status=deferred reason=#{reason} target=#{target}" }
+                  return { dispatched: false, reason: reason, domain: domain, goal_id: goal[:id] }
+                end
+
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
                 if mapping[:runner_class]
                   result = Legion::Runner.run(runner_class: target, function: function, args: args, generate_task: true, check_subtask: true)
+                  reason = missing_measurement(result: result) if domain == :safety
+                  if reason
+                    log.debug { '[task_dispatcher] action=dispatch status=deferred reason=unmeasured' }
+                    return { dispatched: false, reason: reason, domain: domain, goal_id: goal[:id] }
+                  end
+
                   task_id = result[:task_id]
                   success = result[:status] == 'task.completed' && result[:success] == true && !rejected?(result[:result])
                 else
@@ -68,6 +73,31 @@ module Legion
               end
 
               private
+
+              def missing_measurement(result:)
+                review = result[:result]
+                return review.fetch(:reason, :insufficient_evidence) if review.is_a?(Hash) && review[:measured] == false
+                return unless result[:status] == 'task.completed'
+
+                :insufficient_evidence unless review.is_a?(Hash) && (review[:success] == false || review[:measured] == true)
+              end
+
+              def unavailable_reason(domain:, target:, args:)
+                # Learning and Mind Growth are optional. The host provides Runner
+                # for the two Mind Growth operations.
+                return if domain == :introspection
+                return :runner_not_loaded unless Object.const_defined?(target)
+
+                if domain == :perception
+                  return :insufficient_evidence unless args[:prior_results].is_a?(Hash) && !args[:prior_results].empty?
+
+                  return
+                end
+                return :runner_not_loaded unless defined?(Legion::Runner)
+
+                # Optional Monitor versions before 0.3.7 cannot review real receipts.
+                :review_unavailable if domain == :safety && !Object.const_get(target).respond_to?(:review_outcomes)
+              end
 
               def pending_task?(result)
                 result.is_a?(Hash) && result[:status] &&

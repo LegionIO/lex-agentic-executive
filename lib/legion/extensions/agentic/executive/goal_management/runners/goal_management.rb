@@ -108,14 +108,14 @@ module Legion
                 { success: true }.merge(report)
               end
 
-              def dispatch_leaf_goals(**)
+              def dispatch_leaf_goals(prior_results: nil, **)
                 dispatcher = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::TaskDispatcher.new
                 engine.goals.each_value do |g|
                   engine.activate_goal(goal_id: g.id) if g.leaf? && g.status == :proposed
                 end
                 leaves  = engine.active_goals.select(&:leaf?)
                 results = leaves.filter_map do |goal|
-                  dispatch = engine.dispatch_leaf(goal_id: goal.id, dispatcher: dispatcher)
+                  dispatch = engine.dispatch_leaf(goal_id: goal.id, dispatcher: dispatcher, prior_results: prior_results)
                   { goal_id: goal.id, dispatch: dispatch } if dispatch
                 end
                 dispatched_count = results.count { |r| r[:dispatch][:dispatched] }

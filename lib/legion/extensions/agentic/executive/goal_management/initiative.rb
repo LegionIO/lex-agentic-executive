@@ -6,6 +6,7 @@ require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit'
+require 'legion/extensions/agentic/executive/goal_management/helpers/research_evidence'
 
 module Legion
   module Extensions
@@ -42,7 +43,16 @@ module Legion
             end
 
             def goals(**)
-              review[:goals]
+              records = review[:goals]
+              receipts = @context[:goal_research]
+              return records unless receipts
+
+              records.each do |goal|
+                next unless goal[:verified] && !paused?(goal: goal)
+
+                receipt = receipts.find { |row| row[:goal_id] == goal[:id] }
+                goal[:research] = json_load(json_dump(receipt[:calls])) if receipt
+              end
             end
 
             # A query never creates a commitment or runs an inference.
@@ -59,7 +69,8 @@ module Legion
               return { status: :abstained, reason: :unavailable_method } if methods && !methods.map(&:to_s).include?(goal[:approach])
 
               { status: :chosen, reason: :initiative, task: task, goal_id: goal[:id], focus: goal[:topic],
-                method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids], reasons: [goal[:why]] }
+                method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids],
+                reasons: [goal[:why]], research: goal[:research] }.compact
             end
 
             def paused?(goal:, **)
@@ -170,6 +181,11 @@ module Legion
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
               result = remember(review(event: event), now: now)
+              if result[:reason] == :drafted && response[:research]
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.retain(
+                  context: @context, step: step, calls: response[:research]
+                )
+              end
               select_work if result[:needs].any?
               { status: result[:reason], stage: step[:stage] }
             end
@@ -227,6 +243,7 @@ module Legion
 
             def remember(result, now: Time.now.to_i)
               @context[:pursuit] = result.fetch(:snapshot) if result[:changed]
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.reconcile(context: @context)
               prune_withdrawals(result) if @context[:pending_removals]&.any? || @context[:suspended_removals]&.any?
               if !result[:selected] || paused?(goal: result[:selected])
                 @context.delete(:work_due)

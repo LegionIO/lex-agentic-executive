@@ -26,6 +26,14 @@ module Legion
           list_items: 4, detail_characters: 320, list_item_characters: 240
         }.freeze
 
+        # The implemented MCP operations have fixed input and result contracts.
+        # The operator selects the subset available to an admitted goal.
+        KNOWLEDGE_RETRIEVE = 'legion-knowledge-query-retrieve'
+        APOLLO_QUERY = 'legion-apollo-knowledge-query_knowledge'
+        PLEXUS_REVIEW = 'legion-llm_plexus-deathmatch-request'
+        SYNAPSE_REFLECTION = 'legion-synapse-gaia_report-gaia_reflection'
+        RESEARCH_OPERATIONS = { knowledge: KNOWLEDGE_RETRIEVE, apollo: APOLLO_QUERY, plexus: PLEXUS_REVIEW, synapse: SYNAPSE_REFLECTION }.freeze
+
         def self.default_settings(**)
           {
             flexibility:     {
@@ -68,6 +76,11 @@ module Legion
               candidate_limit:         32,
               attempt_limit:           12,
               retry_seconds:           60,
+              research:                {
+                enabled: true, tools: { knowledge: true, apollo: true, plexus: true, synapse: true }, max_rounds: 3, max_items: 4,
+                question_characters: 512, max_output_tokens: 384, max_elapsed_seconds: 45,
+                evidence_bytes: 65_536, plexus_turns: 2
+              },
               prompt:                  PROMPT_CEILINGS.dup,
               stop_words:              GROUNDING_WORDS.dup
             }

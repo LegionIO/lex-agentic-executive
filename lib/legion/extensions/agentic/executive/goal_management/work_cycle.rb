@@ -3,6 +3,7 @@
 require 'legion/logging'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/executive/goal_management/release_check'
+require 'legion/extensions/agentic/executive/goal_management/research'
 
 module Legion
   module Extensions
@@ -32,6 +33,7 @@ module Legion
               @revision = revision
               @owner = owner
               @ask = ask
+              @research = context[:research]
               @release_check = release_check
             end
 
@@ -50,23 +52,34 @@ module Legion
               # The final lease lookup can outlast a policy change, including a stop and release.
               return {} unless permitted?(claim)
 
-              response = self.class.perform(claim: claim, ask: @ask)
+              research = research_for(claim: claim)
+              response = self.class.perform(claim: claim, ask: @ask, research: research)
+              return {} if research && !research.current?
+
               result = @legacy_lock ? @legacy_lock.synchronize { finish(claim, response) } : finish(claim, response)
               result ? { initiative: result } : {}
             end
 
             # Only the accepted request crosses the model boundary. Stage-specific
             # rules (including correction hints and text grounding) run on commit.
-            def self.perform(claim:, ask:, **)
+            def self.perform(claim:, ask:, research: nil, **)
               request = claim[:request] if claim.is_a?(Hash)
               unless valid_request?(request)
                 log.warn '[executive] action=inference status=rejected reason=invalid_request'
                 return { success: false, reason: :invalid_request }
               end
 
+              request = request.slice(:system, :input, :schema)
+              if research && request[:input][:stage] == 'work'
+                research.gather(input: request[:input], technical_question: claim[:technical_question], technical_target: claim[:technical_target])
+                return { success: false, reason: :stale } unless research.current?
+
+                request = research.draft(request: request)
+              end
+
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-              result = ask.call(request: request.slice(:system, :input, :schema))
+              result = ask.call(request: request)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
               if result.is_a?(Hash) && result[:success] == false
                 reason = %i[busy timeout unavailable disabled invalid_output invalid_request].include?(result[:reason]) ? result[:reason] : :provider_error
@@ -79,10 +92,13 @@ module Legion
               end
 
               log.debug { "[executive] action=inference status=validated elapsed_ms=#{elapsed_ms}" }
-              result.slice(:success, :data)
+              response = result.slice(:success, :data)
+              response[:research] = research.references if research&.references&.any?
+              response
             end
 
             def self.valid_operation?(context:, **)
+              return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: context)
               return true unless context.key?(:goal_operation)
 
               row = context[:goal_operation]
@@ -215,6 +231,18 @@ module Legion
             end
 
             private
+
+            def research_for(claim:)
+              return unless @research && @operation && @operation[:kind] == 'initiative'
+              return unless claim[:operation_id] && claim[:operation_id] == @operation[:id] && claim.dig(:step, :stage) == 'work'
+
+              # Check again after every read, including the authorization lookup
+              # immediately preceding a model decision or an MCP invocation.
+              current = -> { current?(claim) && permitted?(claim) }
+              Legion::Extensions::Agentic::Executive::GoalManagement::Research.new(
+                grant: @research, ask: @ask, current: current, operation_id: claim.fetch(:operation_id)
+              )
+            end
 
             def prepare_step(prepare_only)
               unless @ready.call

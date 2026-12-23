@@ -113,6 +113,64 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(debits.map { |row| row[:event] }).to eq(%i[reserve finish] * 3)
   end
 
+  describe 'research receipts' do
+    let(:sources) { [{ id: 42, digest: Digest::SHA256.hexdigest('source') }] }
+    let(:references) { [{ id: 'b' * 64, tool: Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE, sources: sources }] }
+    let(:validator) { Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle }
+
+    def submit_draft
+      claim = start_work
+      work.finish_work(claim: claim, now: 101, response: { success: true, data: plan })
+      claim = work.reserve_work(now: 102)
+      expect(work.finish_work(claim: claim, now: 103, response: { success: true, data: draft, research: references })).to include(status: :drafted)
+      claim
+    end
+
+    def submit_verdict(data:)
+      claim = work.reserve_work(now: 104)
+      expect(claim[:request][:input]).not_to have_key(:research)
+      work.finish_work(claim: claim, now: 105, response: { success: true, data: data })
+    end
+
+    it 'binds only reference metadata to the accepted draft across restart and erases it with the goal' do
+      claim = submit_draft
+      expect(validator.valid_operation?(context: context)).to be(true)
+      expect(initiative.goals.first).not_to have_key(:research)
+      expect(context[:goal_research].first).to eq(claim[:step].slice(:goal_id, :attempt_id).merge(calls: references))
+      state.replace(Legion::JSON.load(Legion::JSON.dump(state)))
+      expect(submit_verdict(data: verdict)).to include(status: :ready)
+      resumed = state[:contexts].first
+      current = partnership(store: store, state: state, context: resumed)
+      item = current.goals.first
+      expect(item).to include(verified: true, research: references)
+      expect(current.decision(task: fact[:topic], options: nil, methods: nil)).to include(research: references)
+      item[:research].clear
+      expect(current.goals.first[:research]).to eq(references)
+      expect(current.record_feedback(goal_id: item[:id], outcome: 'forgotten', token: 'delete-artifact')).to include(recorded: true)
+      expect(resumed).not_to have_key(:goal_research)
+    end
+
+    it 'clears references when the draft fails the independent check' do
+      submit_draft
+      expect(submit_verdict(data: verdict.merge(passed: false, quotes: []))).to include(status: :replan)
+      expect(context).not_to have_key(:goal_research)
+    end
+
+    it 'invalidates unbound, duplicate or polluted records and drops references on evidence withdrawal' do
+      submit_draft
+      original = context[:goal_research].first
+      bad_source = references.first.merge(sources: [sources.first.merge(content: 'raw tool output')])
+      [original.merge(goal_id: 'e' * 64), original.merge(attempt_id: 'e' * 64),
+       original.merge(calls: [bad_source]), original.merge(calls: [references.first.merge(tool: 'legion.run_task')])].each do |wrong|
+        expect(validator.valid_operation?(context: context.merge(goal_research: [wrong]))).to be(false)
+      end
+      expect(validator.valid_operation?(context: context.merge(goal_research: [original, original]))).to be(false)
+      facts.clear
+      initiative.reconcile!
+      expect(context).not_to have_key(:goal_research)
+    end
+  end
+
   describe 'retry settings' do
     include_context 'with Executive goal settings'
 

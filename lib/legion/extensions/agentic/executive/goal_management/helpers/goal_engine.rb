@@ -231,7 +231,7 @@ module Legion
                 end
               end
 
-              def dispatch_leaf(goal_id:, dispatcher:, **)
+              def dispatch_leaf(goal_id:, dispatcher:, prior_results: nil, **)
                 goal = @mutex.synchronize do
                   candidate = @goals[goal_id]
                   return unless candidate&.active? && candidate.leaf? && !candidate.task_id && !@dispatching[goal_id]
@@ -243,7 +243,9 @@ module Legion
                 # Runner emits its terminal event before returning the generated task ID.
                 # Keep the event lock free during invocation and consume the returned outcome once.
                 begin
-                  dispatch = dispatcher.dispatch_goal(goal: goal.to_h)
+                  input = goal.to_h
+                  input[:prior_results] = prior_results if prior_results && goal.domain == :perception
+                  dispatch = dispatcher.dispatch_goal(goal: input)
                   record_dispatch(goal, dispatch) if dispatch[:dispatched]
                   dispatch
                 ensure

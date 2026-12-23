@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.8
+**Version**: 0.2.9
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -183,6 +183,51 @@ retry or replan carries no success credit. Unexpected exceptions reach Runner.
 After a crash, pending work can be reissued. An expired model lease may require
 another attempt, so a recorded result does not guarantee a single provider call.
 
+### Research during a goal
+
+A scheduled draft can start with a Knowledge lookup. The next decision might
+ask Apollo about one observation from the document, then ask Plexus to check
+a particular claim. Each choice sees earlier questions and returned evidence.
+The model can stop as soon as it has enough information.
+
+The host passes an optional `research:` callback with the admitted operation.
+It resolves the current owner and worker and returns a scoped LegionIO MCP
+server. Executive uses GAIA's existing structured reasoning path to select
+one advertised name and a question. Executive supplies the arguments. The
+model cannot pick an identity, provider or review budget. The job rechecks
+the lease, owner and policy between turns and before saving. Without an
+authorized server, the ordinary plan, work and verification steps still apply.
+
+| Tool | Evidence used by Executive |
+|---|---|
+| `legion-knowledge-query-retrieve` | Relevant document passages with source IDs and available revisions. |
+| `legion-apollo-knowledge-query_knowledge` | Returned knowledge entries. A broker acknowledgement supplies no evidence. |
+| `legion-llm_plexus-deathmatch-request` | A review with automatic reviewer selection and nested tool use disabled. Both sides must fit. Requires Plexus 0.14.1 or later. |
+| `legion-synapse-gaia_report-gaia_reflection` | Confirmed workflow successes and failures for the exact runner and function in a technical question supplied by the host. Requires Synapse 0.4.42 or later. |
+
+A technical question can guide a check. It carries no personal preference,
+permission or benefit credit. After drafting, Executive keeps call IDs, tool
+names, source IDs and content digests with the matching attempt. Raw excerpts
+stay in the active conversation. A verified goal can report its references
+in `research`. A rejected draft or withdrawn need loses those references.
+Restarting between drafting and verification preserves the references without
+repeating the lookup.
+
+Configure `extensions.agentic.executive.goal_management.research` to change
+the following limits or disable individual tools.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `enabled` | true | Permit research on eligible, scheduled draft steps. |
+| `tools` | `knowledge`, `apollo`, `plexus` and `synapse` enabled | Switches combine with host capabilities and current grants. For example, `{"plexus": false}` disables reviews only. |
+| `max_rounds` | 3 | Maximum number of choices, each allowing one call. |
+| `max_items` | 4 | Maximum source records per tool response. |
+| `question_characters` | 512 | Maximum characters per lookup question. |
+| `max_output_tokens` | 384 | Output budget for each choice, subject to model and route limits. |
+| `evidence_bytes` | 65,536 | Combined byte budget for encoded source records. A source must fit in full. |
+| `max_elapsed_seconds` | 45 | Stop admitting research turns after this interval. Active calls keep their own timeouts. |
+| `plexus_turns` | 2 | Reviewer turns per Plexus call, with a minimum of two. |
+
 ### Following an Executive job
 
 For ordinary goal decomposition, look for `action=gaia_llm_call` with
@@ -265,7 +310,7 @@ The host supplies a stable `agent_id`, a SHA-256 `identity` key and a SHA-256 `g
 
 1. Pass **all current** eligible facts from `Legion::Extensions::Agentic::Memory::PartnerKnowledge.review` to `pursue`, together with the latest snapshot. Only supported needs and opportunities compete. Missing or changed evidence invalidates the associated work and its learning history.
 2. Pass the returned `needs` and `history` to `Legion::Extensions::Agentic::Self.choose_initiative` under the same owner. Submit a chosen `selection` to `pursue`. Persist the returned snapshot atomically before starting work.
-3. Claim the private `next_step` within the host's budget and build its structured request via `Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(step: next_step)`. The host selects an authorized provider and supplies no tools. Validate the scope and lease again before accepting the result.
+3. Claim the private `next_step` within the host's budget and build its structured request via `Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(step: next_step)`. The host selects an authorized provider. Structured calls have no executable tools. A scoped draft may use the [research conversation](#research-during-a-goal) before writing. Validate the scope and lease again before accepting the result.
 4. Submit an `event` containing the step's exact `goal_id`, `attempt_id` and `stage`, a unique event `id`, and either the structured `result` or `error: true` for invalid output. Keep provider timeouts and availability delays in the host scheduler. Each retry receives a new attempt ID and a correction for the failed field or delivery limit. A second invalid response at one stage blocks work. A failed quality check allows one revised plan. The total limit is twelve attempts per pursuit.
 5. Render the owner-scoped `goals` projection only. The private snapshot and pending step can contain an unverified draft. A ready artifact requires a separate positive check citing a distinct verbatim excerpt for each criterion. This verifies a property of the text. It does not establish external facts or prove the person benefited.
 6. Attach explicit human feedback using `stage: 'feedback'`, the scoped goal ID, an event ID and an `outcome` of `helpful`, `unhelpful`, `resolved`, `cancelled` or `forgotten`. Only the first two grade benefit on a verified draft. Cancelling or forgetting removes that pursuit and its history. The caller also owns erasure of the underlying fact.
@@ -313,6 +358,11 @@ its signal and arousal to urgency. Independently measured emotional arousal
 still applies. Older evaluations without that flag keep their existing weight.
 
 ## Local task feedback
+
+Cognition goals ask Mind Growth for priorities using its installed inventory.
+Safety reviews require measured outcomes from Mind Growth 0.3.7 or later.
+Perception goals pass `dispatch_leaf_goals(prior_results: phase_results)`
+to Curiosity. A missing plugin or absent evidence leaves the goal active.
 
 The ordinary goal client can dispatch active leaf goals. MindGrowth runners receive a separate task identity when the host can create one. Executive applies the returned outcome even when the completion event arrives before task assignment. A queued task stays active until its own completion or failure. Local clients such as Volition return their business result directly.
 

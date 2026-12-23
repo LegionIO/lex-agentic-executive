@@ -60,19 +60,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     context 'when Legion::Runner is available' do
       before do
         stub_const('Legion::Runner', Module.new)
-        allow(Legion::Runner).to receive(:run).and_return(success: true, status: 'task.completed', task_id: 'task-abc', result: { success: true })
+        allow(Legion::Runner).to receive(:run).and_return(success: true, status: 'task.completed', task_id: 'task-abc', result: { success: true, measured: true })
 
-        stub_const('Legion::Extensions::MindGrowth::Runners::Monitor', Module.new)
+        stub_const('Legion::Extensions::MindGrowth::Runners::Monitor', Module.new { def self.review_outcomes(**); end })
       end
 
       it 'dispatches a leaf goal and returns task_id' do
-        expect(dispatcher.log).to receive(:info).with(a_string_including('function=health_check status=completed elapsed_ms='))
+        expect(dispatcher.log).to receive(:info).with(a_string_including('function=review_outcomes status=completed elapsed_ms='))
         result = dispatcher.dispatch_goal(goal: goal_hash)
         expect(result[:success]).to be true
         expect(result[:task_id]).to eq('task-abc')
         expect(Legion::Runner).to have_received(:run).once.with(
-          runner_class: 'Legion::Extensions::MindGrowth::Runners::Monitor', function: :health_check,
-          args: { extension: { name: 'safety' } }, generate_task: true, check_subtask: true
+          runner_class: 'Legion::Extensions::MindGrowth::Runners::Monitor', function: :review_outcomes,
+          args: {}, generate_task: true, check_subtask: true
         )
         expect(result[:dispatched]).to be true
       end
@@ -82,7 +82,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         expect(dispatcher.log).not_to receive(:info)
         expect(dispatcher.log).not_to receive(:warn)
         expect(dispatcher.log).to receive(:debug) do |&message|
-          expect(message.call).to match(/\A\[task_dispatcher\] action=dispatch function=health_check status=pending elapsed_ms=\d+\.\d+\z/)
+          expect(message.call).to match(/\A\[task_dispatcher\] action=dispatch function=review_outcomes status=pending elapsed_ms=\d+\.\d+\z/)
         end
         expect(dispatcher.dispatch_goal(goal: goal_hash)).to include(dispatched: true, success: false, task_id: 'private task')
       end
@@ -100,8 +100,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
         expect(result[:runner_mapping]).to eq('Legion::Extensions::MindGrowth::Runners::Analyzer')
         expect(Legion::Runner).to have_received(:run).once.with(
           runner_class: 'Legion::Extensions::MindGrowth::Runners::Analyzer', function: :recommend_priorities,
-          args: { existing_extensions: [] }, generate_task: true, check_subtask: true
+          args: {}, generate_task: true, check_subtask: true
         )
+      end
+
+      it 'waits for technical evidence when an older Monitor cannot read receipts' do
+        stub_const('Legion::Extensions::MindGrowth::Runners::Monitor', Module.new { def self.health_check(extension:, **); end })
+        expect(dispatcher.dispatch_goal(goal: goal_hash)).to include(dispatched: false, reason: :review_unavailable)
+        expect(Legion::Runner).not_to have_received(:run)
+      end
+
+      it 'does not accept a completed status alone as a safety measurement' do
+        allow(Legion::Runner).to receive(:run).and_return(success: true, status: 'task.completed', task_id: 7, result: { success: true })
+        expect(dispatcher.dispatch_goal(goal: goal_hash)).to include(dispatched: false, reason: :insufficient_evidence)
       end
 
       it 'includes goal_id in the response' do

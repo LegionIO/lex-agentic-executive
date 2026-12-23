@@ -54,7 +54,7 @@ module Legion
             end
 
             # Bundler may define only the optional Plexus version before host discovery.
-            # Earlier releases than 0.14.1 cannot disable tools on nested turns.
+            # Plexus 0.12.1 introduced the setting to disable tools on nested turns.
             def self.bounded_review?
               defined?(Legion::Extensions::Llm::Plexus.default_settings) && Legion::Extensions::Llm::Plexus.default_settings.key?(:tool_choice)
             end

@@ -222,6 +222,11 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools).to contain_exactly(notes, apollo)
   end
 
+  it 'admits the Plexus 0.12.1 interface when it provides the nested tool control' do
+    Legion::Extensions::Llm::Plexus.const_set(:VERSION, '0.12.1')
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools).to include(review)
+  end
+
   it 'keeps a technical question separate from evidence and a personal claim' do
     claim[:technical_question] = 'Could the previous release be checked for a stale route?'
     choices.replace([{ action: 'done', question: '' }])

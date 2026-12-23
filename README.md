@@ -208,7 +208,7 @@ authorized server, the ordinary plan, work and verification steps still apply.
 |---|---|
 | `legion-knowledge-query-retrieve` | Relevant document passages with source IDs and available revisions. |
 | `legion-apollo-knowledge-query_knowledge` | Returned knowledge entries. A broker acknowledgement supplies no evidence. |
-| `legion-llm_plexus-deathmatch-request` | A review with automatic reviewer selection and nested tool use disabled. Both sides must fit. Requires Plexus 0.14.1 or later. |
+| `legion-llm_plexus-deathmatch-request` | A review with automatic reviewer selection and nested tool use disabled. Both sides must fit. Requires the Plexus `tool_choice` setting introduced in [Plexus #2](https://github.com/LegionIO/lex-llm-plexus/pull/2). |
 | `legion-synapse-gaia_report-gaia_reflection` | Confirmed workflow successes and failures for the exact runner and function in a technical question supplied by the host. Requires Synapse 0.4.42 or later. |
 
 A technical question can guide a check. It carries no personal preference,

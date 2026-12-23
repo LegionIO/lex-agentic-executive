@@ -165,6 +165,9 @@ module Legion
               return unless current?(claim: claim, now: now)
 
               step = claim.fetch(:step)
+              if claim[:verification] == :verify_alternative && step[:stage] == 'verify' && response[:success] == true
+                response = independent_check(claim: claim, response: response)
+              end
               outcome = response[:success] == true ? :success : RETRY.fetch(response[:reason], :error)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
               unless limit[:allowed]
@@ -192,6 +195,17 @@ module Legion
             end
 
             private
+
+            def independent_check(claim:, response:)
+              review = response[:data]
+              if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.valid_independent_review?(request: claim[:request], data: review)
+                log.debug { "[executive] action=verify_alternative status=#{review[:passed] ? 'cited' : 'declined'}" }
+                return response.merge(data: review.except(:alternative_quotes))
+              end
+
+              log.warn '[executive] action=verify_alternative status=rejected reason=invalid_citation'
+              { success: false, reason: :invalid_output }
+            end
 
             def stale_reason(claim, now)
               return :invalid_claim unless claim.is_a?(Hash)

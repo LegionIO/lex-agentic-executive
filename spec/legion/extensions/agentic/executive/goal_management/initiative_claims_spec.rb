@@ -135,6 +135,98 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     expect(choices.last[:history].map { |event| event[:kind] }).to eq(%w[attempt check benefit])
   end
 
+  describe 'an independent check requested by the current host' do
+    let(:cycle) { Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle }
+    let(:check) { 'Compara el color con una segunda muestra antes de aprobarlo.' }
+    let(:revised) { draft.merge(body: "#{draft[:body]} #{check}") }
+    let(:requests) { [] }
+
+    def answer(claim, data)
+      ask = lambda do |request:|
+        requests << request
+        { success: true, data: data }
+      end
+      cycle.perform(claim: claim, ask: ask)
+    end
+
+    def submit_marked_draft
+      first = start_work.merge(verification: :verify_alternative)
+      work.finish_work(claim: first, now: 101, response: answer(first, plan))
+      claim = work.reserve_work(now: 102).merge(verification: :verify_alternative)
+      ask = lambda do |request:|
+        requests << request
+        { success: true, data: request[:input][:verification] == 'verify_alternative' ? revised : draft }
+      end
+      response = cycle.perform(claim: claim, ask: ask)
+      expect(work.finish_work(claim: claim, now: 103, response: response)).to include(status: :drafted)
+      work.reserve_work(now: 104).merge(verification: :verify_alternative)
+    end
+
+    it 'delivers the proposed independent check only after the reviewer cites it, without crediting an external run' do
+      claim = submit_marked_draft
+      response = answer(claim, verdict.merge(alternative_quotes: [check]))
+      expect(requests.first[:input]).not_to have_key(:verification)
+      expect(requests[1][:system]).to include('Include a concrete independent check')
+      expect(requests.last[:input]).to include(artifact: revised, verification: 'verify_alternative')
+      expect(requests.last.dig(:schema, :properties, :alternative_quotes)).to include(minItems: 0, maxItems: 1)
+      expect(claim[:request][:input]).not_to have_key(:verification)
+      expect(claim[:request][:schema][:properties]).not_to have_key(:alternative_quotes)
+      expect(work.finish_work(claim: claim, now: 105, response: response)).to include(status: :ready)
+      expect(initiative.goals.first[:artifact]).to include(body: revised[:body])
+      expect(initiative.reconcile![:history].map { |entry| entry[:kind] }).to eq(%w[attempt check])
+      expect(Legion::JSON.dump(context)).not_to include('alternative_quotes', 'verify_alternative')
+    end
+
+    it 'withholds a passing review that lacks a distinct exact citation, including direct completions' do
+      claim = submit_marked_draft
+      [verdict, verdict.merge(alternative_quotes: ['A quote absent from the actual draft.'])].each_with_index do |data, index|
+        result = work.finish_work(claim: claim, now: 105 + (index * 31), response: { success: true, data: data })
+        expect(result[:status]).to eq(index.zero? ? :retry : :blocked)
+        claim = work.reserve_work(now: 135).merge(verification: :verify_alternative) if index.zero?
+      end
+      expect(initiative.goals.first).not_to have_key(:artifact)
+      expect(initiative.reconcile![:history].map { |entry| entry[:kind] }).to eq(%w[attempt])
+    end
+
+    it 'rejects reuse of a plan quote and preserves a genuine negative review for replanning' do
+      claim = submit_marked_draft
+      reused = answer(claim, verdict.merge(alternative_quotes: [verdict[:quotes].first]))
+      expect(work.finish_work(claim: claim, now: 105, response: reused)).to include(status: :retry)
+      claim = work.reserve_work(now: 135).merge(verification: :verify_alternative)
+      failed = answer(claim, { passed: false, quotes: [], alternative_quotes: [], reason: 'La comparación no comprueba el resultado.' })
+      expect(work.finish_work(claim: claim, now: 136, response: failed)).to include(status: :replan)
+      expect(initiative.goals.first).not_to have_key(:artifact)
+      expect(initiative.reconcile![:history].last).to include(kind: 'check', success: false)
+    end
+
+    it 'does not accept a longer copy of the same excerpt as an independent check' do
+      claim = submit_marked_draft
+      repeated = answer(claim, verdict.merge(alternative_quotes: ['Asigna un código a la muestra.']))
+      expect(work.finish_work(claim: claim, now: 105, response: repeated)).to include(status: :retry)
+      expect(initiative.goals.first).not_to have_key(:artifact)
+    end
+
+    it 'uses the ordinary request when the host supplies no typed requirement' do
+      first = start_work
+      work.finish_work(claim: first, now: 101, response: answer(first, plan))
+      claim = work.reserve_work(now: 102)
+      expect(answer(claim.merge(verification: 'verify_alternative'), draft)).to eq(success: true, data: draft)
+      expect(requests.last).to eq(claim[:request])
+    end
+
+    it 'drops a revoked review and leaves a replacement ordinary claim on the original schema' do
+      claim = submit_marked_draft
+      response = answer(claim, verdict.merge(alternative_quotes: [check]))
+      initiative.invalidate!(token: 'rejoined')
+      expect(work.finish_work(claim: claim, now: 105, response: response)).to be_nil
+      expect(initiative.goals.first).not_to have_key(:artifact)
+      replacement = work.reserve_work(now: claim[:expires_at])
+      plain = answer(replacement, verdict)
+      expect(requests.last).to eq(replacement[:request])
+      expect(work.finish_work(claim: replacement, now: claim[:expires_at] + 1, response: plain)).to include(status: :ready)
+    end
+  end
+
   describe 'research receipts' do
     let(:sources) { [{ id: 42, digest: Digest::SHA256.hexdigest('source') }] }
     let(:references) { [{ id: 'b' * 64, tool: Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE, sources: sources }] }

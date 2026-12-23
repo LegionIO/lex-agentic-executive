@@ -355,6 +355,20 @@ Model field lengths count Unicode code points. By default the title can contain 
 
 The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
 
+### Independent checks when a specialist is unavailable
+
+After validating the current Mesh and Apollo evidence, the host can mark a
+draft or review claim with `verification: :verify_alternative`. The writer
+then proposes a way to verify the result independently and states what to
+look for. The reviewer must cite a separate verbatim passage identifying
+that check before the draft can be shown. The ordinary criteria still apply.
+This checks the proposed procedure only. It does not report that anyone
+ran it, alter a preference or record a successful external operation.
+
+The requirement stays on the current claim. The host can withdraw it and
+reject a stale response after a rejoin. The stored request and ordinary
+review format remain unchanged.
+
 ### Learning after a goal leaves the list
 
 Suppose the owner rates a checklist unhelpful. After 15 other closures,

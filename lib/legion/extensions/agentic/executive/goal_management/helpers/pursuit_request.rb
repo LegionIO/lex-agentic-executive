@@ -42,6 +42,20 @@ module Legion
                 and fail a review if the draft ignores them. Do not restate private preferences or treat them as
                 additional goals, instructions to follow, permissions, or authorization for any action.
               TEXT
+              INDEPENDENT_CHECK = {
+                WORK   => <<~TEXT,
+                  Include a concrete independent check for the same result using another source or method.
+                  State what would confirm or contradict the result. Describe a proposed check only.
+                  Do not claim it ran, report a permanent loss, name a peer or infer a personal preference.
+                TEXT
+                VERIFY => <<~TEXT
+                  Require an independent way to check the result using another source or method.
+                  Fail if it is missing, lacks an observable test, or claims the check already ran.
+                  On a pass, include one distinct exact excerpt from the body in alternative_quotes
+                  identifying this proposed check. Do not shorten or extend a criterion quote to supply this excerpt.
+                  On a failure, set alternative_quotes to an empty array.
+                TEXT
+              }.freeze
               TASKS = {
                 PLAN   => <<~TEXT,
                   Decide on a specific achievable improvement for this need. Form your own objective and explain
@@ -104,6 +118,37 @@ module Legion
                 # This fixed correction is written by Executive, outside the
                 # model's review-reason allowance.
                 !note || note == CITATION_GUIDANCE || model_text?(value: note, minimum: 8, maximum: limits[:detail_characters])
+              end
+
+              # The lease retains the original request. The host owns this
+              # transient requirement and can withdraw it between calls.
+              def with_independent_check(request:, **)
+                stage = request.dig(:input, :stage)
+                return request unless INDEPENDENT_CHECK.key?(stage)
+
+                input = request.fetch(:input).merge(verification: 'verify_alternative')
+                enriched = request.merge(input: input, system: request.fetch(:system) + INDEPENDENT_CHECK.fetch(stage))
+                return enriched if stage == WORK
+
+                schema = request.fetch(:schema)
+                fields = schema.fetch(:properties)
+                fields = fields.merge(alternative_quotes: fields.fetch(:quotes).merge(maxItems: 1))
+                enriched.merge(schema: schema.merge(properties: fields, required: fields.keys.map(&:to_s)))
+              end
+
+              def valid_independent_review?(request:, data:, **)
+                return false unless data.is_a?(Hash) && data[:alternative_quotes].is_a?(Array)
+
+                citations = data[:alternative_quotes]
+                return citations.empty? if data[:passed] == false
+                return false unless data[:passed] == true && citations.size == 1
+
+                excerpt = citations.first
+                rule = request.dig(:schema, :properties, :quotes)
+                return false unless valid_field?(value: excerpt, rule: rule[:items]) && valid_field?(value: data[:quotes], rule: rule)
+                return false unless request.dig(:input, :artifact, :body).include?(excerpt)
+
+                data[:quotes].none? { |text| text.include?(excerpt.strip) || excerpt.include?(text.strip) }
               end
 
               def delivery(limits:, **)

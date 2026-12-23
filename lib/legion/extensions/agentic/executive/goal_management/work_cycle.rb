@@ -78,6 +78,9 @@ module Legion
                 request = research.draft(request: request)
               end
 
+              if claim[:verification] == :verify_alternative
+                request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_independent_check(request: request)
+              end
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               result = ask.call(request: request)

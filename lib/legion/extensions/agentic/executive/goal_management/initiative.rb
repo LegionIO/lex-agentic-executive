@@ -61,22 +61,33 @@ module Legion
 
             # Keep research out of the ordinary report and foreground advisory.
             def goal_review(goal_id:, reference_revision: nil, **)
+              goal_reviews(goal_ids: [goal_id]) { reference_revision }.first
+            end
+
+            # One read per owner and project. Resolve each plan's live approval
+            # separately without sharing a snapshot or caching a grant.
+            def goal_reviews(goal_ids:, **)
+              limit = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
+              return [] unless goal_ids.is_a?(Array) && goal_ids.size.between?(1, limit)
+
               result = review
-              goal = result[:goals].find { |entry| entry[:id] == goal_id }
-              return if !goal || paused?(goal: goal)
-
-              saved = result[:snapshot][:goals].find { |entry| entry[:id] == goal_id }
-              return if saved[:redacted]
-
+              goals = result[:goals].to_h { |item| [item[:id], item] }
+              records = result[:snapshot][:goals].to_h { |item| [item[:id], item] }
+              calls = research_calls
               policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
               names = Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools
-              if saved[:draft] && Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: @context)
-                receipt = Array(@context[:goal_research]).find { |entry| entry[:goal_id] == goal_id }
+              goal_ids.uniq.filter_map do |id|
+                goal = goals[id]
+                next if !goal || paused?(goal: goal)
+
+                saved = records.fetch(id)
+                next if saved[:redacted]
+
+                revision = (yield(goal: goal.slice(:id, :need_id, :approach).transform_values(&:dup)) if block_given? && reference_review?(saved, policy))
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.project(
+                  goal: goal, saved: saved, calls: (calls[id] if saved[:draft]), tools: names, policy: policy, reference_revision: revision
+                )
               end
-              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.project(
-                goal: goal, saved: saved, calls: receipt&.fetch(:calls), tools: names,
-                policy: policy, reference_revision: reference_revision
-              )
             end
 
             # A query never creates a commitment or runs an inference.
@@ -222,6 +233,18 @@ module Legion
             end
 
             private
+
+            def reference_review?(saved, policy)
+              return false unless policy[:enabled] && policy[:stages][:plan] && policy[:tools].value?(true)
+
+              saved.fetch(:research_turns, []).any? { |turn| turn[:reference_revision] }
+            end
+
+            def research_calls
+              return {} unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: @context)
+
+              Array(@context[:goal_research]).to_h { |receipt| [receipt[:goal_id], receipt[:calls]] }
+            end
 
             def prior_research(plan)
               plan[:snapshot][:goals].find { |goal| goal[:id] == plan[:next_step][:goal_id] }[:research_turns]

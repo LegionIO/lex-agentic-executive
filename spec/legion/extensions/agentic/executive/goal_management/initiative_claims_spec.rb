@@ -397,6 +397,51 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       expect(inputs.last.dig(:input, :prior, 0, :sources, 0)).to include(id: 7)
     end
 
+    it 'reviews one snapshot with independent per-goal approvals and no shared mutable data' do
+      first = goal_id
+      run_stage(actions: [[knowledge, 'Which first source?']], need: :approved_reference)
+      run_stage(actions: [[apollo, 'Which matching entry?']])
+      run_stage(actions: [])
+      facts << fact.merge(id: '1' * 64, evidence_ids: ['2' * 64], value: 'Preparar la hoja de muestras del martes')
+      expect(initiative.record_feedback(goal_id: first, outcome: 'helpful', token: 'positive')).to include(recorded: true)
+      second = initiative.goals.last[:id]
+      consent[:context_revision] = 'f' * 64
+      run_stage(actions: [[knowledge, 'Which second source?']], need: :approved_reference)
+      before = Legion::JSON.dump(context)
+      expected = [initiative.goal_review(goal_id: second, reference_revision: consent[:context_revision]), initiative.goal_review(goal_id: first)]
+      expect(initiative).to receive(:review).once.and_call_original
+      checked = []
+      views = initiative.goal_reviews(goal_ids: [second, '0' * 64, first, second]) do |goal:|
+        checked << goal[:id].dup
+        goal[:id].replace('modified')
+        consent[:context_revision]
+      end
+      expect(checked).to eq([second, first])
+      expect(views).to eq(expected)
+      expect(views.last[:research_withheld]).to be(true)
+      expect(views.first[:research_turns].map { |row| row[:question] }.compact).to eq(['Which second source?'])
+      expect(views.last[:research_turns].map { |row| row[:question] }.compact).to eq(['Which matching entry?'])
+      views.first[:research_turns].first[:sources].clear
+      expect(Legion::JSON.dump(context)).to eq(before)
+    end
+
+    it 'rechecks holds, changed grants and invalid snapshots without invoking a resolver for an ineligible goal' do
+      run_stage(actions: [[knowledge, 'Check prior instructions?']], need: :approved_reference)
+      ids = [goal_id]
+      expect(initiative.goal_reviews(goal_ids: ids) { version }).to eq([read_review])
+      expect(initiative.goal_reviews(goal_ids: ids)).to eq([read_review(reference: nil)])
+      policy[:research] = { stages: { plan: false } }
+      disabled = initiative.goal_reviews(goal_ids: ids) { raise 'disabled stage consulted the reference provider' }
+      expect(disabled.first).to include(research_status: 'withheld', research_turns: [])
+      policy.clear
+      context[:suspended_removals] = [fact[:id]]
+      expect(initiative.goal_reviews(goal_ids: ids) { raise 'held goal reached resolver' }).to be_empty
+      context[:suspended_removals].clear
+      expect(initiative.goal_reviews(goal_ids: ids * 17) { raise 'oversize request' }).to be_empty
+      context[:pursuit][:scope] = '0' * 64
+      expect { initiative.goal_reviews(goal_ids: ids) { raise 'wrong project' } }.to raise_error(ArgumentError, 'invalid pursuit owner or state')
+    end
+
     it 'keeps the failed plan reviewable without using it as evidence for its replacement' do
       run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)
       run_stage(actions: [[apollo, 'What changed?']])
@@ -513,6 +558,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       expect(item).to include(verified: true, research: references)
       expect(current.decision(task: fact[:topic], options: nil, methods: nil)).to include(research: references)
       expect(current.goal_review(goal_id: item[:id])).to include(research: references, research_status: 'legacy', research_turns: [])
+      batch = current.goal_reviews(goal_ids: [item[:id]]) { raise 'legacy receipts do not grant access to plan research' }
+      expect(batch).to eq([current.goal_review(goal_id: item[:id])])
       item[:research].clear
       expect(current.goals.first[:research]).to eq(references)
       expect(current.record_feedback(goal_id: item[:id], outcome: 'forgotten', token: 'delete-artifact')).to include(recorded: true)

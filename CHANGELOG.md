@@ -9,6 +9,7 @@
 
 ### Fixed
 - Avoid duplicate tool calls across phases and retries. Recheck current permissions before reusing a prior observation and keep previous reviewer messages out of verification.
+- Read a project's goal reviews from one validated snapshot while resolving the current approval for each plan individually.
 
 ## [0.2.9] - 2026-12-23
 

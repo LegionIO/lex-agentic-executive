@@ -218,12 +218,12 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
 
   it 'does not activate an optional plugin for which Bundler has loaded only VERSION' do
     plugin = stub_const('Legion::Extensions::Llm::Plexus', Module.new)
-    plugin.const_set(:VERSION, '0.14.1')
+    plugin.const_set(:VERSION, '9.9.9')
     expect(Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools).to contain_exactly(notes, apollo)
   end
 
-  it 'admits the Plexus 0.12.1 interface when it provides the nested tool control' do
-    Legion::Extensions::Llm::Plexus.const_set(:VERSION, '0.12.1')
+  it 'admits a backported Plexus interface when it provides the nested tool control' do
+    Legion::Extensions::Llm::Plexus.const_set(:VERSION, '0.1.0')
     expect(Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools).to include(review)
   end
 

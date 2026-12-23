@@ -56,6 +56,9 @@ module Legion
               response = self.class.perform(claim: claim, ask: @ask, research: research)
               return {} if research && !research.current?
 
+              # Keep the audit trail on the live lease, never in the runner
+              # response or the model's application data.
+              claim = claim.merge(research_turns: research.turns) if research&.turns&.any?
               result = @legacy_lock ? @legacy_lock.synchronize { finish(claim, response) } : finish(claim, response)
               result ? { initiative: result } : {}
             end
@@ -70,8 +73,8 @@ module Legion
               end
 
               request = request.slice(:system, :input, :schema)
-              if research && request[:input][:stage] == 'work'
-                research.gather(input: request[:input], technical_question: claim[:technical_question], technical_target: claim[:technical_target])
+              if research
+                research.gather(input: request[:input], claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
                 return { success: false, reason: :stale } unless research.current?
                 return research.failure if research.failure
 
@@ -85,7 +88,8 @@ module Legion
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               result = ask.call(request: request)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
-              checked_response(result: result, schema: request[:schema], research: research, elapsed_ms: elapsed_ms)
+              receipts = research if request[:input][:stage] == 'work'
+              checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
             end
 
             def self.checked_response(result:, schema:, research:, elapsed_ms:)
@@ -243,7 +247,8 @@ module Legion
 
             def research_for(claim:)
               return unless @research && @operation && @operation[:kind] == 'initiative'
-              return unless claim[:operation_id] && claim[:operation_id] == @operation[:id] && claim.dig(:step, :stage) == 'work'
+              return unless claim[:operation_id] && claim[:operation_id] == @operation[:id]
+              return unless Legion::Extensions::Agentic::Executive::GoalManagement::Research.eligible?(claim: claim)
 
               # Check again after every read, including the authorization lookup
               # immediately preceding a model decision or an MCP invocation.

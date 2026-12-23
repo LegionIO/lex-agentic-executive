@@ -91,6 +91,9 @@ RSpec.describe Legion::Extensions::Agentic::Executive, '.settings' do
         end
         write.call(3)
         Legion::Settings.load(config_file: file.path)
+        require 'legion/extensions/agentic/executive/goal_management/initiative'
+        tools = Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools
+        abort 'standalone research unavailable' unless tools.include?(Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE)
         require 'legion/extensions/agentic/executive/goal_management'
         require 'legion/extensions/agentic/executive'
         memory = Legion::Extensions::Agentic::Executive::WorkingMemory::Client.new

@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
+require 'legion/extensions/agentic/executive/goal_management/helpers/research_review'
 
 module Legion
   module Extensions
@@ -23,7 +24,7 @@ module Legion
               REFERENCE = /\A[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\z/
               KEYS = %i[id number need_id focus source evidence_ids approach status stage attempts revision failures replans receipts history
                         plan draft review note retry_reason seal outcome constraint_ids constraint_marks constraint_signature
-                        basis redacted outcome_ids explicit_need independent_review].freeze
+                        basis redacted outcome_ids explicit_need independent_review research_turns].freeze
               GRADED_KEYS = %i[id number need_id focus source evidence_ids approach receipts history outcome explicit_need constraint_ids constraint_marks].freeze
 
               def valid?(snapshot:, **)
@@ -165,7 +166,24 @@ module Legion
                 return false if goal.key?(:independent_review) && !(goal[:independent_review] == true && goal[:stage] == 'verify')
                 return false unless valid_origin?(goal, sequence)
 
-                valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) && valid_schedule?(goal)
+                valid_basis?(goal) && valid_counters?(goal) && valid_history?(goal, sequence) && valid_progress?(goal) &&
+                  valid_schedule?(goal) && valid_research?(goal)
+              end
+
+              def valid_research?(goal)
+                return true unless goal.key?(:research_turns)
+
+                turns = goal[:research_turns]
+                return false if goal[:redacted] || !turns.is_a?(Array) || turns.empty? || turns.size > MAX_HISTORY
+                return false unless turns.all?(Hash) && ids?(turns.map { |row| row[:id] }, MAX_HISTORY)
+                return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.ordered?(turns: turns)
+
+                turns.all? do |row|
+                  next false unless integer?(row[:revision], 1, goal[:revision])
+                  next false if row[:stage] == 'plan' && !digest?(row[:reference_revision])
+
+                  row[:attempt_id] == attempt_id({ id: goal[:id], stage: row[:stage], revision: row[:revision] })
+                end
               end
 
               def valid_origin?(goal, sequence)

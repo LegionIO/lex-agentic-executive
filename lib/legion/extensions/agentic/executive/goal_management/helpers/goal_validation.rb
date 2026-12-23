@@ -27,18 +27,22 @@ module Legion
                 def validate_research(policy:)
                   raise ArgumentError, 'goal_management.research.enabled must be boolean' unless policy.is_a?(Hash) && [true, false].include?(policy[:enabled])
 
-                  tools = policy[:tools]
-                  names = Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.keys
-                  unless tools.is_a?(Hash) && tools.size == names.size && (tools.keys - names).empty? && tools.values.all? { |v| [true, false].include?(v) }
-                    raise ArgumentError, 'goal_management.research.tools must specify boolean grants for supported operations'
-                  end
+                  switches!(field: :tools, values: policy[:tools], names: Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.keys)
+                  switches!(field: :stages, values: policy[:stages], names: %i[plan work verify])
 
-                  %i[max_rounds max_items question_characters max_output_tokens max_elapsed_seconds evidence_bytes plexus_turns].each do |key|
+                  %i[max_rounds max_turns_per_goal max_items question_characters max_output_tokens max_elapsed_seconds evidence_bytes plexus_turns].each do |key|
                     next if policy[key].is_a?(Integer) && policy[key].positive?
 
                     raise ArgumentError, "goal_management.research.#{key} must be a positive integer"
                   end
                   raise ArgumentError, 'goal_management.research.plexus_turns needs at least two turns' if policy[:plexus_turns] < 2
+                  raise ArgumentError, 'goal_management.research.max_turns_per_goal exceeds the 128-event snapshot' if policy[:max_turns_per_goal] > 128
+                end
+
+                def switches!(field:, values:, names:)
+                  return if values.is_a?(Hash) && values.size == names.size && (values.keys - names).empty? && values.values.all? { |v| [true, false].include?(v) }
+
+                  raise ArgumentError, "goal_management.research.#{field} must specify boolean grants for supported options"
                 end
 
                 def validate_priorities(values:)

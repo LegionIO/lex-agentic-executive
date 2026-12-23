@@ -270,6 +270,217 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     end
   end
 
+  describe 'research on the current operation' do
+    include_context 'with Executive goal settings'
+
+    let(:version) { 'e' * 64 }
+    let(:knowledge) { Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE }
+    let(:apollo) { Legion::Extensions::Agentic::Executive::APOLLO_QUERY }
+    let(:plexus) { Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW }
+    let(:calls) { [] }
+    let(:inputs) { [] }
+    let(:consent) { { context_revision: version, next_action: :review_reference } }
+    let(:server) { double('scoped MCP client') }
+    let(:evidence) { 'A source passage must not become a review transcript.' }
+    let(:answers) do
+      {
+        knowledge => { success: true, sources: [{ id: 7, content: evidence, heading: 'Cocciones' }] },
+        apollo    => { success: true, entries: [{ id: 7, content: evidence, confidence: 0.93 }] },
+        plexus    => { success: true, status: 'completed', outcome: 'disagreement', session_id: 'review-01', turns: 2,
+                    transcript: [{ producer: 'one', content: 'Prefer a larger tray.' }, { producer: 'two', content: 'Use separate labels.' }] }
+      }
+    end
+    let(:goal_id) { initiative.goals.fetch(0).fetch(:id) }
+
+    before do
+      initiative.select_work
+      stub_const('Legion::Extensions::Llm::Plexus', Module.new { def self.default_settings = { tool_choice: :auto } })
+      allow(work).to receive(:reserve_work).and_wrap_original do |original, **args, &owner|
+        original.call(**args, &owner).merge(consent)
+      end
+      allow(server).to receive(:handle_json) do |request|
+        packet = Legion::JSON.load(request)
+        reply = if packet[:method] == 'tools/list'
+                  { tools: answers.keys.map { |tool| { name: tool } } }
+                else
+                  calls << packet[:params]
+                  { content: [{ type: 'text', text: Legion::JSON.dump(answers.fetch(packet[:params][:name])) }] }
+                end
+        Legion::JSON.dump({ jsonrpc: '2.0', id: packet[:id], result: reply })
+      end
+    end
+
+    def run_stage(actions:, need: nil, **)
+      ordinal = debits.size + 1
+      op = { id: Digest::SHA256.hexdigest("job-#{ordinal}"), kind: 'initiative', status: 'running', sequence: ordinal, at: Time.now.to_i }
+      context[:goal_operation] = op
+      consent[:research_need] = need
+      if need == :independent_check
+        issue = read_review[:research_turns].find { |row| row[:tool] == plexus && row[:current_draft] }
+        consent[:research_issue] = issue.slice(:id, :assessment)
+      end
+      ask = lambda do |request:|
+        inputs << request
+        stage = request[:input][:stage]
+        return { success: false, reason: :timeout } if stage == 'research' && actions.first == :timeout
+
+        result = if stage == 'research'
+                   tool, question = actions.shift
+                   { action: tool || 'done', question: question || '' }
+                 else
+                   { 'plan' => plan, 'work' => draft, 'verify' => verdict }.fetch(stage)
+                 end
+        { success: true, data: result }
+      end
+      worker = Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(
+        mind: work, ask: ask, ready: -> { true }, revision: -> { version }, owner: ->(owner:) { owner == state[:owner] },
+        operation: op.merge(key: context[:key], owner: state[:owner], generation: state[:generation]),
+        research: ->(current:, **) { server if current.call }
+      )
+      result = worker.call
+      context.replace(Legion::JSON.load(Legion::JSON.dump(context)))
+      result.fetch(:initiative)
+    end
+
+    def read_review(reference: version)
+      partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
+    end
+
+    it 'keeps each stage, downstream use and source match reviewable through a restart' do
+      expect(run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)).to eq(status: :planned, stage: 'plan')
+      expect(read_review[:research_turns].map { |turn| turn[:action] }).to eq(%w[tool done])
+      expect(read_review[:research_turns].first).to include(current_plan: true)
+      expect(read_review[:research_turns].last).not_to have_key(:current_plan)
+      expect(read_review(reference: nil)).to include(research_status: 'withheld', research_withheld: true, research_turns: [])
+      expect(run_stage(actions: [[apollo, 'How does the inventory compare?'], [plexus, 'Which method is more reliable?']])).to include(status: :drafted)
+      start = inputs.find { |request| request.dig(:input, :phase) == 'work' }
+      expect(start.dig(:input, :prior, 0)).to include(tool: knowledge, summary: a_string_including('Cocciones'))
+      pending = read_review
+      expect(pending).not_to have_key(:artifact)
+      expect(pending[:research_turns].find { |turn| turn[:tool] == plexus }).to include(current_draft: true, assessment: 'disagreement')
+      expect(run_stage(actions: [[knowledge, 'What other check could be used?']], need: :independent_check)).to include(status: :ready)
+      review = read_review
+      expect(review).to include(research_status: 'recorded', artifact: hash_including(body: draft[:body]))
+      expect(review[:research_turns].map { |turn| turn.values_at(:stage, :round, :outcome) }).to eq(
+        [['plan', 1, 'planned'], ['plan', 2, 'planned'], ['work', 1, 'drafted'], ['work', 2, 'drafted'],
+         ['work', 3, 'drafted'], ['verify', 1, 'ready'], ['verify', 2, 'ready']]
+      )
+      observed = review[:research_turns].select { |turn| turn[:status] == 'observed' }
+      expect(observed[1][:summary]).to include('0.93', 'matches an earlier observation')
+      expect(observed[2]).to include(assessment: 'disagreement', provided_to: %w[research work])
+      expect(observed.last[:provided_to]).to eq(%w[research verify])
+      expect(observed.map { |turn| turn[:attempt] }.uniq).to eq([1])
+      expect(observed.map { |turn| turn[:id] }.uniq.size).to eq(4)
+      expect(initiative.goals.first).not_to have_key(:research_turns)
+      expect(initiative.goals.first[:research].map { |call| call[:tool] }).to eq([apollo, plexus])
+      expect(Legion::JSON.dump(context)).not_to include(evidence, 'Prefer a larger tray.', 'Use separate labels.')
+      expect(Legion::JSON.dump(review)).not_to include(version, 'query_key', 'attempt_id')
+      verification = inputs.find { |row| row.dig(:input, :phase) == 'verify' }
+      expect(verification[:history]).to be_empty
+      expect(Legion::JSON.dump(verification[:input][:prior])).not_to include('summary', 'question', 'disagreement')
+      expect(read_review(reference: '7' * 64)).to include(research_status: 'recorded', research_withheld: true)
+      expect(read_review(reference: nil)[:research_turns].map { |turn| turn[:stage] }).not_to include('plan')
+      policy[:research] = { tools: { plexus: false } }
+      expect(read_review[:research_turns].map { |turn| turn[:tool] }).not_to include(plexus)
+      expect(read_review[:research_withheld]).to be(true)
+      policy[:research] = { enabled: false }
+      expect(read_review).to include(research_status: 'disabled', research_turns: [], research_withheld: true)
+      context[:pending_removals] = [goal_id]
+      expect(read_review).to be_nil
+    end
+
+    it 'prevents a replay of a plan query in the work stage without changing the approved reference' do
+      run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)
+      run_stage(actions: [[knowledge, ' WHAT  SHOULD BE RECORDED? ']])
+      expect(calls.size).to eq(1)
+      expect(read_review[:research_turns].last).to include(status: 'duplicate', action: 'stop', provided_to: [])
+      expect(inputs.last.dig(:input, :prior, 0, :sources, 0)).to include(id: 7)
+    end
+
+    it 'keeps the failed plan reviewable without using it as evidence for its replacement' do
+      run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)
+      run_stage(actions: [[apollo, 'What changed?']])
+      verdict.merge!(passed: false, quotes: [], reason: 'Falta un criterio de comparación.')
+      expect(run_stage(actions: [])).to include(status: :replan)
+      expect(read_review[:research_turns]).to all(satisfy { |turn| !turn.key?(:current_plan) && !turn.key?(:current_draft) })
+      run_stage(actions: [[knowledge, 'How are the samples compared?']], need: :approved_reference)
+      active = read_review[:research_turns].select { |row| row[:current_plan] }
+      expect(active).to contain_exactly(include(attempt: 2, question: 'How are the samples compared?'))
+    end
+
+    it 'keeps a timeout without a grade and skips an already completed check on the next attempt' do
+      allow(Time).to receive(:now).and_return(Time.at(100))
+      run_stage(actions: [])
+      expect(run_stage(actions: [[knowledge, 'Which items are missing?'], :timeout])).to include(status: :deferred, reason: :timeout)
+      expect(read_review[:research_turns].last).to include(status: 'failed', outcome: 'deferred')
+      expect(initiative.history).to be_empty
+      allow(Time).to receive(:now).and_return(Time.at(131))
+      run_stage(actions: [[knowledge, 'Which items are missing?']])
+      expect(calls.size).to eq(1)
+      expect(read_review[:research_turns].last).to include(attempt: 2, round: 1, status: 'duplicate', outcome: 'drafted')
+    end
+
+    it 'withholds withdrawn source queries and removes every turn on erasure' do
+      run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)
+      consent.delete(:next_action)
+      consent[:context_revision] = 'f' * 64
+      run_stage(actions: [[knowledge, 'What is allowed now?']])
+      expect(inputs.find { |entry| entry[:input][:phase] == 'work' }[:input]).not_to have_key(:prior)
+      id = goal_id
+      expect(initiative.record_feedback(goal_id: id, outcome: 'forgotten', token: 'delete-checks')).to include(recorded: true)
+      expect(initiative.goal_review(goal_id: id)).to be_nil
+      expect(Legion::JSON.dump(context)).not_to include('research_turns', 'What should be recorded?', 'What is allowed now?')
+    end
+
+    it 'keeps whole records and stops admitting calls across phases at the configured goal limit' do
+      policy[:research] = { max_turns_per_goal: 1 }
+      run_stage(actions: [[knowledge, 'Which criteria matter?'], [apollo, 'Any other clues?']], need: :approved_reference)
+      run_stage(actions: [[apollo, 'Should not run']])
+      expect(calls.map { |item| item[:name] }).to eq([knowledge])
+      expect(read_review[:research_turns]).to contain_exactly(include(stage: 'plan', action: 'tool', outcome: 'planned', round: 1))
+      expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[research plan work])
+    end
+
+    it 'honors a smaller evidence budget before sending prior summaries or full source text into another stage' do
+      run_stage(actions: [[knowledge, 'What should be recorded?']], need: :approved_reference)
+      policy[:research] = { evidence_bytes: 40 }
+      run_stage(actions: [[apollo, 'How much evidence is there?']])
+      selected = inputs.find { |request| request.dig(:input, :phase) == 'work' }
+      expect(selected[:input]).not_to have_key(:prior)
+      expect(inputs.last[:input][:observation][:sources]).to be_empty
+      expect(read_review[:research_turns].find { |row| row[:tool] == apollo }).to include(status: 'rejected')
+    end
+
+    it 'keeps empty, rejected and unavailable operations distinct and does not misreport a citation' do
+      run_stage(actions: [])
+      answers[knowledge] = { success: true, sources: [] }
+      answers[apollo] = { success: false, entries: [{ id: 1, content: evidence }] }
+      answers[plexus][:turns] = 1
+      run_stage(actions: [[knowledge, 'Unknown topic?'], [apollo, 'Any findings?'], [plexus, 'Is this complete?']])
+      rows = read_review[:research_turns]
+      expect(rows.map { |row| row[:status] }).to eq(%w[no_evidence unavailable rejected])
+      expect(rows).to all(include(action: 'tool', sources: [], outcome: 'drafted'))
+      expect(rows).to all(satisfy { |row| !row.key?(:assessment) && !row.key?(:current_draft) })
+      expect(context).not_to have_key(:goal_research)
+    end
+
+    it 'validates stored attempts, rejects unsupported fields and returns a detached view' do
+      run_stage(actions: [[knowledge, 'Which criteria matter?']], need: :approved_reference)
+      before = Legion::JSON.dump(context)
+      read_review[:research_turns].first[:sources].first[:id] = 1000
+      expect(Legion::JSON.dump(context)).to eq(before)
+      expect(read_review[:research_turns].first[:sources].first[:id]).to eq(7)
+      [{ attempt_id: '1' * 64 }, { round: 2 }, { attempt: 7 }, { duration_ms: -5 }, { query_key: nil }, { action: 'write' }, { tool: 'legion.run_task' },
+       { assessment: 'agreement' }, { provided_to: ['verify'] }, { summary: evidence }, { status: 'verified' },
+       { role: 'system' }, { reference_revision: nil }, { sources: [{ id: 3, digest: version, content: evidence }] }].each do |change|
+        saved = Legion::JSON.load(before)
+        saved[:pursuit][:goals].first[:research_turns].first.merge!(change)
+        restored = partnership(store: store, state: state, context: saved)
+        expect { restored.goal_review(goal_id: goal_id, reference_revision: version) }.to raise_error(ArgumentError, 'invalid pursuit owner or state')
+      end
+    end
+  end
+
   describe 'research receipts' do
     let(:sources) { [{ id: 42, digest: Digest::SHA256.hexdigest('source') }] }
     let(:references) { [{ id: 'b' * 64, tool: Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE, sources: sources }] }
@@ -301,6 +512,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       item = current.goals.first
       expect(item).to include(verified: true, research: references)
       expect(current.decision(task: fact[:topic], options: nil, methods: nil)).to include(research: references)
+      expect(current.goal_review(goal_id: item[:id])).to include(research: references, research_status: 'legacy', research_turns: [])
       item[:research].clear
       expect(current.goals.first[:research]).to eq(references)
       expect(current.record_feedback(goal_id: item[:id], outcome: 'forgotten', token: 'delete-artifact')).to include(recorded: true)
@@ -311,6 +523,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       submit_draft
       expect(submit_verdict(data: verdict.merge(passed: false, quotes: []))).to include(status: :replan)
       expect(context).not_to have_key(:goal_research)
+    end
+
+    it 'does not expose a legacy receipt for a different attempt through the dedicated review' do
+      submit_draft
+      submit_verdict(data: verdict)
+      receipt = context[:goal_research].first
+      receipt[:attempt_id] = '8' * 64
+      expect(initiative.goal_review(goal_id: receipt[:goal_id])).not_to have_key(:research)
     end
 
     it 'invalidates unbound, duplicate or polluted records and drops references on evidence withdrawal' do

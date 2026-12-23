@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.9
+**Version**: 0.2.10
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -196,16 +196,33 @@ its original disposition. The idle budget owns the next due time. Provider
 timeouts and other failed attempts retain the original failure and reason.
 Calls made outside Runner keep the existing symbol statuses.
 
+The `advance` definition opts only `success` and `status` into task persistence
+on a host supporting declared outputs. A relationship can require both a
+completed task and a saved `ready` result. The earlier `planned` and `drafted`
+results keep their distinct status. No question, prompt or draft belongs
+in that shared task record.
+
 ### Research during a goal
 
-A scheduled draft can start with a Knowledge lookup. The next decision might
-ask Apollo about one observation from the document, then ask Plexus to check
-a particular claim. Each choice sees earlier questions and returned evidence.
-The model can stop as soon as it has enough information.
+Executive can check an approved reference while planning, query Apollo
+while drafting, then ask Plexus to challenge a particular claim. The next
+choice receives the question and observations from the earlier checks in
+that conversation. The model can stop as soon as it has enough information.
 
-Executive compares each operation and its actual arguments to earlier
-calls in the same job. Synapse takes no arguments, so the report appears
-only until its first use. Knowledge and Apollo may both return the same
+| Stage | When research runs |
+|---|---|
+| `plan` | The host identifies a currently approved reference and supplies its revision. |
+| `work` | A scheduled draft has a scoped grant. A measured technical question can add the corresponding Synapse report. |
+| `verify` | The draft needs an independent check or its own Plexus review reported disagreement or an unresolved question. |
+
+Verification starts a fresh conversation with the need, plan and draft.
+It can locate earlier sources by reference, without inheriting the writer's
+questions, summaries or reviewer messages. When rechecking a disputed
+Plexus result, the same reviewers are excluded.
+
+Executive compares each operation and its normalized arguments to earlier
+checks on the same goal, including after a retry or restart. A Synapse
+report can be read again when the measured evidence changes. Knowledge and Apollo may both return the same
 passage. When the source ID and digest match, the writer is instructed
 to count one observation and keep both references.
 
@@ -232,18 +249,52 @@ in `research`. A rejected draft or withdrawn need loses those references.
 Restarting between drafting and verification preserves the references without
 repeating the lookup.
 
+### Reviewing one goal
+
+On a host with the GAIA owner review routes, take a pursuit ID from
+`bundle exec legion gaia mind --json`, then inspect the checks.
+
+```sh
+bundle exec legion gaia review "$PURSUIT_ID" --json
+bundle exec legion gaia review "$PURSUIT_ID" --stage verify
+```
+
+The corresponding requests use `GET /api/gaia/goals/:goal_id/review` or
+`GET /api/gaia/goals/:goal_id/review/:stage`. The host supplies the owner and
+project. In process, `Initiative#goal_review(goal_id:, reference_revision:)`
+returns the reviewed goal and a separate `research_turns` array.
+
+Each turn identifies the stage, attempt, round, action, bounded question
+when applicable, result status, measured duration and stage outcome.
+When a question copies a full passage from an earlier tool response, the
+review cites its round and item. For example, `[source 1.2]` points to
+the second item returned in round one. The live tool receives the full query.
+`provided_to` records where the observation was sent. It cannot establish
+how much weight the model gave it. The summary uses structured findings
+such as measured workflow counts, an approved heading, Apollo confidence
+or the reviewers' agreement. Source references carry IDs and digests.
+The snapshot omits source passages, model rationale and transcripts.
+
+The owner can distinguish an empty check, a duplicate, a refused result
+and an unavailable tool. Earlier records with only draft references retain
+those references and report `legacy`. A held or removed goal yields no
+review. A changed reference approval or a disabled tool withholds affected
+turns. The ordinary goal report keeps its existing fields.
+
 Configure `extensions.agentic.executive.goal_management.research` to change
 the following limits or disable individual tools.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `enabled` | true | Permit research on eligible, scheduled draft steps. |
+| `enabled` | true | Permit research on eligible scheduled steps. |
+| `stages` | `plan`, `work` and `verify` enabled | Disable a phase independently. The host still has to establish a need. |
 | `tools` | `knowledge`, `apollo`, `plexus` and `synapse` enabled | Switches combine with host capabilities and current grants. For example, `{"plexus": false}` disables reviews only. |
-| `max_rounds` | 3 | Maximum number of choices, each allowing one call. |
+| `max_rounds` | 3 | Choices per eligible stage attempt, each allowing one call. |
+| `max_turns_per_goal` | 36 | Stop admitting research when the goal reaches this many turns across all stages and retries. The snapshot supports up to 128. |
 | `max_items` | 4 | Maximum source records per tool response. |
 | `question_characters` | 512 | Maximum characters per lookup question. |
 | `max_output_tokens` | 384 | Output budget for each choice, subject to model and route limits. |
-| `evidence_bytes` | 65,536 | Combined byte budget for encoded source records. A source must fit in full. |
+| `evidence_bytes` | 65,536 | Combined byte budget for prior check summaries and encoded sources in one attempt. Each item must fit in full. |
 | `max_elapsed_seconds` | 45 | Stop admitting research turns after this interval. Active calls keep their own timeouts. |
 | `plexus_turns` | 2 | Reviewer turns per Plexus call, with a minimum of two. |
 
@@ -254,11 +305,11 @@ For ordinary goal decomposition, look for `action=gaia_llm_call` with
 `unknown` event records the chat prompt size in bytes and any available
 goal and task IDs. A session that requires a further `ask` receives its
 own event. Heuristic decomposition and an absent LLM produce no call event.
-GAIA marks the model turns for a research decision and its draft. Follow
+GAIA marks the model turns for a research decision and the resulting stage. Follow
 `action=tool_call` and `action=tool_observation` by call ID to see which
 source returned observations. `action=goal_research` reports admitted bytes
 and successful receipts. A provider timeout returns to the existing idle
-budget before any draft request.
+budget before another request.
 
 At debug level, follow `action=reserve`, `action=inference` and `action=finish`.
 An expired lease, a changed request and a revoked owner have distinct reasons.

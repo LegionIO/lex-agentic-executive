@@ -7,6 +7,7 @@ require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit'
 require 'legion/extensions/agentic/executive/goal_management/helpers/research_evidence'
+require 'legion/extensions/agentic/executive/goal_management/research'
 
 module Legion
   module Extensions
@@ -56,6 +57,26 @@ module Legion
                 receipt = receipts.find { |row| row[:goal_id] == goal[:id] }
                 goal[:research] = json_load(json_dump(receipt[:calls])) if receipt
               end
+            end
+
+            # Keep research out of the ordinary report and foreground advisory.
+            def goal_review(goal_id:, reference_revision: nil, **)
+              result = review
+              goal = result[:goals].find { |entry| entry[:id] == goal_id }
+              return if !goal || paused?(goal: goal)
+
+              saved = result[:snapshot][:goals].find { |entry| entry[:id] == goal_id }
+              return if saved[:redacted]
+
+              policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
+              names = Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools
+              if saved[:draft] && Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: @context)
+                receipt = Array(@context[:goal_research]).find { |entry| entry[:goal_id] == goal_id }
+              end
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.project(
+                goal: goal, saved: saved, calls: receipt&.fetch(:calls), tools: names,
+                policy: policy, reference_revision: reference_revision
+              )
             end
 
             # A query never creates a commitment or runs an inference.
@@ -152,8 +173,11 @@ module Legion
 
               @context[:budget] = limit[:state]
               log.debug { "[executive] action=reserve status=leased stage=#{step[:stage]} lease_s=#{@context[:work_due] - now}" }
-              { owner: @identity, generation: @generation, key: @context[:key], lease: lease, expires_at: @context[:work_due],
-                epoch: @context[:work_epoch], request: request_for(step), step: step.slice(*LEASE_FIELDS) }
+              claim = { owner: @identity, generation: @generation, key: @context[:key], lease: lease, expires_at: @context[:work_due],
+                        epoch: @context[:work_epoch], request: request_for(step), step: step.slice(*LEASE_FIELDS) }
+              earlier = prior_research(plan)
+              claim[:prior_research] = earlier if earlier
+              claim
             end
 
             def current?(claim:, now: Time.now.to_i, **)
@@ -179,11 +203,15 @@ module Legion
 
               @context[:budget] = limit[:state]
               @context[:work_due] = limit[:retry_at] || now
-              return defer(step: step, review_goal: review_goal, outcome: outcome, now: now) unless %i[success invalid_response].include?(outcome)
+              unless %i[success invalid_response].include?(outcome)
+                retain_research(claim: claim, outcome: :deferred)
+                return defer(step: step, review_goal: review_goal, outcome: outcome, now: now)
+              end
 
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
               result = remember(review(event: event, review_goal: review_goal), now: now)
+              retain_research(claim: claim, outcome: result[:reason])
               if result[:reason] == :drafted && response[:research]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.retain(
                   context: @context, step: step, calls: response[:research]
@@ -194,6 +222,35 @@ module Legion
             end
 
             private
+
+            def prior_research(plan)
+              plan[:snapshot][:goals].find { |goal| goal[:id] == plan[:next_step][:goal_id] }[:research_turns]
+            end
+
+            def retain_research(claim:, outcome:)
+              turns = claim[:research_turns]
+              return unless turns.is_a?(Array) && turns.any?
+
+              operation = @context[:goal_operation]
+              return unless operation&.values_at(:kind, :status, :id) == ['initiative', 'running', claim[:operation_id]]
+
+              snapshot = @context.fetch(:pursuit)
+              step = claim.fetch(:step)
+              goal = snapshot.fetch(:goals).find { |item| item[:id] == step[:goal_id] }
+              return unless goal
+
+              previous = goal.fetch(:research_turns, [])
+              ordinal = previous.count { |row| row[:stage] == step[:stage] && row[:round] == 1 } + 1
+              revision = outcome == :deferred ? goal[:revision] : goal[:revision] - 1
+              binding = { attempt: ordinal, revision: revision, attempt_id: step[:attempt_id], outcome: outcome.to_s }
+              binding[:reference_revision] = claim[:context_revision] if step[:stage] == 'plan'
+              records = previous + turns.map { |row| row.merge(binding) }
+              replacement = goal.merge(research_turns: records)
+              candidate = snapshot.merge(goals: snapshot[:goals].map { |item| item.equal?(goal) ? replacement : item })
+              raise ArgumentError, 'invalid research turn binding' unless @planner.valid?(snapshot: candidate)
+
+              goal[:research_turns] = json_load(json_dump(records))
+            end
 
             def defer(step:, review_goal:, outcome:, now:)
               remember(review(review_goal: review_goal), now: now) if review_goal && step[:stage] == 'verify' && !step[:independent_review]
@@ -232,6 +289,7 @@ module Legion
               return :no_step unless step
               return :held if paused?(goal: plan[:selected])
               return :step_changed unless step.slice(*LEASE_FIELDS) == claim[:step]
+              return :step_changed unless prior_research(plan) == claim[:prior_research]
 
               :request_changed unless request_for(step) == claim[:request]
             end

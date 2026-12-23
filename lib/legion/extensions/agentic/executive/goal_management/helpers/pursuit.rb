@@ -231,7 +231,7 @@ module Legion
                 elsif %w[helpful unhelpful].include?(goal[:outcome])
                   # Keep the person's actual assessment while removing text derived
                   # from withdrawn evidence. This goal cannot be proposed again.
-                  %i[plan note draft review seal constraint_ids constraint_marks constraint_signature].each { |key| goal.delete(key) }
+                  %i[plan note draft review seal constraint_ids constraint_marks constraint_signature research_turns].each { |key| goal.delete(key) }
                   goal[:redacted] = true
                 else
                   remove(goal)

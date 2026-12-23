@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.10] - 2026-12-23
+
+### Added
+- Let an approved reference inform planning and an unresolved assessment or independent check inform verification. Each phase has its own scoped tool conversation.
+- Expose the authorized research turns for one goal, including questions, measured findings, source references, forwarding and the stage outcome. Keep the regular goal report and earlier work receipts compatible.
+- Declare only `success` and `status` as persistable outputs of `Goals.advance` for tracked relationships. Preserve the existing stage symbols and local-only invocation.
+
+### Fixed
+- Avoid duplicate tool calls across phases and retries. Recheck current permissions before reusing a prior observation and keep previous reviewer messages out of verification.
+
 ## [0.2.9] - 2026-12-23
 
 ### Added

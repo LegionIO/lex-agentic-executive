@@ -45,11 +45,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
     expect(local_runner.methods(false)).to be_empty
     expect(local_runner.skip_routes).to eq([:advance])
     expect(declarations.keys).to eq([:advance])
+    persisted = declarations.fetch(:advance).fetch(:outputs).select { |_name, field| field[:persist] == true }
+    expect(persisted).to eq(success: { type: :boolean, persist: true }, status: { type: :symbol, persist: true })
     expect(declarations[:advance]).to include(
       remote_invocable: false, mcp_exposed: false,
       inputs: { tick: hash_including(required: true), started_at: hash_including(required: true),
                 operation_id: hash_including(type: :string, required: false), prepare_only: hash_including(required: false) }
     )
+  end
+
+  it 'keeps the public completion symbols distinct from the host tracking status' do
+    routes = Legion::Extensions::Agentic::Executive::Helpers::GoalRoutes
+    previous = routes.context
+    %i[planned drafted ready].each do |stage|
+      routes.context = ->(**) { { initiative: { status: stage, stage: 'work' } } }
+      expect(runner.advance(**args)).to include(success: true, status: stage)
+    end
+  ensure
+    routes.context = previous
   end
 
   it 'skips a missing host and rejects non-tick input' do

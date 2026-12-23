@@ -29,7 +29,7 @@ module Legion
                            prepare_only: { type: :boolean, required: false, desc: 'Skip inference on memory audit ticks.' }
                          },
                          outputs:          {
-                           success: { type: :boolean }, status: { type: :symbol },
+                           success: { type: :boolean, persist: true }, status: { type: :symbol, persist: true },
                            preparation: { type: :hash }, initiative: { type: :hash }, check: { type: :hash }
                          }
             end

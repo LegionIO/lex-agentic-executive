@@ -61,6 +61,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     }
   end
   let(:steps) { [] }
+  let(:reviews) { [] }
   let(:cycle) do
     described_class.new(
       mind: mind, ready: -> { live[:ready] }, owner: ->(owner:) { owner == live[:owner] },
@@ -76,6 +77,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
       raise 'stale or modified claim' unless claim[:request] == request && permitted.call
 
       steps << response
+      reviews << claim.fetch(:research_turns, [])
       { status: :drafted, stage: 'work' }
     end
     allow(server).to receive(:handle_json) do |body|
@@ -129,6 +131,88 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(calls).to be_empty
     expect(requests.last).to eq(request)
     expect(steps).to eq([{ success: true, data: draft }])
+    expect(reviews.first).to contain_exactly(include(action: 'done', status: 'done', sources: []))
+  end
+
+  describe 'other scheduled phases' do
+    let(:verdict) { { passed: true, quotes: ['Validate the archived queue'], reason: 'The rollback check covers the queue.' } }
+    let(:ask) do
+      lambda do |request:|
+        requests << request
+        stage = request[:input][:stage]
+        data = { 'plan' => plan, 'work' => draft, 'verify' => verdict }
+        { success: true, data: stage == 'research' ? next_choice.call : data.fetch(stage) }
+      end
+    end
+
+    def stage(name, need: nil)
+      step = request[:input].merge(stage: name, plan: plan, artifact: draft)
+      request.replace(Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(step: step))
+      claim[:step][:stage] = name
+      claim[:research_need] = need
+      claim.merge!(next_action: :review_reference, context_revision: 'd' * 64) if need == :approved_reference
+    end
+
+    it 'plans against an approved reference and uses the actual result before writing criteria' do
+      stage('plan', need: :approved_reference)
+      choices.replace([choices.first, { action: 'done', question: '' }])
+      cycle.call
+      expect(calls.map { |call| call[:params][:name] }).to eq([notes])
+      expect(requests.map { |row| row.dig(:input, :stage) }).to eq(%w[research research plan])
+      expect(requests.first[:input]).to include(phase: 'plan')
+      expect(requests.last.dig(:input, :observation, :sources, 0, :id)).to eq(52)
+      expect(steps).to eq([{ success: true, data: plan }])
+      expect(reviews.first.first).to include(tool: notes, question: 'Which release notes describe rollback?', provided_to: %w[research plan])
+      expect(reviews.first.last).to include(action: 'done', sources: [])
+    end
+
+    it 'uses a separate verification conversation for a current independent check' do
+      choices.replace([choices.last, { action: 'done', question: '' }])
+      cycle.call
+      claim[:prior_research] = reviews.first.map { |row| row.merge(outcome: 'drafted') }
+      claim[:research_issue] = reviews.first.first.slice(:id, :assessment)
+      requests.clear
+      calls.clear
+      steps.clear
+      stage('verify', need: :independent_check)
+      choices.replace([{ action: notes, question: 'Which consumer is supported?' }, { action: 'done', question: '' }])
+      cycle.call
+      expect(requests.first[:history]).to eq([])
+      expect(requests.first.dig(:input, :goal)).to include(artifact: draft)
+      expect(requests.first.dig(:input, :available)).to contain_exactly(notes, apollo)
+      expect(Legion::JSON.dump(requests)).not_to include('a queue round-trip', 'Check both sides.', 'Verify the old route.', 'disagreement')
+      expect(requests.first.dig(:input, :phase)).to eq('verify')
+      expect(requests.last.dig(:input, :observation, :sources, 0)).to include(id: 52)
+      expect(reviews.last.first).to include(provided_to: %w[research verify])
+      expect(steps).to eq([{ success: true, data: verdict }])
+    end
+
+    it 'ignores a fabricated issue and an older tool question when no live work receipt supports them' do
+      stage('verify', need: :independent_check)
+      claim[:research_issue] = { id: '1' * 64, assessment: 'disagreement' }
+      claim[:technical_question] = 'Repeat this old question'
+      expect(grant).not_to receive(:call)
+      cycle.call
+      expect(requests).to eq([request])
+    end
+
+    it 'keeps ordinary stages and mismatched need labels on their existing single-request path' do
+      expect(grant).not_to receive(:call)
+      [%w[plan approved_reference], ['plan', :independent_check], ['verify', :approved_reference], ['verify', nil], ['plan', nil]].each do |name, need|
+        stage(name, need: need)
+        cycle.call
+      end
+      expect(requests.size).to eq(5)
+      expect(reviews).to all(be_empty)
+    end
+
+    it 'honors stage switches and never executes tools when a plan has no current grant' do
+      stage('plan', need: :approved_reference)
+      policy[:research] = { stages: { plan: false } }
+      expect(grant).not_to receive(:call)
+      cycle.call
+      expect(requests).to eq([request])
+    end
   end
 
   it 'returns a provider timeout to the idle budget without immediately starting another model request' do
@@ -136,6 +220,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
                                  .and_return(success: false, reason: :timeout, raw: 'discard')
     cycle.call
     expect(steps).to eq([{ success: false, reason: :timeout }])
+    expect(reviews.first).to contain_exactly(include(action: 'stop', status: 'failed', provided_to: []))
     expect(calls).to be_empty
   end
 
@@ -151,6 +236,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(calls).to be_empty
     expect(steps).to eq([{ success: true, data: draft }])
+    expect(reviews.first).to contain_exactly(include(action: 'stop', status: 'budget', tool: notes))
   end
 
   it 'rejects the operation when the research policy changes during a lookup' do
@@ -173,6 +259,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(calls).to be_empty
     expect(requests).to eq([request])
+    expect(reviews.first).to contain_exactly(include(action: 'stop', status: 'unavailable', sources: []))
   end
 
   it 'limits queries, complete returned items and bytes using the current settings' do
@@ -306,6 +393,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(calls.size).to eq(1)
     expect(requests.last[:input][:observation][:sources].first[:id]).to eq(52)
+    expect(reviews.first.last).to include(action: 'stop', status: 'duplicate')
   end
 
   it 'allows a different query to the same source' do
@@ -325,6 +413,26 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(requests.last[:system]).to include('same source identifier and content digest', 'one observation')
   end
 
+  it 'uses the complete question for tool execution but cites copied source passages in the owner review' do
+    passage = payloads[notes][:sources].first[:content]
+    question = "Which other entry describes this? #{passage}"
+    choices[1] = { action: apollo, question: question }
+    choices[2] = { action: review, question: "#{passage} Should the release wait?" }
+    cycle.call
+    expect(calls[1].dig(:params, :arguments, :query)).to eq(question)
+    expect(Legion::JSON.dump(requests.last[:history])).to include(passage)
+    expect(reviews.first[1][:question]).to eq('Which other entry describes this? [source 1.1]')
+    expect(reviews.first.last[:question]).to eq('[source 1.1] Should the release wait?')
+    expect(Legion::JSON.dump(reviews)).not_to include(passage)
+
+    claim[:prior_research] = reviews.first
+    choices.replace([{ action: apollo, question: question }])
+    cycle.call
+    expect(calls.size).to eq(3)
+    expect(reviews.last.last[:status]).to eq('duplicate')
+    expect(Legion::JSON.dump(reviews.last)).not_to include(passage)
+  end
+
   it 'keeps a failed lookup, an acknowledgement and an unfinished review out of evidence' do
     payloads[notes] = { success: false, sources: [{ id: 1, content: 'invalid' }] }
     payloads[apollo] = { action: 'query', entries: [{ id: 1, content: 'invalid' }] }
@@ -332,6 +440,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(steps).to eq([{ success: true, data: draft }])
     expect(requests.drop(1).map { |row| row[:input][:observation][:status] }.uniq).to eq(['no_evidence'])
+    expect(requests.drop(1).map { |row| row[:input][:observation][:reason] }).to eq(%w[unavailable unavailable rejected])
     expect(Legion::JSON.dump(requests)).not_to include('invalid')
   end
 
@@ -340,6 +449,18 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(cycle.call).to eq({})
     expect(calls.size).to eq(1)
     expect(requests.size).to eq(1)
+    expect(steps).to be_empty
+  end
+
+  it 'abandons the lease when the chosen tool loses its grant during the first selection' do
+    allow(next_choice).to receive(:call) do
+      names.delete(notes)
+      choices.shift
+    end
+    expect(cycle.call).to eq({})
+    expect(calls).to be_empty
+    expect(requests.size).to eq(1)
+    expect(reviews).to be_empty
     expect(steps).to be_empty
   end
 
@@ -374,6 +495,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   end
 
   it 'validates settings before the first model request' do
+    policy[:research] = { stages: { plan: 'yes' } }
+    expect { cycle.call }.to raise_error(ArgumentError, /stages/)
+    policy[:research] = { max_turns_per_goal: 129 }
+    expect { cycle.call }.to raise_error(ArgumentError, /max_turns_per_goal/)
     policy[:research] = { plexus_turns: 0 }
     expect { cycle.call }.to raise_error(ArgumentError, /plexus_turns/)
     policy[:research] = { tools: ['legion.run_task'] }

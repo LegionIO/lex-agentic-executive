@@ -281,6 +281,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     let(:inputs) { [] }
     let(:consent) { { context_revision: version, next_action: :review_reference } }
     let(:current_source) { nil }
+    let(:on_choice) { nil }
     let(:server) { double('scoped MCP client') }
     let(:evidence) { 'A source passage must not become a review transcript.' }
     let(:answers) do
@@ -339,6 +340,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
 
         result = if stage == 'research'
                    tool, question = actions.shift
+                   on_choice&.call(request)
                    { action: tool || 'done', question: question || '' }
                  else
                    { 'plan' => plan, 'work' => draft, 'verify' => verdict }.fetch(stage)
@@ -557,6 +559,41 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         write_draft
         context[:pending_removals] = [fact[:id]]
         expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+      end
+
+      it 'includes the source recheck in the admission window for another model decision' do
+        now = 1.0
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
+        policy[:research] = { max_elapsed_seconds: 2 }
+        allow(current_source).to receive(:call).and_wrap_original do |lookup, **args, &reader|
+          now += 2 if seen.one?
+          lookup.call(**args, &reader)
+        end
+
+        write_draft
+        expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[plan research work])
+        expect(read_review[:research_turns].last[:status]).to eq('budget')
+      end
+
+      context 'when the underlying document changes during the model turn' do
+        let(:on_choice) { ->(request) { access[:allowed] = false if request.dig(:input, :observation) } }
+
+        it 'stops before the proposed next tool can receive withdrawn evidence' do
+          prepare
+          result = run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, 'Compare las conclusiones.']])
+          expect(result).to include(status: :blocked, reason: :missing_evidence)
+          expect(calls.map { |row| row[:name] }).to eq([knowledge])
+          expect(inputs.last.dig(:input, :stage)).to eq('research')
+        end
+      end
+
+      context 'when two inferred observations carry an unsupported source instruction' do
+        let(:fact) { super().merge(source: 'inferred', evidence_ids: ['2' * 64, '3' * 64]) }
+
+        it 'does not infer a citation requirement on behalf of the person' do
+          expect(initiative.goals).to be_empty
+        end
       end
     end
 

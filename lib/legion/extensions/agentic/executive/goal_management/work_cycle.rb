@@ -82,7 +82,7 @@ module Legion
                 research.gather(input: request[:input], claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
                 return { success: false, reason: :stale } unless research.current?
                 return research.failure if research.failure
-                return { success: false, reason: :missing_evidence } if sourced && !research.current_sources?(read: true)
+                return { success: false, reason: :missing_evidence } if requirement && !research.current_sources?(read: true)
 
                 request = research.draft(request: request)
               end
@@ -96,7 +96,7 @@ module Legion
               if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
                 request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_independent_check(request: request)
               end
-              infer(request: request, research: research, requirement: (requirement if sourced), ask: ask)
+              infer(request: request, research: research, requirement: requirement, ask: ask)
             end
 
             def self.infer(request:, research:, requirement:, ask:)
@@ -106,7 +106,7 @@ module Legion
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
               receipts = research if request[:input][:stage] == 'work'
               response = checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
-              return response unless requirement
+              return response unless requirement && research
               return { success: false, reason: :missing_evidence } unless research.current_sources?
               return response unless receipts && response[:success]
 

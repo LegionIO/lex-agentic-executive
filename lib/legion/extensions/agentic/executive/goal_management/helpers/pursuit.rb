@@ -143,7 +143,9 @@ module Legion
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
 
                 proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
-                return false if fact.key?(:evidence_requirement) && !proof.valid_requirement?(requirement: fact[:evidence_requirement])
+                if fact.key?(:evidence_requirement) && !(fact[:source] == 'explicit' && proof.valid_requirement?(requirement: fact[:evidence_requirement]))
+                  return false
+                end
 
                 supported?(fact, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
               end

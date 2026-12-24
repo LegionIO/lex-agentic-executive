@@ -188,7 +188,9 @@ module Legion
 
             # Recheck the current grant and content outside the lease transaction.
             def current_sources?(read: false, **)
-              return true unless @requirement && %w[work verify].include?(@phase)
+              return true unless @requirement
+              return documents_current? if @phase == 'plan'
+              return false if @phase == 'verify' && !documents_current?
 
               proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
               sources = @phase == 'verify' ? @retained : @documents.map { |source| source.slice(*proof::FIELDS) }
@@ -229,6 +231,15 @@ module Legion
               authorized_sources?(@documents.map { |row| row.slice(*fields) })
             end
 
+            # A person may withdraw an observation while the model is choosing
+            # the next check. Do not forward that decision to another recipient.
+            def documents_available?
+              return true if documents_current?
+
+              @failure = { success: false, reason: :missing_evidence }
+              stop(status: 'unavailable')
+            end
+
             def authorized_sources?(sources)
               @current_source && live? &&
                 @current_source.call(sources: json_load(json_dump(sources)), current: @current, operation_id: @operation_id) == true && live?
@@ -266,8 +277,28 @@ module Legion
               return stop(status: 'budget') unless time_left?
               return false unless live?
 
+              choices = choices_for(round)
+              return false unless choices
+
+              request = next_request(input: input, round: round, choices: choices)
+              return false unless live? && documents_available?
+              return stop(status: 'budget') unless time_left?
+
+              forwarded(to: 'research')
+              choice = choose(request: request, choices: choices, round: round)
+              return false unless choice && current?(tool: choice[:action])
+              return false unless documents_available?
+              return stop(status: 'budget', choice: choice) unless time_left?
+
+              @latest = observe(tool: choice[:action], question: choice[:question].strip)
+              @history << { role: :user, content: json_dump(request[:input]) }
+              @history << { role: :assistant, content: json_dump(choice) }
+              !@failure && @remaining.positive?
+            end
+
+            def choices_for(round)
               choices = permitted_names
-              return false unless granted?(names: choices)
+              return unless granted?(names: choices)
 
               restrict_documents(choices)
               return stop(status: 'unavailable') if choices.empty?
@@ -276,26 +307,7 @@ module Legion
 
               # A no-argument report has no alternative query in this lease.
               choices.reject! { |tool| @asked.key?(query_key(tool: tool, question: '')) }
-              return false if choices.empty?
-
-              request = next_request(input: input, round: round, choices: choices)
-              return stop(status: 'budget') unless time_left?
-              return false unless live?
-
-              unless documents_current?
-                @failure = { success: false, reason: :missing_evidence }
-                return stop(status: 'unavailable')
-              end
-
-              forwarded(to: 'research')
-              choice = choose(request: request, choices: choices, round: round)
-              return false unless choice && current?(tool: choice[:action])
-              return stop(status: 'budget', choice: choice) unless time_left?
-
-              @latest = observe(tool: choice[:action], question: choice[:question].strip)
-              @history << { role: :user, content: json_dump(request[:input]) }
-              @history << { role: :assistant, content: json_dump(choice) }
-              !@failure && @remaining.positive?
+              choices unless choices.empty?
             end
 
             def technical_target?

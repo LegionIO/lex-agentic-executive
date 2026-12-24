@@ -6,6 +6,7 @@
 - Keep a reviewed request for primary evidence with its exact need through planning, research, drafting and verification. Ask for a permitted Knowledge lookup before treating the requested documents as support.
 - Match citations against returned passages, render the actual document labels and recheck source identity and revision through the host. An absent or conflicting source stops the attempt without publishing an unsupported answer or scheduling an identical replan.
 - Let the independent verifier inspect only the authorized cited excerpts after restart. Store byte ranges and digests. An explicit retry after a confirmed source change starts a fresh decision and discards the obsolete draft.
+- Accept source requirements only on explicit work requests. Recheck the document grant after each selection so a withdrawal during inference prevents the next tool call.
 - Expose a bounded source receipt projection for host revalidation. Leave ordinary work and earlier snapshots compatible.
 
 ## [0.2.10] - 2026-12-23

@@ -589,7 +589,7 @@ module Legion
                 result[:requires_review] = true if fact[:review_requirement]
                 result[:deliverable] = fact[:deliverable_requirement][:format] if fact[:deliverable_requirement]
                 if goal[:evidence_stop]
-                  result[:reason] = goal[:evidence_stop] if %w[missing_review invalid_review].include?(goal[:evidence_stop])
+                  result[:reason] = goal[:evidence_stop] unless held?(goal)
                   result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)
                 end
                 result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,

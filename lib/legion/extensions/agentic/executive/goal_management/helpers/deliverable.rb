@@ -49,7 +49,54 @@ module Legion
 
               def minimum(format:, **) = format == 'comparison' ? 2 : 1
 
-              def instruction(item:, stage:, **)
+              def item_work?(need:, **)
+                need.is_a?(Hash) && need[:deliverable_requirement].is_a?(Hash) && need[:deliverable_requirement][:format] == 'checklist' &&
+                  need[:evidence_requirement].is_a?(Hash) && need[:evidence_requirement][:scope] == 'item'
+              end
+
+              # Keep the public claim, renderer and receipt contract intact.
+              # Only the private work request pairs each item with its evidence.
+              def item_schema(schema:, **)
+                fields = schema.fetch(:properties)
+                return unless fields.keys.sort == %i[checks pass_conditions source_quotes title]
+                return unless fields.values_at(:checks, :pass_conditions, :source_quotes).all? do |field|
+                  field[:type] == 'array' && field[:items].is_a?(Hash) && field.dig(:items, :type) == 'string' &&
+                  field[:minItems].is_a?(Integer) && field[:maxItems].is_a?(Integer)
+                end
+
+                checks = fields.fetch(:checks)
+                quotes = fields.fetch(:source_quotes)
+                shape = { check: checks.fetch(:items), pass_condition: fields.fetch(:pass_conditions).fetch(:items),
+                          source_quote: quotes.fetch(:items) }
+                row = { type: 'object', properties: shape, required: shape.keys.map(&:to_s), additionalProperties: false }
+                items = checks.merge(items: row, maxItems: [checks.fetch(:maxItems), quotes.fetch(:maxItems)].min)
+                schema.merge(properties: { title: fields.fetch(:title), items: items }, required: %w[title items])
+              end
+
+              def unpack_items(data:, schema:, **)
+                return unless data.is_a?(Hash) && data.size == 2 && data.key?(:title) && data.key?(:items)
+
+                rule = schema.fetch(:properties).fetch(:items)
+                rows = data[:items]
+                return unless rows.is_a?(Array) && rows.size.between?(rule[:minItems], rule[:maxItems])
+
+                shape = rule.fetch(:items).fetch(:properties)
+                return unless rows.all? { |row| complete_row?(row, shape) }
+
+                { title: data[:title], checks: rows.map { |row| row.fetch(:check) },
+                  pass_conditions: rows.map { |row| row.fetch(:pass_condition) },
+                  source_quotes: rows.map { |row| row.fetch(:source_quote) } }
+              end
+
+              def complete_row?(row, shape)
+                row.is_a?(Hash) && row.size == shape.size && shape.all? do |key, field|
+                  value = row.fetch(key, nil)
+                  value.is_a?(String) && value.valid_encoding? && value.size.between?(field[:minLength], field[:maxLength])
+                end
+              end
+              private_class_method :complete_row?
+
+              def instruction(item:, stage:, item_scope: false, **)
                 product = item.fetch(:format)
                 text = <<~TEXT
                   The requested format for this need is #{product.tr('_', ' ')}. #{PURPOSE.fetch(product)}
@@ -58,7 +105,17 @@ module Legion
                   as the plan. A proposed test must not be presented as executed.
                 TEXT
                 text += Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::INSTRUCTIONS if product == 'checklist'
-                if stage == 'work' && PAIRS.key?(product)
+                if item_scope
+                  text += <<~TEXT
+                    Preserve each explicit product criterion and its scope throughout this task.
+                    Plan only checks supported by the authorized material. Each item pairs an action
+                    with an observable pass condition and one verbatim supporting passage.
+                    The host supplies the document label. Do not invent fields, page or line numbers,
+                    or a separate row for a peer opinion. A reusable task must stay reusable. Include
+                    a run-specific identifier only if requested and explicitly supported by the source.
+                  TEXT
+                end
+                if stage == 'work' && PAIRS.key?(product) && !item_scope
                   left, right = PAIRS.fetch(product)
                   text += "Supply the body as equally sized arrays #{left} and #{right}, one plain line per entry. " \
                           "The host renders each pair as one item before adding any requested citations.\n"

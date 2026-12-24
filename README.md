@@ -275,6 +275,13 @@ such as measured workflow counts, an approved heading, Apollo confidence
 or the reviewers' agreement. Source references carry IDs and digests.
 The snapshot omits source passages, model rationale and transcripts.
 
+When a required source check blocks work and no current draft remains,
+the owner can see the specific failure reason, such as `invalid_citation`.
+The permitted `research_calls` records identify the call, stage, attempt,
+round, tool, status and outcome. They contain no question, source identifier,
+digest, passage or draft. A current tool restriction can remove the call.
+Held or withdrawn goals remain unavailable.
+
 The owner can distinguish an empty check, a duplicate, a refused result
 and an unavailable tool. Earlier records with only draft references retain
 those references and report `legacy`. A held or removed goal yields no
@@ -310,6 +317,10 @@ A reviewed explicit need can carry `deliverable_requirement` with a `format` and
 | `draft` | The complete text of the requested draft |
 
 The model proposes the paired items. The host validates their lengths and counts, renders each pair, then adds any required source references. The existing response keeps `title` and `body`. When explicit conditions are present, a successful review must cite distinct, ordered excerpts of that body covering them. A proposed test is not evidence that anyone ran it. Document citations and an independent challenge have their own checks on the same draft.
+
+When the person requests a checklist with per-item sources, the private writer returns a title and an `items` array. Every entry carries `check`, `pass_condition` and `source_quote`. Executive checks the complete row before rendering. The source quote must come from the same admitted Knowledge lookup. The host verifies the matching passage again for the reviewer and supplies the reference on the rendered line. A peer assessment cannot supply a missing passage. Whole-work citations, other formats and the stored artifact keep their existing contracts.
+
+The writer and reviewer distinguish an unknown rule from an unknown value. Both should remain open when the evidence does not establish applicability. A proposed method or a possible cause stays conditional. A reviewer should reject any extra acceptance criterion without support in the need or its applicable material. This judgment depends on the review, alongside the mechanical checks on literals and excerpts.
 
 For an explicitly requested checklist, the verifier checks each action and its pass condition against the reviewed need, explicit requirements and any authenticated passages. Executive checks literal code, addresses, identifiers and numeric pass conditions separately. Each item can use its own cited passage or the passages approved for the whole document. A generated plan, a reviewer opinion or a lookup question cannot supply a missing fact. The verifier still judges the meaning of prose, including whether a cited bound applies in the stated direction.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.18] - 2026-12-24
+
+### Fixed
+- For checklists with per-item citations, bind each action to its pass condition and verbatim source passage in one private model row. Verify the excerpt through the existing source checks and preserve the public title and body.
+- Keep peer assessments separate from primary evidence. Ask the writer and reviewer to leave unknown applicability open and check extra acceptance rules against the actual task.
+- Show the owner a blocked source check’s failure reason and permitted call metadata without restoring the draft, question or source details. Current access and withdrawal checks still apply.
+
 ## [0.2.17] - 2026-12-24
 
 ### Fixed

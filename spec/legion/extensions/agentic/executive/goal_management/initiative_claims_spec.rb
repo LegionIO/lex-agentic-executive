@@ -488,6 +488,27 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(Legion::JSON.dump(revised)).not_to include(tolerance)
       end
 
+      it 'asks the reviewer to check unsupported standards and extra acceptance rules across the whole product' do
+        draft[:body] = draft[:body].sub(tolerance, 'Según un estándar externo sin respaldo, se deben rechazar todas las manchas.')
+        verdict.replace(passed: false, quotes: [], reason: 'La norma propuesta no tiene respaldo en la solicitud.')
+        expect(complete_review).to include(status: :replan)
+        expect(inputs.last[:system]).to include('Check the whole product including extra', 'Reject any specific governing reference')
+        expect(inputs.last[:system]).to include('leave it open', 'possible causes conditional')
+        expect(read_review).not_to have_key(:artifact)
+        expect(initiative.history.last).to include(kind: 'check', success: false)
+      end
+
+      context 'with a governing reference supplied for this need' do
+        let(:fact) { super().merge(value: 'Comparar muestras de esmalte en jardinería según el protocolo XYZ 123 de este taller.') }
+        let(:tolerance) { 'aplicar el protocolo XYZ 123 de este taller.' }
+
+        it 'retains a confirmed reference without inferring a broader prohibition' do
+          expect(complete_review).to include(status: :ready)
+          expect(read_review.dig(:artifact, :body)).to include('XYZ 123')
+          expect(inputs.last.dig(:input, :need, :value)).to eq(fact[:value])
+        end
+      end
+
       context 'when the need provides the exact tolerance' do
         let(:fact) { super().merge(value: 'Comparar muestras de esmalte en jardinería con tolerancia ±2 mm.') }
 
@@ -1024,18 +1045,61 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         let(:fact) { super().merge(deliverable_requirement: product) }
         let(:evidence) { 'La etiqueta se seca en 12 minutos. Comparar el color al cabo de 25 minutos.' }
         let(:draft) do
-          checklist.merge(source_quotes:   ['La etiqueta se seca en 12 minutos.', 'Comparar el color al cabo de 25 minutos.'],
-                          pass_conditions: ['La etiqueta se seca en 12 minutos.', 'El color se compara al cabo de 25 minutos.'])
+          { title: checklist[:title], items: [
+            { check: checklist[:checks].first, pass_condition: 'La etiqueta se seca en 12 minutos.', source_quote: 'La etiqueta se seca en 12 minutos.' },
+            { check: checklist[:checks].last, pass_condition: 'El color se compara al cabo de 25 minutos.',
+source_quote: 'Comparar el color al cabo de 25 minutos.' }
+          ] }
         end
-        let(:verdict) { super().merge(deliverable_quotes: draft[:pass_conditions].dup) }
+        let(:verdict) { super().merge(deliverable_quotes: draft[:items].map { |row| row.fetch(:pass_condition) }) }
+
+        def excerpts
+          draft[:items].map { |row| row.fetch(:source_quote) }
+        end
+
+        def swap_excerpts
+          first, second = draft[:items]
+          first[:source_quote], second[:source_quote] = second[:source_quote], first[:source_quote]
+        end
 
         it 'accepts details from the matching live passage without retaining an extra copy' do
           write_draft
+          writer = inputs.find { |request| request.dig(:input, :stage) == 'work' }
+          schema = writer.fetch(:schema)
+          expect(schema[:required]).to eq(%w[title items])
+          expect(schema[:properties].keys).to match_array(%i[title items])
+          shape = schema.dig(:properties, :items, :items)
+          expect(shape).to include(type: 'object', additionalProperties: false, required: %w[check pass_condition source_quote])
+          expect(shape[:properties].keys).to match_array(%i[check pass_condition source_quote])
+          expect(writer[:system]).not_to include('equally sized arrays', 'Write source_quotes')
+          expect(writer.dig(:input, :plan, :criteria)).to eq(plan[:criteria])
           expect(run_stage(actions: [])).to include(status: :ready)
+          expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(excerpts)
+          expect(inputs.last.dig(:input, :plan, :criteria)).to eq(plan[:criteria])
+          expect(inputs.last.dig(:input, :need, :deliverable_requirement)).to eq(product)
+          expect(inputs.last[:system]).to include("that item's own passage")
           expect(read_review).to include(verified: true, requires_evidence: true)
+          expect(read_review[:artifact].keys).to match_array(%i[title body evidence_ids])
           expect(read_review.dig(:artifact, :body)).to include('25 minutos.', 'Taller.md')
           expect(Legion::JSON.dump(context)).not_to include('Comparar el color al cabo de 25 minutos.', 'confirmed_details')
           expect(calls.size).to eq(1)
+        end
+
+        it 'never turns a third check without a quote into a sourced deliverable' do
+          draft[:items] << { check: 'Comprueba la tercera pieza.', pass_condition: 'Su acabado es uniforme.' }
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :retry)
+          expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+          expect(read_review).not_to have_key(:artifact)
+          expect(initiative.history).to be_empty
+        end
+
+        it 'rejects a fabricated quote even if all three fields are present' do
+          draft[:items].last[:source_quote] = 'Una cita ausente de los documentos revisados.'
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :invalid_citation)
+          expect(read_review).to include(reason: 'invalid_citation', verified: false, research_turns: [])
+          expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
         end
 
         it 'gives the host an isolated check of the exact scoped spans on a cold read' do
@@ -1046,14 +1110,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
           receipts = initiative.source_receipts(goal_ids: [goal_id, 'f' * 64]) { |**data| captured << data }
           expect(captured).to contain_exactly(include(goal_id: goal_id, spans: be_an(Array)))
           verify = captured.first[:verify]
-          expect(verify.call(texts: draft[:source_quotes])).to be(true)
-          expect(verify.call(texts: draft[:source_quotes].reverse)).to be_nil
+          expect(verify.call(texts: excerpts)).to be(true)
+          expect(verify.call(texts: excerpts.reverse)).to be_nil
           expect(verify.call(texts: [])).to be_nil
           expect(verify.call(texts: nil)).to be_nil
           expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(receipts)
           captured.first[:spans].first[:length] += 1
           receipts[goal_id].first[:id] = 42
-          expect(verify.call(texts: draft[:source_quotes])).to be(true)
+          expect(verify.call(texts: excerpts)).to be(true)
           expect(Legion::JSON.dump(context)).to eq(before)
           context[:pending_removals] = [goal_id]
           expect(initiative.source_receipts(goal_ids: [goal_id]) { raise 'held' }).to eq(goal_id => [])
@@ -1075,13 +1139,13 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         it 'lets the host replace an unsupported legacy checklist only on the same active batch' do
           proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
           allow(proof).to receive(:supported?).and_return(true)
-          draft[:source_quotes].reverse!
+          swap_excerpts
           write_draft
           expect(run_stage(actions: [])).to include(status: :ready)
           allow(proof).to receive(:supported?).and_call_original
           old = goal_id
           checked = nil
-          batch = initiative.source_receipts(goal_ids: [old]) { |verify:, **| checked = verify.call(texts: draft[:source_quotes]) }.fetch(old)
+          batch = initiative.source_receipts(goal_ids: [old]) { |verify:, **| checked = verify.call(texts: excerpts) }.fetch(old)
           expect(checked).to be(false)
           denied = initiative.record_feedback(goal_id: old, outcome: 'helpful', token: 'unsupported', unsupported_sources: batch)
           expect(denied).to include(recorded: false, reason: :unsupported_details)
@@ -1096,7 +1160,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         end
 
         it 'rejects a real excerpt from a different row even if every source ID is correct' do
-          draft[:source_quotes].reverse!
+          swap_excerpts
           write_draft
           expect(run_stage(actions: [])).to include(status: :replan)
           expect(read_review).not_to have_key(:artifact)
@@ -1192,6 +1256,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :blocked, reason: :invalid_citation)
         expect(read_review[:why]).to include('did not cite')
         expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+        old = goal_id
+        review = read_review
+        expect(review).to include(reason: 'invalid_citation', research_status: 'withheld', research_withheld: true, research_turns: [])
+        expect(review).not_to have_key(:artifact)
+        expect(review[:research_calls]).to contain_exactly(include(stage: 'work', tool: knowledge, status: 'observed', outcome: 'blocked'))
+        fields = review[:research_calls].first
+        expect(fields.keys).to match_array(%i[id stage attempt round tool status outcome])
+        expect(Legion::JSON.dump(fields)).not_to include(evidence, 'Taller.md', '¿Qué se debe registrar?', Digest::SHA256.hexdigest(evidence))
+        policy[:research] = { tools: { knowledge: false } }
+        expect(read_review.fetch(:research_calls, [])).to be_empty
+        policy[:research] = {}
+        expect(initiative.record_feedback(goal_id: old, outcome: 'forgotten', token: 'withdraw')).to include(recorded: true)
+        expect(initiative.goal_review(goal_id: old)).to be_nil
       end
 
       it 'does not reuse an old draft if the required material changes' do
@@ -1408,12 +1485,17 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
 
         context 'when the approved need asks for an explicit checklist as well' do
           let(:fact) { super().merge(deliverable_requirement: product) }
-          let(:passage) { 'Anota cada estado de la superficie.' }
+          let(:review_text) { 'Dos piezas pueden tener el mismo color.' }
+          let(:passage) { "Anota el color y el acabado de la superficie. #{review_text}" }
 
           before do
             answers[knowledge][:sources] << source.merge(id: 8, source_label: 'Tabla.md', document_id: '4' * 64, content: passage)
             checklist[:pass_conditions][-1] = "#{checklist[:pass_conditions].last} #{review_text}"
-            draft.replace(checklist.merge(source_quotes: ['Identificar cada muestra con un código.', passage]))
+            documents = ['Identificar cada muestra con un código.', passage]
+            rows = checklist[:checks].each_with_index.map do |check, index|
+              { check: check, pass_condition: checklist[:pass_conditions][index], source_quote: documents[index] }
+            end
+            draft.replace(title: checklist[:title], items: rows)
             verdict[:deliverable_quotes] = checklist[:checks]
           end
 
@@ -1422,13 +1504,39 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
           it 'assembles two cited items, independently checks their conditions and renders the real assessment' do
             prepare
             expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
-            expect(inputs.last[:schema][:required]).to match_array(%w[title checks pass_conditions source_quotes])
+            expect(inputs.last[:schema][:required]).to match_array(%w[title items])
+            expect(inputs.last[:system]).to include('Keep the review separate from the evidence')
+            expect(inputs.last[:input][:confirmed_review]).to include(assessment: 'disagreement')
             expect(run_stage(actions: [])).to include(status: :ready)
             expect(inputs.last[:schema][:required]).to include('challenge_quotes', 'deliverable_quotes')
+            expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(draft[:items].map { |row| row[:source_quote] })
             body = read_review.dig(:artifact, :body)
             expect(body.lines.grep(/\A- \[ \]/)).to match([a_string_including('Taller.md'), a_string_including('Tabla.md')])
             expect(body).to end_with('[Plexus · disagreement · same model ID]')
             expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+          end
+
+          it 'does not credit a review opinion presented as primary documentary support' do
+            draft[:items].last[:source_quote] = answers[plexus][:transcript].last[:content]
+            prepare
+            result = run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])
+            expect(result).to include(status: :blocked, reason: :invalid_citation)
+            expect(read_review[:research_calls].map { |record| record[:tool] }).to eq([knowledge, plexus])
+            expect(read_review[:research_turns]).to be_empty
+            expect(read_review).not_to have_key(:artifact)
+          end
+
+          it 'keeps explicit criteria when a valid passage does not support an extra condition' do
+            draft[:items] << { check: 'Compara la humedad.', pass_condition: 'Se conserva cada medida.',
+                               source_quote: draft[:items].first[:source_quote] }
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+            verdict.replace(passed: false, quotes: [], deliverable_quotes: [], challenge_quotes: [], reason: 'La tercera cita no respalda esa condición.')
+            expect(run_stage(actions: [])).to include(status: :replan)
+            expect(read_review).not_to have_key(:artifact)
+            expect(run_stage(actions: [])).to include(status: :planned)
+            expect(inputs.last.dig(:input, :need, :deliverable_requirement)).to eq(product)
+            expect(inputs.last.dig(:input, :need, :evidence_requirement)).to eq(requirement)
           end
 
           it 'cannot approve a reviewed checklist if either required document disappears' do

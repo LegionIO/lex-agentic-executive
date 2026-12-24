@@ -157,10 +157,14 @@ module Legion
                     return result.merge(research_status: 'disabled', research_withheld: rows.any? || Array(calls).any?)
                   end
                   return legacy(result, calls, tools, policy) if rows.empty?
+
                   # A blocked, replaced or retired draft has no live source
                   # batch left for the host to validate. Keep its disposition
                   # without resurfacing questions derived from the old passages.
                   if goal[:requires_evidence] && !saved[:draft] && rows.any? { |row| row[:stage] != 'plan' && row[:sources].any? }
+                    if goal[:status] == 'blocked'
+                      result[:research_calls] = call_metadata(rows: rows, tools: tools, policy: policy, reference_revision: reference_revision)
+                    end
                     return result.merge(research_status: 'withheld', research_withheld: true)
                   end
 
@@ -172,10 +176,26 @@ module Legion
                 end
 
                 def visible(rows:, policy:, tools:, reference_revision: nil, **)
+                  seen = []
+                  permitted_rows(rows: rows, policy: policy, tools: tools, reference_revision: reference_revision).map do |row|
+                    match = row[:sources].intersect?(seen)
+                    seen |= row[:sources]
+                    row.merge(summary: summary(row: row, match: match))
+                  end
+                end
+
+                private
+
+                def call_metadata(rows:, tools:, policy:, reference_revision:)
+                  permitted_rows(rows: rows, tools: tools, policy: policy, reference_revision: reference_revision).filter_map do |row|
+                    row.slice(:id, :stage, :attempt, :round, :tool, :status, :outcome) if row[:action] == 'tool'
+                  end
+                end
+
+                def permitted_rows(rows:, policy:, tools:, reference_revision:)
                   return [] unless policy[:enabled]
 
-                  seen = []
-                  rows.last(policy[:max_turns_per_goal]).filter_map do |row|
+                  rows.last(policy[:max_turns_per_goal]).select do |row|
                     next unless policy[:stages][row.fetch(:stage).to_sym]
                     next if row.key?(:reference_revision) && row[:reference_revision] != reference_revision
                     next if row[:tool] && !tools.include?(row[:tool])
@@ -186,13 +206,9 @@ module Legion
                       text: row[:question], max_bytes: policy[:question_characters] * 4
                     )
 
-                    match = row[:sources].intersect?(seen)
-                    seen |= row[:sources]
-                    row.merge(summary: summary(row: row, match: match))
+                    true
                   end
                 end
-
-                private
 
                 def owner_turn(row, calls, saved)
                   view = row.slice(:id, :stage, :round, :attempt, :action, :tool, :question, :summary, :status,

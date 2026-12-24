@@ -112,12 +112,24 @@ module Legion
             def self.infer(request:, research:, requirement:, ask:)
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-              result = ask.call(request: request)
+              product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
+              rows = request.dig(:input, :stage) == 'work' && product.item_work?(need: request.dig(:input, :need))
+              schema = product.item_schema(schema: request[:schema]) if rows
+              return { success: false, reason: :invalid_request } if rows && !schema
+
+              result = ask.call(request: rows ? request.merge(schema: schema) : request)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+              result = result.merge(data: product.unpack_items(data: result[:data], schema: schema)) if rows && result.is_a?(Hash) && result[:success] == true
               receipts = research if request[:input][:stage] == 'work'
               response = checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
               response = render_product(request: request, response: response) if response[:success] && request.dig(:input, :stage) == 'work'
               return response unless requirement && research
+
+              check_sources(request: request, response: response, requirement: requirement, research: research, receipts: receipts)
+            end
+            private_class_method :infer
+
+            def self.check_sources(request:, response:, requirement:, research:, receipts:)
               return { success: false, reason: :missing_evidence } unless research.current_sources?
 
               input = request.fetch(:input)
@@ -135,7 +147,7 @@ module Legion
               )
               cited ? response.merge(cited) : { success: false, reason: :invalid_citation }
             end
-            private_class_method :infer
+            private_class_method :check_sources
 
             def self.render_product(request:, response:)
               need = request[:input][:need]

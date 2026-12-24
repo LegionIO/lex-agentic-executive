@@ -13,7 +13,9 @@ module Legion
             # verifier's judgment of meaning. Never use its plan or verdict as proof.
             module ChecklistEvidence
               REVISION = 'Omit unsupported details. Use observable conditions and refer to the configured value when the actual setting is unknown.'
-              BOUND_REVISION = 'Omit unsupported details. Use limits from the need or its cited passage. Otherwise name the specification and leave the value open.'
+              PRIOR_BOUND_REVISION = 'Omit unsupported details. Use limits from the need or its cited passage. ' \
+                                     'Otherwise name the specification and leave the value open.'
+              BOUND_REVISION = 'Omit unsupported details. If the rule or its applicability is unknown, leave the value open and ask what applies.'
               INSTRUCTIONS = <<~TEXT
                 Evaluate each action and pass condition separately. Only the reviewed need and its
                 explicit conditions or an applicable confirmed passage can support a deployment detail.

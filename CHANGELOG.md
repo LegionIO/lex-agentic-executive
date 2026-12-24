@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.14] - 2026-12-24
+
+### Added
+- Let the owner report distinguish a full review queue from an idle agenda. `Initiative#goals` can report `:ready_queue_full` when another supported, unheld need is waiting for selection. Reading the report changes neither the returned goals nor the saved state.
+
 ## [0.2.13] - 2026-12-24
 
 ### Added

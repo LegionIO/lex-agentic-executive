@@ -60,7 +60,7 @@ module Legion
                 history.select { |item| retained.key?(item[:attempt_id] || item[:id]) }
               end
 
-              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **options)
+              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **options, &)
                 raise ArgumentError, 'invalid pursuit owner or state' unless valid?(snapshot: snapshot)
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
@@ -90,7 +90,7 @@ module Legion
                   reconcile_references
                 end
                 log_review(reason)
-                result(reason)
+                result(reason, &)
               end
 
               private
@@ -264,15 +264,25 @@ module Legion
               end
 
               def needs
-                return [] if active || @state[:goals].count { |goal| goal[:status] == 'ready' } >= @goal_settings[:max_waiting]
+                return [] if active
+
+                if @state[:goals].count { |goal| goal[:status] == 'ready' } >= @goal_settings[:max_waiting]
+                  # Report only a real candidate withheld from selection. The
+                  # owner read cannot choose a method or create a queued job.
+                  yield reason: :ready_queue_full if block_given? && candidate_facts.any? { |fact| !@held_ids.include?(fact[:id]) }
+                  return []
+                end
                 return [] if at_capacity? && !retirable
 
+                candidate_facts.map { |fact| proposal(fact) }
+              end
+
+              def candidate_facts
                 used = (@state[:goals] + graded).map { |goal| goal[:source] }
                 @facts.values.select { |fact| supported?(fact) }
                       .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
                       .uniq { |fact| fingerprint(fact) }
                       .sort_by { |fact| -fact[:confidence] }.first(@goal_settings[:candidate_limit])
-                      .map { |fact| proposal(fact) }
               end
 
               def proposal(fact)
@@ -556,11 +566,11 @@ module Legion
                 result
               end
 
-              def result(reason)
+              def result(reason, &)
                 current = active
                 events = history
                 outcomes = events.to_h { |event| [event[:id], event] }
-                values = { snapshot: @state, goals: @state[:goals].map { |goal| describe(goal, outcomes) }, history: events, needs: needs,
+                values = { snapshot: @state, goals: @state[:goals].map { |goal| describe(goal, outcomes) }, history: events, needs: needs(&),
                            selected: current && describe(current, outcomes), next_step: current && next_step(current) }
                 copy(values).merge(changed: @changed, reason: reason)
               end

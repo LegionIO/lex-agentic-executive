@@ -447,6 +447,20 @@ Model field lengths count Unicode code points. By default the title can contain 
 
 The agenda admits one active pursuit at a time. By default, four outstanding reviews pause new work. At most 16 goals, 32 new candidates and the bounded history of work, checks and benefit reports are retained or offered in one context. `valid_pursuit?` checks restored state against its owner. Durable deduplication and cancellation fences for external operations belong to the host.
 
+An owner report can ask whether the `max_waiting` limit prevented another
+supported need from reaching selection.
+
+```ruby
+waiting = nil
+goals = initiative.goals(on_wait: ->(reason:, **) { waiting = reason })
+```
+
+The optional callback receives `:ready_queue_full` once when the review
+limit is reached and an unheld candidate remains. A full list alone leaves
+`waiting` unset. The callback receives no evidence or identifiers. This
+read keeps the usual goal list and starts no selection, job or model call.
+The owner can review an existing result before the next selection.
+
 ### Independent checks when a specialist is unavailable
 
 After validating the current Mesh and Apollo evidence, the host can mark a

@@ -65,6 +65,37 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
   describe 'goal settings' do
     include_context 'with Executive goal settings'
 
+    def selection_wait(records:, snapshot:, held: [])
+      context = { key: 'global', preferences: [], pursuit: snapshot, pending_removals: held }
+      saved = restart(value: context)
+      initiative = Legion::Extensions::Agentic::Executive::GoalManagement::Initiative.new(
+        owner: owner, context: context, scope: owner[:generation], knowledge: -> { { facts: records, hypotheses: [] } },
+        selector: nil, budget: nil, imprint: nil
+      )
+      waits = []
+      before = initiative.goals
+      expect(initiative.goals(on_wait: nil, projection: :owner)).to eq(before)
+      expect(initiative.goals(on_wait: ->(reason:) { waits << reason }, projection: :owner)).to eq(before)
+      expect(context).to eq(saved)
+      waits
+    end
+
+    it 'reports a full review queue only for another supported and unheld task' do
+      policy[:max_waiting] = 1
+      prior = ready[:snapshot]
+      other = fact.merge(id: '2' * 64, topic: 'Preparación de pastas')
+      expect(selection_wait(records: [fact], snapshot: prior)).to be_empty
+      expect(selection_wait(records: [fact, other], snapshot: prior)).to eq([:ready_queue_full])
+      expect(selection_wait(records: [fact, other], snapshot: prior, held: [other[:id]])).to be_empty
+
+      [other.merge(source: 'inferred'), other.merge(confidence: 0.75), other.merge(revoked: true),
+       other.merge(kind: 'preference'), other.merge(evidence_ids: []), fact.merge(id: other[:id])].each do |ignored|
+        expect(selection_wait(records: [fact, ignored], snapshot: prior)).to be_empty
+      end
+      policy[:max_waiting] = 2
+      expect(selection_wait(records: [fact, other], snapshot: prior)).to be_empty
+    end
+
     it 'limits the candidate list and paused review queue independently of the saved record count' do
       other = fact.merge(id: '2' * 64, topic: 'Preparación de pastas', confidence: 0.9)
       rows = [other, fact]

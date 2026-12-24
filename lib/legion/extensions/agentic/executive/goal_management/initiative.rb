@@ -61,8 +61,8 @@ module Legion
               end
             end
 
-            def goals(**)
-              records = projected_review[:goals]
+            def goals(on_wait: nil, **)
+              records = projected_review(&on_wait)[:goals]
               receipts = @context[:goal_research]
               return records unless receipts
 
@@ -509,9 +509,9 @@ module Legion
               evidence.confirmed(requirement: requirement, turns: current, calls: calls)
             end
 
-            def projected_review
+            def projected_review(&)
               facts = @knowledge.call[:facts]
-              result = review(facts: facts)
+              result = review(facts: facts, &)
               marked = result[:goals].select { |goal| goal[:requires_review] && (goal[:verified] || goal[:stage] == 'verify') }
               return result if marked.empty?
 
@@ -545,11 +545,11 @@ module Legion
               true
             end
 
-            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, facts: @knowledge.call[:facts])
+            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, facts: @knowledge.call[:facts], &)
               @planner.review(
                 domain: 'general', facts: facts, snapshot: @context[:pursuit],
                 constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
-                held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals])
+                held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals]), &
               )
             end
 

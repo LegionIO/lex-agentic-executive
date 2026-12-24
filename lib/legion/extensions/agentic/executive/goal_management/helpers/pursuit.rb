@@ -480,7 +480,7 @@ module Legion
                 return false unless goal[:draft]
 
                 fact = @facts.fetch(goal[:need_id])
-                return false unless fact.dig(:deliverable_requirement, :format) == 'checklist'
+                return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.applies?(need: fact, artifact: goal[:draft])
                 return @confirmed_goal_id != goal[:id] if fact[:evidence_requirement]
 
                 !Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.supported?(need: fact, artifact: goal[:draft])
@@ -494,7 +494,7 @@ module Legion
 
               def assessed(goal, data, receipt)
                 unsupported = data[:passed] && unsupported_details?(goal)
-                log.info '[executive] action=verify_checklist status=rejected reason=unsupported_details' if unsupported
+                log.info '[executive] action=verify_deliverable status=rejected reason=unsupported_details' if unsupported
                 valid = !unsupported && verified?(plan: goal[:plan], artifact: goal[:draft], verdict: data) && grounded?(goal, data)
                 record_grade(goal, 'check', valid, receipt)
                 if valid
@@ -508,7 +508,7 @@ module Legion
                 return block(goal) if goal[:replans].positive?
 
                 goal[:note] = data[:passed] ? Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest::CITATION_GUIDANCE : data[:reason]
-                goal[:note] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::REVISION if unsupported
+                goal[:note] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.revision(artifact: goal[:draft]) if unsupported
                 goal.delete(:draft)
                 goal.delete(:plan)
                 goal[:replans] += 1
@@ -589,7 +589,7 @@ module Legion
                 if withheld_details?(goal)
                   result.merge!(verified: false, review_status: 'withheld', reason: 'unsupported_details')
                   result[:next_action] = 'retry' if goal[:status] == 'ready' && !held?(goal)
-                  result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::REVISION
+                  result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.revision(artifact: goal[:draft])
                 elsif goal[:seal]
                   result[:artifact] = goal[:draft].merge(evidence_ids: goal[:evidence_ids])
                   result[:review_basis] = 'model_and_text_checks'

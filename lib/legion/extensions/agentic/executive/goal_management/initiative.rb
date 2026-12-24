@@ -60,7 +60,7 @@ module Legion
 
                 binding = source_binding(goal_id: id, bindings: bindings)
                 rows[id] = paused?(goal: goal) ? [] : binding.fetch(:primary_sources)
-                next unless block_given? && rows[id].any? && goal[:verified] && goal[:deliverable] == 'checklist'
+                next unless block_given? && rows[id].any? && goal[:verified] && check_details?(goal)
 
                 spans = binding.fetch(:source_spans, [])
                 verify = detail_check(goal: goal, facts: facts, binding: bindings.fetch(id))
@@ -277,7 +277,7 @@ module Legion
             def rating_refusal(goal, current, unsupported)
               return unless goal
               return goal[:reason] == 'unsupported_details' ? :unsupported_details : :missing_review if goal[:review_status] == 'withheld'
-              return unless goal[:requires_evidence] && goal[:deliverable] == 'checklist'
+              return unless goal[:requires_evidence] && check_details?(goal)
               return :unsupported_details if same_batch?(goal, unsupported)
 
               :missing_evidence unless same_batch?(goal, current)
@@ -300,7 +300,7 @@ module Legion
             # under the current review policy and the same active source grant.
             def retry_basis(goal:, stale_sources:, current_sources:, unsupported_sources:)
               return unless goal && goal[:status] == 'ready'
-              return :review if unsupported_checklist?(goal, unsupported_sources)
+              return :review if unsupported_details?(goal, unsupported_sources)
               return :source if !goal[:review_status] && same_batch?(goal, stale_sources)
               return :review if goal[:review_status] == 'withheld' && goal[:reason] == 'unsupported_details' && goal[:next_action] == 'retry'
               return unless goal[:requires_review] && goal[:review_status] == 'withheld' && goal[:reason] == 'invalid_review'
@@ -308,8 +308,12 @@ module Legion
               :review if !goal[:requires_evidence] || same_batch?(goal, current_sources)
             end
 
-            def unsupported_checklist?(goal, sources)
-              goal[:verified] && goal[:deliverable] == 'checklist' && same_batch?(goal, sources)
+            def check_details?(goal)
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.applies_to_goal?(goal: goal)
+            end
+
+            def unsupported_details?(goal, sources)
+              goal[:verified] && check_details?(goal) && same_batch?(goal, sources)
             end
 
             # The host obtains passages through its existing source check. A

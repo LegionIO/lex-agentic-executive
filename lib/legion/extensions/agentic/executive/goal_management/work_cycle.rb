@@ -120,9 +120,9 @@ module Legion
               return response unless requirement && research
               return { success: false, reason: :missing_evidence } unless research.current_sources?
 
-              if response[:success] && request.dig(:input, :stage) == 'verify' && request.dig(:input, :need, :deliverable_requirement, :format) == 'checklist'
-                input = request.fetch(:input)
-                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+              input = request.fetch(:input)
+              proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+              if response[:success] && input[:stage] == 'verify' && proof.applies?(need: input[:need], artifact: input[:artifact])
                 # Evaluate the authorized passages while they are still in memory.
                 # Only the decision crosses the transaction boundary.
                 return response.merge(confirmed_details: proof.supported?(need: input[:need], artifact: input[:artifact], sources: input[:confirmed_sources]))

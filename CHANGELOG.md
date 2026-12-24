@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.16] - 2026-12-24
+
+### Fixed
+- Require support for symbolic limits in free-form work, including Self-selected checklists. Keep numbered headings and ordinary sample counts. Use the existing single revision to request an applicable specification when a value is unknown.
+- Match signs, units, percentages, decimal commas and interval endpoints against the reviewed need or the relevant authorized passage. Recheck sourced limits through the existing owner callback before credit or replacement. Plain work requests no extra excerpts.
+
 ## [0.2.15] - 2026-12-24
 
 ### Fixed

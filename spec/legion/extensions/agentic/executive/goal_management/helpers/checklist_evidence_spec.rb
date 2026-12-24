@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/executive/goal_management/helpers/checklist_evidence'
+require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
 
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence do
   let(:need) { { topic: 'Overnight handoff', value: 'Check the next delivery', deliverable_requirement: { format: 'checklist', criteria: [] } } }
@@ -39,6 +40,59 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(supported?(condition: 'State reads "worker ready".')).to be(false)
     need[:deliverable_requirement][:criteria] << '完了は45秒以内です。'
     expect(supported?(condition: '完了は45秒以内です。')).to be(true)
+  end
+
+  it 'keeps the original and bounded correction notes eligible under reduced model output limits' do
+    prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+    limits = { detail_characters: 8 }
+    [described_class::REVISION, described_class::BOUND_REVISION].each do |note|
+      expect(prompt.fits_prompt?(plan: nil, artifact: nil, note: note, limits: limits)).to be(true)
+    end
+    expect(prompt.fits_prompt?(plan: nil, artifact: nil, note: 'A long model note', limits: limits)).to be(false)
+  end
+
+  context 'with a free-form product' do
+    let(:request) { need.except(:deliverable_requirement) }
+
+    def supplied?(text, evidence: nil, title: 'Comparación')
+      fact = evidence ? request.merge(value: evidence) : request
+      described_class.supported?(need: fact, artifact: { title: title, body: text })
+    end
+
+    it 'requires a complete supplied bound independently of language or numbering' do
+      ['±2 mm', '±0,25 cm', '+/- 1.5 mm', '< 0,2 V', '≤ 7 kg', '>3.5 s', '>= 4 ms',
+       '٥٫٥٪', '2.5%', '12,5 %', '7‰', '3–5 mm', '3.5..4.5 cm', '0,5–1,5 kg', '[2, 3) mm',
+       '[2,5; 3,5] cm', '−4–−2 °C', '3%–5%', '≤５％', '±٢٫٥ مم', '±.5 mm', '＜１，５ mm', '幅2–5毫米'].each do |limit|
+        expect(supplied?("Tamaño: #{limit}")).to be(false), limit
+        expect(supplied?("Tamaño: #{limit}", evidence: "Límite: #{limit}")).to be(true), limit
+      end
+    end
+
+    it 'keeps sign, direction, units, magnitude and interval endpoints together' do
+      expect(supplied?('Tamaño: ±2 mm', evidence: '2 mm')).to be(false)
+      expect(supplied?('Tamaño: ±2 mm', evidence: '±2 cm')).to be(false)
+      expect(supplied?('Tamaño: ±2 mm', evidence: '±12 mm')).to be(false)
+      expect(supplied?('湿度 ≤5%', evidence: '湿度 ≥5%')).to be(false)
+      expect(supplied?('幅 2–5 mm', evidence: '幅 2–4 mm')).to be(false)
+      expect(supplied?('5%', evidence: '10% and 15%')).to be(false)
+      expect(supplied?('Instrucciones', title: 'Valor: ±2 mm')).to be(false)
+      expect(supplied?('± 2,5 mm', evidence: '±2,5 mm')).to be(true)
+    end
+
+    it 'permits numbered headings, dates, counts and descriptive measurements without an asserted limit' do
+      expect(supplied?('1. Color. 2. Tamaño. 3. Criterios de aceptación. 4. Registro.')).to be(true)
+      expect(supplied?('1) Inspect 5 samples. 2) Note the size. 3.1 Record the date 2026-12-24.')).to be(true)
+      expect(supplied?('١. اللون ٢. المقاس ٣. الملاحظات')).to be(true)
+    end
+
+    it 'uses only the authorized passage belonging to the same row' do
+      fact = request.merge(evidence_requirement: { source: 'las fichas', scope: 'item', references: %w[azul.md verde.md] })
+      draft = { title: 'Fichas', body: "Azul: ±2 mm [azul.md · 1]\nVerde: ≤5% [verde.md · 2]" }
+      sources = [{ source_label: 'azul.md', excerpt: 'Azul: ±2 mm.' }, { source_label: 'verde.md', excerpt: 'Verde: ≤5%.' }]
+      expect(described_class.supported?(need: fact, artifact: draft, sources: sources)).to be(true)
+      sources.first[:excerpt], sources.last[:excerpt] = sources.last[:excerpt], sources.first[:excerpt]
+      expect(described_class.supported?(need: fact, artifact: draft, sources: sources)).to be(false)
+    end
   end
 
   it 'does not accept a detached passage as authority for a need without a source binding' do

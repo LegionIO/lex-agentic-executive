@@ -13,6 +13,7 @@ module Legion
             # verifier's judgment of meaning. Never use its plan or verdict as proof.
             module ChecklistEvidence
               REVISION = 'Omit unsupported details. Use observable conditions and refer to the configured value when the actual setting is unknown.'
+              BOUND_REVISION = 'Omit unsupported details. Use limits from the need or its cited passage. Otherwise name the specification and leave the value open.'
               INSTRUCTIONS = <<~TEXT
                 Evaluate each action and pass condition separately. Only the reviewed need and its
                 explicit conditions or an applicable confirmed passage can support a deployment detail.
@@ -38,10 +39,41 @@ module Legion
                 | #{LITERAL}
               }x
 
+              # An explicit limit can occur in any product. An ordinary list
+              # number or a proposed sample count cannot establish a bound.
+              NUMBER = /[+−-]?(?:\p{Nd}+(?:[.,٫，．]\p{Nd}+)?|[.,٫，．]\p{Nd}+)/
+              UNIT = %r{(?:[[:blank:]]*(?:[%％‰٪]|[°℃℉]?[\p{L}\p{M}]+(?:[/·]\p{L}+)*[²³]?|[°℃℉]))?}
+              BOUND = %r{
+                (?:\+/[-−]|[<>＜＞≤≥±∓=≠≦≧]+)[[:blank:]]*#{NUMBER}#{UNIT}
+                | [\[(][[:blank:]]*#{NUMBER}[[:blank:]]*[,;][[:blank:]]*#{NUMBER}[[:blank:]]*[\])]#{UNIT}
+                | (?:(?<![\p{L}\p{N}_.-])|(?<=#{Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding::COMPACT}))
+                  #{NUMBER}#{UNIT}[[:blank:]]*(?:[-−–—…]|\.\.)[[:blank:]]*#{NUMBER}(?!\p{Nd}|-\p{Nd})#{UNIT}
+                | (?<![\p{N}_.])#{NUMBER}[[:blank:]]*[%％‰٪]
+              }x
+
               module_function
 
+              def revision(artifact:, **)
+                symbolic_bound?(artifact) ? BOUND_REVISION : REVISION
+              end
+
+              def applies_to_goal?(goal:, **)
+                goal[:deliverable] == 'checklist' || symbolic_bound?(goal[:artifact])
+              end
+
+              def applies?(need:, artifact:, **)
+                need.dig(:deliverable_requirement, :format) == 'checklist' || symbolic_bound?(artifact)
+              end
+
+              def symbolic_bound?(artifact)
+                artifact.is_a?(Hash) && (BOUND.match?(artifact[:body]) || BOUND.match?(artifact[:title]))
+              end
+              private_class_method :symbolic_bound?
+
               def supported?(need:, artifact:, sources: [], **)
-                return true unless need.dig(:deliverable_requirement, :format) == 'checklist'
+                return true unless applies?(need: need, artifact: artifact)
+
+                typed = need.dig(:deliverable_requirement, :format) == 'checklist'
 
                 inputs = [need[:topic], need[:value], *need.dig(:deliverable_requirement, :criteria)]
                 scope = need.dig(:evidence_requirement, :scope)
@@ -49,7 +81,7 @@ module Legion
                 return false if scope && (!sources.is_a?(Array) || sources.empty?)
 
                 passages = sources.map { |source| source.fetch(:excerpt) }
-                return false unless covered?(artifact.fetch(:title), inputs + passages)
+                return false unless title_supported?(artifact.fetch(:title), inputs + passages, typed)
 
                 body = artifact.fetch(:body)
                 # SourceEvidence appends the host's own citation markers after
@@ -59,19 +91,36 @@ module Legion
                 return false if items.empty? || (scope == 'item' && items.size != sources.size)
 
                 items.each_with_index.all? do |line, index|
-                  next row_supported?(line, inputs + passages) unless scope == 'item'
+                  next row_supported?(line, inputs + passages, typed) unless scope == 'item'
 
                   source = sources.fetch(index)
                   item, marker, = line.rpartition(" [#{source[:source_label]}")
-                  !marker.empty? && row_supported?(item, inputs + [source.fetch(:excerpt)])
+                  !marker.empty? && row_supported?(item, inputs + [source.fetch(:excerpt)], typed)
                 end
               end
 
-              def row_supported?(line, inputs)
+              def title_supported?(text, inputs, typed)
+                bounds_supported?(text, inputs) && (!typed || covered?(text, inputs))
+              end
+              private_class_method :title_supported?
+
+              def row_supported?(line, inputs, typed)
+                return false unless bounds_supported?(line, inputs)
+                return true unless typed
+
                 action, separator, condition = line.partition(' — ')
                 !separator.empty? && covered?(action, inputs) && covered?(condition, inputs, CONDITION)
               end
               private_class_method :row_supported?
+
+              def bounds_supported?(text, inputs)
+                limits = text.scan(BOUND)
+                return true if limits.empty?
+
+                cited = inputs.flat_map { |source| source.scan(BOUND) }.map { |value| value.gsub(/[[:blank:]]+/, '') }
+                limits.all? { |value| cited.include?(value.gsub(/[[:blank:]]+/, '')) }
+              end
+              private_class_method :bounds_supported?
 
               def covered?(text, inputs, pattern = LITERAL)
                 return false if text.count('`').odd?

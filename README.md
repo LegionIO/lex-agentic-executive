@@ -315,6 +315,8 @@ For an explicitly requested checklist, the verifier checks each action and its p
 
 When a concrete value is unknown, the checklist can identify the configured value to inspect and the observable result that would satisfy the check. A failed grounding check uses the existing single replan. Repeated failure blocks release. A read of an earlier unsupported answer withholds its text and verification credit. The owner can retry it explicitly without erasing the saved record on read.
 
+The same evidence rule covers symbolic limits in free-form work, including a checklist selected by Self without a requested format. A tolerance such as `±2 mm`, an inequality, a percentage or a numeric interval needs support from the reviewed need, an explicit condition or an applicable authenticated passage. Numbered headings and ordinary counts remain available. When a generated limit has no support, the revision asks for the applicable specification and leaves its value open. The existing verification step still judges limits expressed only in prose.
+
 ### Requests for primary evidence
 
 A supported need or opportunity can carry an `evidence_requirement` from a reviewed human request. Its `source` describes the requested material. Its `references` list contains exact document labels when supplied. A label grants no access. The scoped host authorizes each lookup and validates the current owner and document revision.
@@ -323,7 +325,7 @@ For this work, the first research choice must find a primary passage through the
 
 Alongside each citation the host retains its byte offset, length and SHA-256 digest. At verification it uses the existing `current_source:` callback to recheck the same owner, document revision and bytes. Only the cited excerpts reach that review. A match identifies the source. The independent reviewer still has to check whether it supports the claim.
 
-For a verified checklist, `Initiative#source_receipts` can also yield `goal_id:`, `spans:` and `verify:` to the owner of the existing source check. Pass the freshly authorized excerpts to `verify.call(texts:)`. A result of `true` supports the literals. A result of `false` identifies unsupported details. A result of `nil` means the submitted passages did not match the saved spans. Only an exact current batch can support a grade or a deliberate retry for unsupported details. The usual receipt return value stays unchanged.
+For a verified requested checklist or a product containing a symbolic limit, `Initiative#source_receipts` can also yield `goal_id:`, `spans:` and `verify:` to the owner of the existing source check. Pass the freshly authorized excerpts to `verify.call(texts:)`. A result of `true` supports the literals. A result of `false` identifies unsupported details. A result of `nil` means the submitted passages did not match the saved spans. Only an exact current batch can support a grade or a deliberate retry for unsupported details. Plain work without a limit requests no additional excerpts. The usual receipt return value stays unchanged.
 
 Knowledge can report a filename collision before ranking results. Executive also checks the document and revision identities of every returned match for a selected label, including secondary citations and results beyond the prompt budget. Multiple sections from one document can support a claim. A label mapping to distinct documents or conflicting revisions stops the attempt before the model receives those passages.
 

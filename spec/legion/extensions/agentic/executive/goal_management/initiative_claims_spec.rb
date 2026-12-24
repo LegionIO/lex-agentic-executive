@@ -382,6 +382,82 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         pass_conditions: ['Cada pieza tiene un identificador único.', 'La ficha incluye ambas mediciones.'] }
     end
 
+    context 'when Self selects an approach without a requested format' do
+      let(:approach) { 'checklist' }
+      let(:selector) do
+        select = super()
+        ->(needs:, **inputs) { select.call(needs: needs, **inputs).merge(approach: approach) }
+      end
+      let(:fact) { super().merge(topic: 'jardinería', value: 'Comparar muestras de esmalte en jardinería') }
+      let(:plan) do
+        { objective: 'Inspect the jardinería samples.', benefit: 'Compare the sample lots.',
+          steps: ['Inspect the sample color.', 'Compare the sample size.'],
+          criteria: ['Identify color variations.', 'Explain the size differences.'] }
+      end
+      let(:tolerance) { '±2 mm respecto a la medida nominal.' }
+      let(:draft) do
+        { title: 'Comparación de muestras de esmalte en jardinería',
+          body:  '1. Inspección del color. 2. Comparación del tamaño. Identifica si las diferencias son uniformes. ' \
+                 "3. Criterios de aceptación. Tamaño: #{tolerance} 4. Registro final." }
+      end
+      let(:verdict) do
+        { passed: true, quotes: ['Inspección del color', 'Identifica si las diferencias son uniformes'],
+          reason: 'The color variations and size differences are explicit in the comparisons of color and diferencias across samples.' }
+      end
+
+      def complete_review
+        expect(run_stage(actions: [])).to include(status: :planned)
+        expect(run_stage(actions: [])).to include(status: :drafted)
+        run_stage(actions: [])
+      end
+
+      it 'refuses the unsupported tolerance even when the reviewer approves both numbered sections' do
+        expect(complete_review).to include(status: :replan)
+        expect(read_review).to include(verified: false, replans: 1)
+        expect(read_review).not_to have_key(:artifact)
+        expect(initiative.history.last).to include(kind: 'check', success: false)
+        expect(inputs.last[:input].dig(:need, :deliverable_requirement)).to be_nil
+        expect(inputs.count { |request| request.dig(:input, :stage) == 'verify' }).to eq(1)
+        expect(calls).to be_empty
+
+        draft[:body] = draft[:body].sub(tolerance, 'tolerancia en milímetros indicada por el proveedor.')
+        expect(complete_review).to include(status: :ready)
+        correction = inputs.select { |request| request.dig(:input, :stage) == 'plan' }.last
+        expect(correction.dig(:input, :revision_note)).to include('leave the value open')
+        expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
+        expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check attempt check])
+      end
+
+      context 'when the need provides the exact tolerance' do
+        let(:fact) { super().merge(value: 'Comparar muestras de esmalte en jardinería con tolerancia ±2 mm.') }
+
+        it 'accepts the same draft without an extra review' do
+          expect(complete_review).to include(status: :ready)
+          expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
+          expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+        end
+      end
+
+      context 'with a draft instead of a checklist' do
+        let(:approach) { 'draft' }
+
+        it 'checks the same bound on a draft' do
+          expect(complete_review).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        context 'when the supplier sets the tolerance' do
+          let(:tolerance) { 'tolerancia en milímetros indicada por el proveedor.' }
+
+          it 'keeps all four numbered headings and records no human rating' do
+            expect(complete_review).to include(status: :ready)
+            expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
+            expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+          end
+        end
+      end
+    end
+
     context 'when a reviewed format applies to only this need' do
       let(:fact) { super().merge(deliverable_requirement: product) }
       let(:draft) { checklist }
@@ -838,6 +914,51 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :drafted)
       end
 
+      context 'with a free-form limit and an authenticated source' do
+        let(:evidence) { 'Registrar el color y el acabado de las piezas. Tolerancia: ±2,5 mm.' }
+        let(:draft) do
+          original = super()
+          original.merge(body: "#{original[:body]} Tolerancia: ±2,5 mm.", source_quotes: [evidence])
+        end
+
+        it 'checks the free-form limit against the live passage before approval' do
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          expect(read_review.dig(:artifact, :body)).to include('±2,5 mm', 'Taller.md')
+          checks = []
+          batches = initiative.source_receipts(goal_ids: [goal_id]) { |verify:, **| checks << verify.call(texts: [evidence]) }
+          expect(checks).to eq([true])
+          expect(initiative.record_feedback(goal_id: goal_id, outcome: 'helpful', token: 'missing')).to include(recorded: false, reason: :missing_evidence)
+          expect(initiative.record_feedback(goal_id: goal_id, outcome: 'helpful', token: 'rated',
+                                            current_sources: batches.fetch(goal_id))).to include(recorded: true)
+        end
+
+        it 'withholds an unsupported legacy bound and honors a single retry for the exact checked batch' do
+          guard = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+          allow(guard).to receive(:supported?).and_return(true)
+          draft[:body] = draft[:body].sub('±2,5 mm', '±8,5 mm')
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          allow(guard).to receive(:supported?).and_call_original
+          id = goal_id
+          checks = []
+          sources = initiative.source_receipts(goal_ids: [id]) { |verify:, **| checks << verify.call(texts: [evidence]) }.fetch(id)
+          expect(checks).to eq([false])
+          response = initiative.record_feedback(goal_id: id, outcome: 'helpful', token: 'bad', unsupported_sources: sources)
+          expect(response).to include(recorded: false, reason: :unsupported_details)
+          expect(initiative.record_feedback(goal_id: id, outcome: 'retry', token: 'once',
+                                            unsupported_sources: sources)).to include(recorded: true, review_retry: true)
+          expect(initiative.record_feedback(goal_id: id, outcome: 'retry', token: 'again', unsupported_sources: sources)).to include(recorded: false)
+        end
+
+        it 'refuses a changed value even when the citation is genuine' do
+          draft[:body] = draft[:body].sub('±2,5 mm', '±2,8 mm')
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+        end
+      end
+
       context 'with a checklist requiring evidence for each item' do
         let(:requirement) { super().merge(scope: 'item') }
         let(:fact) { super().merge(deliverable_requirement: product) }
@@ -942,6 +1063,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(stages.map { |row| row.dig(:input, :need, :evidence_requirement) }).to eq([requirement] * 3)
         expect(inputs.last.dig(:input, :confirmed_sources)).to eq([{ id: 7, source_label: 'Taller.md', excerpt: draft[:source_quotes].first }])
         expect(initiative.goals.first).to include(verified: true, requires_evidence: true)
+        expect(initiative.source_receipts(goal_ids: [goal_id]) { raise 'plain work must not request excerpts' }).to eq(goal_id => [expected])
         expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(requires_evidence: true)
         expect(read_review.dig(:artifact, :body)).to include('[Taller.md · Cocciones · 7]')
         expect(Legion::JSON.dump(inputs)).not_to include('never-visible')

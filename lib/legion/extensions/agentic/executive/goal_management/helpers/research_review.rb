@@ -85,6 +85,12 @@ module Legion
                     return result.merge(research_status: 'disabled', research_withheld: rows.any? || Array(calls).any?)
                   end
                   return legacy(result, calls, tools, policy) if rows.empty?
+                  # A blocked, replaced or retired draft has no live source
+                  # batch left for the host to validate. Keep its disposition
+                  # without resurfacing questions derived from the old passages.
+                  if goal[:requires_evidence] && !saved[:draft] && rows.any? { |row| row[:stage] != 'plan' && row[:sources].any? }
+                    return result.merge(research_status: 'withheld', research_withheld: true)
+                  end
 
                   turns = visible(rows: rows, tools: tools, policy: policy, reference_revision: reference_revision)
                   result[:research_withheld] = true if turns.size < rows.size

@@ -69,6 +69,7 @@ module Legion
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
                 @held_ids = held_ids
                 @review_goal = options[:review_goal]
+                @stale_goal_id = options[:stale_goal_id]
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
                 @changed = reconcile
@@ -141,6 +142,9 @@ module Legion
                 return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
 
+                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+                return false if fact.key?(:evidence_requirement) && !proof.valid_requirement?(requirement: fact[:evidence_requirement])
+
                 supported?(fact, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
               end
 
@@ -172,7 +176,9 @@ module Legion
               end
 
               def fingerprint(fact)
-                digest([@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])])
+                fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
+                fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]
+                digest(fields)
               end
 
               # Removing a source also removes its work and all derived credit. Neither
@@ -319,7 +325,7 @@ module Legion
 
                 fact = @facts.fetch(goal[:need_id])
                 step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
-                         need: fact.slice(:kind, :topic, :value) }
+                         need: fact.slice(:kind, :topic, :value, :evidence_requirement) }
                 preferences = prompt_preferences(fact)
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
@@ -357,6 +363,13 @@ module Legion
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
+                if event[:evidence_stop] && @facts.fetch(goal[:need_id])[:evidence_requirement] &&
+                   Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.key?(event[:evidence_stop])
+                  goal[:evidence_stop] = event[:evidence_stop].to_s
+                  goal[:failures] += 1
+                  goal.delete(:independent_review)
+                  return block(goal)
+                end
                 if goal[:stage] == 'verify' && (goal[:independent_review] || @review_goal == goal[:id])
                   return retry_or_block(goal, 'schema') unless valid_independent_review?(artifact: goal[:draft], data: data, limits: @goal_settings[:prompt])
 
@@ -448,7 +461,7 @@ module Legion
                 return :invalid_event unless FEEDBACK.include?(outcome) && human?(event)
                 return :stale_event if event[:revision] && goal[:revision] != event[:revision]
 
-                return retry_blocked(goal) if outcome == 'retry'
+                return retry_work(goal) if outcome == 'retry'
 
                 if %w[cancelled forgotten].include?(outcome)
                   remove(goal)
@@ -470,8 +483,9 @@ module Legion
 
               # The host still owns the spent budget. A fresh Self choice
               # must precede any further work and receives a new goal ID.
-              def retry_blocked(goal)
-                return :stale_event unless goal[:status] == 'blocked'
+              def retry_work(goal)
+                stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && @facts.fetch(goal[:need_id])[:evidence_requirement]
+                return :stale_event unless goal[:status] == 'blocked' || stale
 
                 @state[:goals].delete(goal)
                 @changed = true
@@ -493,6 +507,10 @@ module Legion
                 plan = goal[:plan] || {}
                 result = goal.slice(:id, :need_id, :approach, :status, :stage, :attempts, :revision, :replans, :evidence_ids, :outcome)
                 result.merge!(explain(goal, outcomes))
+                result[:requires_evidence] = true if fact[:evidence_requirement]
+                if goal[:evidence_stop]
+                  result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)
+                end
                 result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,
                               objective: plan[:objective] || "Prepare a private #{goal[:approach].tr('_', ' ')} for #{fact[:topic]}.",
                               benefit: plan[:benefit] || fact[:value])

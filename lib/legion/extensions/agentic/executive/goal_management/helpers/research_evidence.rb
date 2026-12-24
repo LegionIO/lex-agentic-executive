@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_snapshot'
+require 'legion/extensions/agentic/executive/goal_management/helpers/source_evidence'
 require 'legion/extensions/agentic/executive/settings'
 require 'legion/json/helper'
 
@@ -19,7 +20,7 @@ module Legion
               class << self
                 include Legion::JSON::Helper
 
-                def collect(tool:, result:, limits:, remaining:, target: nil, **)
+                def collect(tool:, result:, limits:, remaining:, target: nil, requirement: nil, **)
                   return [] unless result.is_a?(Hash) && result[:success] == true && !result[:error]
 
                   rows = observations(tool: tool, result: result, limits: limits, target: target)
@@ -28,13 +29,9 @@ module Legion
                   accepted = rows.first(limits[:max_items]).filter_map do |row|
                     next unless row.is_a?(Hash) && reference?(id: row[:id]) && text?(text: row[:content], bytes: remaining)
 
-                    evidence = row.slice(:id, :content)
-                    %i[heading revision source_file source_agent producer outcome].each do |field|
-                      value = row[field]
-                      evidence[field] = value if text?(text: value, bytes: remaining)
-                    end
-                    evidence[:chunk_index] = row[:chunk_index] if row[:chunk_index].is_a?(Integer)
-                    evidence[:digest] = Digest::SHA256.hexdigest(evidence[:content])
+                    evidence = attributes(row: row, remaining: remaining)
+                    next if requirement && !bind_document(tool: tool, row: row, evidence: evidence, requirement: requirement)
+
                     size = json_dump(evidence).bytesize
                     next if size > remaining
 
@@ -58,15 +55,27 @@ module Legion
                   rows = context[:goal_research]
                   rows.is_a?(Array) && rows.length <= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS &&
                     rows.all? do |row|
-                      row.is_a?(Hash) && row.size == 3 && hex?(value: row[:goal_id]) && hex?(value: row[:attempt_id]) &&
-                        valid_references?(calls: row[:calls]) && current_draft?(context: context, receipt: row)
+                      row.is_a?(Hash) && row.except(:primary_sources, :source_spans).size == 3 && hex?(value: row[:goal_id]) && hex?(value: row[:attempt_id]) &&
+                        valid_references?(calls: row[:calls]) && valid_source_binding?(row) &&
+                        current_draft?(context: context, receipt: row)
                     end && rows.uniq { |row| row[:goal_id] }.length == rows.length
                 end
 
-                def retain(context:, step:, calls:, **)
+                def cited?(sources:, calls:, **)
+                  return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.valid_batch?(sources: sources)
+                  return false unless valid_references?(calls: calls)
+
+                  receipts = calls.select { |row| row[:tool] == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE }.flat_map { |row| row[:sources] }
+                  sources.all? { |source| receipts.include?(source.slice(:id, :digest)) }
+                end
+
+                def retain(context:, step:, calls:, primary_sources: nil, source_spans: nil, **)
                   return unless valid_references?(calls: calls)
 
                   receipt = step.slice(:goal_id, :attempt_id).merge(calls: json_load(json_dump(calls)))
+                  receipt[:primary_sources] = json_load(json_dump(primary_sources)) if primary_sources
+                  receipt[:source_spans] = json_load(json_dump(source_spans)) if source_spans
+                  return unless valid_source_binding?(receipt)
                   return unless current_draft?(context: context, receipt: receipt)
 
                   context[:goal_research] = Array(context[:goal_research]).reject { |row| row[:goal_id] == step[:goal_id] } << receipt
@@ -80,6 +89,35 @@ module Legion
                 end
 
                 private
+
+                def valid_source_binding?(row)
+                  return true unless row.key?(:primary_sources) || row.key?(:source_spans)
+
+                  proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+                  proof.valid_spans?(sources: row[:primary_sources], spans: row[:source_spans]) && cited?(sources: row[:primary_sources], calls: row[:calls])
+                end
+
+                def attributes(row:, remaining:)
+                  evidence = row.slice(:id, :content)
+                  %i[heading revision source_file source_agent producer outcome].each do |field|
+                    value = row[field]
+                    evidence[field] = value if text?(text: value, bytes: remaining)
+                  end
+                  evidence[:chunk_index] = row[:chunk_index] if row[:chunk_index].is_a?(Integer)
+                  evidence[:digest] = Digest::SHA256.hexdigest(evidence[:content])
+                  evidence
+                end
+
+                def bind_document(tool:, row:, evidence:, requirement:)
+                  evidence.delete(:source_file)
+                  return true unless tool == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
+
+                  evidence.merge!(row.slice(:document_id, :revision, :source_label))
+                  proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+                  return false unless proof.valid_receipt?(source: evidence.slice(*proof::FIELDS))
+
+                  requirement[:references].empty? || requirement[:references].include?(evidence[:source_label])
+                end
 
                 def observations(tool:, result:, limits:, target:)
                   case tool

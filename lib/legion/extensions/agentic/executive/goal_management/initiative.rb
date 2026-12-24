@@ -46,6 +46,21 @@ module Legion
 
             def history(**) = review.fetch(:history)
 
+            # The owning host rechecks these private bindings outside the
+            # snapshot read. [] means the marked goal has no usable evidence.
+            def source_receipts(goal_ids:, **)
+              limit = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
+              return {} unless goal_ids.is_a?(Array) && goal_ids.size.between?(1, limit)
+
+              bindings = source_bindings
+              review[:goals].each_with_object({}) do |goal, rows|
+                id = goal[:id]
+                next unless goal_ids.include?(id) && goal[:requires_evidence]
+
+                rows[id] = paused?(goal: goal) ? [] : source_binding(goal_id: id, bindings: bindings).fetch(:primary_sources)
+              end
+            end
+
             def goals(**)
               records = review[:goals]
               receipts = @context[:goal_research]
@@ -105,7 +120,7 @@ module Legion
 
               { status: :chosen, reason: :initiative, task: task, goal_id: goal[:id], focus: goal[:topic],
                 method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids],
-                reasons: [goal[:why]], research: goal[:research] }.compact
+                reasons: [goal[:why]], research: goal[:research], requires_evidence: goal[:requires_evidence] }.compact
             end
 
             def paused?(goal:, **)
@@ -139,15 +154,15 @@ module Legion
               remember(review(selection: option))
             end
 
-            def record_feedback(goal_id:, outcome:, token:, select_next: true, **)
+            def record_feedback(goal_id:, outcome:, token:, select_next: true, stale_sources: nil, **)
               return { recorded: false, reason: :unknown_goal } unless @context[:pursuit] && GOAL_OUTCOMES.include?(outcome)
 
-              goal = goals.find { |entry| entry[:id] == goal_id }
-              goal ||= @context[:pursuit].fetch(:graded, []).find { |entry| entry[:id] == goal_id }
+              goal = feedback_goal(goal_id)
               return { recorded: false, reason: :confirmation_required } if paused?(goal: goal) && outcome != 'forgotten'
 
               event = { stage: 'feedback', goal_id: goal_id, outcome: outcome, id: token }
-              result = review(event: event)
+              stale = goal_id if outcome == 'retry' && stale_work?(goal, stale_sources)
+              result = review(event: event, stale_goal_id: stale)
               return { recorded: false, reason: :unknown_goal } unless result[:changed] && result[:reason].to_s == outcome
 
               @context[:pending_removals]&.delete(goal_id)
@@ -188,6 +203,7 @@ module Legion
                         epoch: @context[:work_epoch], request: request_for(step), step: step.slice(*LEASE_FIELDS) }
               earlier = prior_research(plan)
               claim[:prior_research] = earlier if earlier
+              claim.merge!(source_binding(goal_id: step[:goal_id])) if step[:stage] == 'verify' && step.dig(:need, :evidence_requirement)
               claim
             end
 
@@ -205,7 +221,8 @@ module Legion
               step = claim.fetch(:step)
               review_goal = step[:goal_id] if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
               response = independent_check(claim: claim, response: response) if review_goal && step[:stage] == 'verify' && response[:success] == true
-              outcome = response[:success] == true ? :success : RETRY.fetch(response[:reason], :error)
+              stopped = source_stop(claim: claim, response: response)
+              outcome = budget_outcome(response, stopped)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
               unless limit[:allowed]
                 log.warn '[executive] action=finish status=rejected reason=budget_refused'
@@ -221,18 +238,85 @@ module Legion
 
               event = step.merge(id: claim[:lease])
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
+              event[:evidence_stop] = stopped if stopped
               result = remember(review(event: event, review_goal: review_goal), now: now)
               retain_research(claim: claim, outcome: result[:reason])
               if result[:reason] == :drafted && response[:research]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.retain(
-                  context: @context, step: step, calls: response[:research]
+                  context: @context, step: step, calls: response[:research], **response.slice(:primary_sources, :source_spans)
                 )
               end
               select_work if result[:needs].any?
-              { status: result[:reason], stage: step[:stage] }
+              { status: result[:reason], stage: step[:stage], reason: stopped }.compact
             end
 
             private
+
+            def feedback_goal(id)
+              goals.find { |entry| entry[:id] == id } || @context[:pursuit].fetch(:graded, []).find { |entry| entry[:id] == id }
+            end
+
+            # Only the owner host can report a revoked batch. Reject a stale
+            # check on any other revision or a request with no such binding.
+            def stale_work?(goal, batch)
+              return false unless goal && goal[:status] == 'ready' && goal[:requires_evidence]
+              return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.valid_batch?(sources: batch)
+
+              source_binding(goal_id: goal[:id]).fetch(:primary_sources) == batch
+            end
+
+            def budget_outcome(response, stopped)
+              return :invalid_response if stopped == :invalid_citation
+              return :success if stopped || response[:success] == true
+
+              RETRY.fetch(response[:reason], :error)
+            end
+
+            def source_bindings
+              evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence
+              return {} unless evidence.valid?(context: @context)
+
+              policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
+              return {} unless policy[:enabled] && policy[:stages][:work] && policy[:tools][:knowledge]
+
+              Array(@context[:goal_research]).to_h { |row| [row[:goal_id], row] }
+            end
+
+            def source_binding(goal_id:, bindings: source_bindings)
+              saved = bindings[goal_id]
+              return { primary_sources: [], source_spans: [] } unless saved && saved[:primary_sources]
+
+              json_load(json_dump(saved.slice(:primary_sources, :source_spans)))
+            end
+
+            def source_stop(claim:, response:)
+              requirement = claim.dig(:request, :input, :need, :evidence_requirement)
+              return unless requirement
+
+              proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+              return response[:reason] if proof::STOPS.key?(response[:reason])
+              return unless response[:success] == true
+
+              case claim.dig(:step, :stage)
+              when 'work'
+                evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence
+                return :missing_evidence unless proof.valid_spans?(spans: response[:source_spans], sources: response[:primary_sources])
+                return :missing_evidence unless evidence.cited?(sources: response[:primary_sources], calls: response[:research])
+                return :missing_evidence unless evidence.cited?(sources: response[:primary_sources], calls: observed_calls(claim))
+                return :missing_evidence unless proof.covered?(requirement: requirement, sources: response[:primary_sources])
+              when 'verify'
+                return :missing_evidence unless proof.valid_spans?(spans: claim[:source_spans], sources: claim[:primary_sources])
+              end
+              nil
+            end
+
+            def observed_calls(claim)
+              Array(claim[:research_turns]).filter_map do |turn|
+                next unless turn[:stage] == 'work' && turn[:status] == 'observed' && turn[:provided_to].include?('work')
+
+                turn.slice(:id, :tool, :sources)
+              end
+            end
 
             def reference_review?(saved, policy)
               return false unless policy[:enabled] && policy[:stages][:plan] && policy[:tools].value?(true)
@@ -314,6 +398,11 @@ module Legion
               return :step_changed unless step.slice(*LEASE_FIELDS) == claim[:step]
               return :step_changed unless prior_research(plan) == claim[:prior_research]
 
+              if step[:stage] == 'verify' && step.dig(:need, :evidence_requirement)
+                expected = source_binding(goal_id: step[:goal_id])
+                return :step_changed unless expected == claim.slice(:primary_sources, :source_spans)
+              end
+
               :request_changed unless request_for(step) == claim[:request]
             end
 
@@ -329,10 +418,10 @@ module Legion
               value.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
             end
 
-            def review(selection: nil, event: nil, review_goal: nil)
+            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil)
               @planner.review(
                 domain: 'general', facts: @knowledge.call[:facts], snapshot: @context[:pursuit],
-                constraints: constraints, selection: selection, event: event, review_goal: review_goal,
+                constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
                 held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals])
               )
             end

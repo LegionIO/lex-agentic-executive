@@ -94,6 +94,7 @@ module Legion
 
             def skipped?(stage:, outcome:)
               return true if stage == :stale
+              return true if stage == :blocked && %i[missing_evidence conflicting_evidence].include?(outcome.dig(:initiative, :reason))
               return false unless stage == :deferred
 
               # A refused reservation has no provider result. Once inference

@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.10
+**Version**: 0.2.11
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -297,6 +297,16 @@ the following limits or disable individual tools.
 | `evidence_bytes` | 65,536 | Combined byte budget for prior check summaries and encoded sources in one attempt. Each item must fit in full. |
 | `max_elapsed_seconds` | 45 | Stop admitting research turns after this interval. Active calls keep their own timeouts. |
 | `plexus_turns` | 2 | Reviewer turns per Plexus call, with a minimum of two. |
+
+### Requests for primary evidence
+
+A supported need or opportunity can carry an `evidence_requirement` from a reviewed human request. Its `source` describes the requested material. Its `references` list contains exact document labels when supplied. A label grants no access. The scoped host authorizes each lookup and validates the current owner and document revision.
+
+For this work, the first research choice must find a primary passage through the available Knowledge tool. The model supplies exact supporting excerpts. Executive checks them against the authorized passages and adds the document label, section when available, and entry ID. A scope of `item` requires one supporting excerpt per nonempty line. A scope of `work` cites the deliverable as a whole. The stored receipt retains the document label and identity, entry ID, revision and content digest. It omits paths and the supporting excerpts.
+
+Alongside each citation the host retains its byte offset, length and SHA-256 digest. At verification it uses the existing `current_source:` callback to recheck the same owner, document revision and bytes. Only the cited excerpts reach that review. A match identifies the source. The independent reviewer still has to check whether it supports the claim.
+
+Before delivering work the host rechecks `source_receipts(goal_ids:)`. An empty list on a marked goal means the sources are unavailable. An explicit owner retry can replace an older verified draft only when the host confirms that the exact source batch is stale. It cannot override a hold, revive the old draft or refund the spent budget. Unmarked work keeps the existing selection policy and may finish with no tool calls.
 
 ### Following an Executive job
 

@@ -34,6 +34,7 @@ module Legion
               @owner = owner
               @ask = ask
               @research = context[:research]
+              @current_source = context[:current_source]
               @release_check = release_check
             end
 
@@ -73,24 +74,49 @@ module Legion
               end
 
               request = request.slice(:system, :input, :schema)
+              requirement = request[:input][:need][:evidence_requirement] if request[:input][:need].is_a?(Hash)
+              sourced = requirement && %w[work verify].include?(request[:input][:stage])
+              return { success: false, reason: :missing_evidence } if sourced && !research
+
               if research
                 research.gather(input: request[:input], claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
                 return { success: false, reason: :stale } unless research.current?
                 return research.failure if research.failure
+                return { success: false, reason: :missing_evidence } if sourced && !research.current_sources?(read: true)
 
                 request = research.draft(request: request)
+              end
+
+              if sourced
+                request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_sources(
+                  request: request, sources: research.verified_sources
+                )
               end
 
               if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
                 request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_independent_check(request: request)
               end
+              infer(request: request, research: research, requirement: (requirement if sourced), ask: ask)
+            end
+
+            def self.infer(request:, research:, requirement:, ask:)
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               result = ask.call(request: request)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
               receipts = research if request[:input][:stage] == 'work'
-              checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
+              response = checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
+              return response unless requirement
+              return { success: false, reason: :missing_evidence } unless research.current_sources?
+              return response unless receipts && response[:success]
+
+              cited = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.cite(
+                data: response[:data], documents: research.documents, requirement: requirement,
+                limits: Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
+              )
+              cited ? response.merge(cited) : { success: false, reason: :invalid_citation }
             end
+            private_class_method :infer
 
             def self.checked_response(result:, schema:, research:, elapsed_ms:)
               if result.is_a?(Hash) && result[:success] == false
@@ -248,13 +274,15 @@ module Legion
             def research_for(claim:)
               return unless @research && @operation && @operation[:kind] == 'initiative'
               return unless claim[:operation_id] && claim[:operation_id] == @operation[:id]
-              return unless Legion::Extensions::Agentic::Executive::GoalManagement::Research.eligible?(claim: claim)
+
+              verify_sources = claim.dig(:step, :stage) == 'verify' && claim.key?(:primary_sources)
+              return unless verify_sources || Legion::Extensions::Agentic::Executive::GoalManagement::Research.eligible?(claim: claim)
 
               # Check again after every read, including the authorization lookup
               # immediately preceding a model decision or an MCP invocation.
               current = -> { current?(claim) && permitted?(claim) }
               Legion::Extensions::Agentic::Executive::GoalManagement::Research.new(
-                grant: @research, ask: @ask, current: current, operation_id: claim.fetch(:operation_id)
+                grant: @research, ask: @ask, current: current, operation_id: claim.fetch(:operation_id), current_source: @current_source
               )
             end
 

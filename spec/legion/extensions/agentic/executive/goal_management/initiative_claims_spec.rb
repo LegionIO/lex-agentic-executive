@@ -280,6 +280,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     let(:calls) { [] }
     let(:inputs) { [] }
     let(:consent) { { context_revision: version, next_action: :review_reference } }
+    let(:current_source) { nil }
     let(:server) { double('scoped MCP client') }
     let(:evidence) { 'A source passage must not become a review transcript.' }
     let(:answers) do
@@ -319,7 +320,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         issue = read_review[:research_turns].find { |row| row[:tool] == plexus && row[:current_draft] }
         consent[:research_issue] = issue.slice(:id, :assessment)
       end
-      ask = lambda do |request:|
+      ask = stage_provider(actions: actions)
+      worker = Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(
+        mind: work, ask: ask, ready: -> { true }, revision: -> { version }, owner: ->(owner:) { owner == state[:owner] },
+        operation: op.merge(key: context[:key], owner: state[:owner], generation: state[:generation]),
+        research: ->(current:, **) { server if current.call }, current_source: current_source
+      )
+      result = worker.call
+      context.replace(Legion::JSON.load(Legion::JSON.dump(context)))
+      result.fetch(:initiative)
+    end
+
+    def stage_provider(actions:)
+      lambda do |request:|
         inputs << request
         stage = request[:input][:stage]
         return { success: false, reason: :timeout } if stage == 'research' && actions.first == :timeout
@@ -332,18 +345,219 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
                  end
         { success: true, data: result }
       end
-      worker = Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle.new(
-        mind: work, ask: ask, ready: -> { true }, revision: -> { version }, owner: ->(owner:) { owner == state[:owner] },
-        operation: op.merge(key: context[:key], owner: state[:owner], generation: state[:generation]),
-        research: ->(current:, **) { server if current.call }
-      )
-      result = worker.call
-      context.replace(Legion::JSON.load(Legion::JSON.dump(context)))
-      result.fetch(:initiative)
     end
 
     def read_review(reference: version)
       partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
+    end
+
+    context 'when the person asks for primary passages' do
+      let(:requirement) { { source: 'los manuales del taller', references: ['Taller.md'], scope: 'work' } }
+      let(:fact) { super().merge(evidence_requirement: requirement) }
+      let(:source) { { id: 7, content: evidence, heading: 'Cocciones', source_label: 'Taller.md', document_id: '7' * 64, revision: '8' * 64 } }
+      let(:evidence) { 'Registrar el color y el acabado de las piezas. Identificar cada muestra con un código.' }
+      let(:draft) { super().merge(source_quotes: ['Registrar el color y el acabado de las piezas.']) }
+      let(:seen) { [] }
+      let(:access) { { allowed: true } }
+      let(:current_source) do
+        lambda do |sources:, current:, operation_id:, spans: nil, &read|
+          raise 'outside current lease' unless current.call && operation_id == context.dig(:goal_operation, :id)
+
+          seen << sources
+          if spans && access[:allowed]
+            passages = spans.map do |span|
+              selected = answers.fetch(knowledge).fetch(:sources).find { |row| row[:id] == span[:id] }
+              selected.fetch(:content).byteslice(span[:offset], span[:length])
+            end
+            read.call(access.fetch(:returned, passages))
+          end
+          access[:allowed]
+        end
+      end
+
+      before do
+        answers[knowledge][:sources] = [source.merge(source_file: '/local/never-visible/Taller.md')]
+      end
+
+      def prepare
+        expect(run_stage(actions: [])).to include(status: :planned)
+      end
+
+      def write_draft
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :drafted)
+      end
+
+      it 'binds the lookup to the labels and verifies fresh evidence again after restart' do
+        write_draft
+        expected = source.slice(:id, :source_label, :document_id, :revision).merge(digest: Digest::SHA256.hexdigest(evidence))
+        choice = inputs.find { |row| row.dig(:input, :stage) == 'research' }
+        expect(choice.dig(:schema, :properties, :action, :enum)).to eq([knowledge])
+        expect(calls.first.fetch(:arguments)).to eq(question: '¿Qué se debe registrar?', source_labels: ['Taller.md'])
+        expect(seen).to all(eq([expected]))
+        expect(seen.size).to be >= 2
+        issued = initiative.source_receipts(goal_ids: [goal_id])
+        expect(issued).to eq(goal_id => [expected])
+        issued.fetch(goal_id).clear
+        expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [expected])
+        expect(read_review).to include(requires_evidence: true, verified: false)
+        expect(read_review).not_to have_key(:artifact)
+        expect(run_stage(actions: [])).to include(status: :ready)
+        stages = inputs.reject { |row| row.dig(:input, :stage) == 'research' }
+        expect(stages.map { |row| row.dig(:input, :need, :evidence_requirement) }).to eq([requirement] * 3)
+        expect(inputs.last.dig(:input, :confirmed_sources)).to eq([{ id: 7, source_label: 'Taller.md', excerpt: draft[:source_quotes].first }])
+        expect(initiative.goals.first).to include(verified: true, requires_evidence: true)
+        expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(requires_evidence: true)
+        expect(read_review.dig(:artifact, :body)).to include('[Taller.md · Cocciones · 7]')
+        expect(Legion::JSON.dump(inputs)).not_to include('never-visible')
+        expect(Legion::JSON.dump(context)).not_to include(evidence, draft.fetch(:source_quotes).first)
+      end
+
+      it 'does not treat an opinion or the wrong document as the requested evidence' do
+        prepare
+        answers[knowledge][:sources].first[:source_label] = 'Otro.md'
+        result = run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, 'Opinión adicional']])
+        expect(result).to include(status: :blocked, reason: :missing_evidence)
+        expect(calls.size).to eq(1)
+        expect(inputs.map { |request| request.dig(:input, :stage) }).not_to include('work', 'verify')
+        expect(read_review[:research_turns].first).to include(status: 'rejected', sources: [])
+        expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+        expect(initiative.goals.first).to include(status: 'blocked', requires_evidence: true)
+      end
+
+      it 'stops without another plan when the admitted source goes away before verification' do
+        write_draft
+        access[:allowed] = false
+        count = inputs.length
+        expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_evidence)
+        expect(inputs.length).to eq(count)
+        expect(read_review).not_to have_key(:artifact)
+        expect(read_review[:verified]).to be(false)
+        expect(read_review).to include(research_status: 'withheld', research_withheld: true, research_turns: [])
+        expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+      end
+
+      it 'refuses a quote absent from the authorized current chunk' do
+        draft[:source_quotes] = ['Una opinión inventada no constituye evidencia.']
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :blocked, reason: :invalid_citation)
+        expect(read_review[:why]).to include('did not cite')
+        expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+      end
+
+      it 'does not reuse an old draft if the required material changes' do
+        write_draft
+        prior = goal_id
+        requirement[:references] = ['Otro.md']
+        expect(initiative.goals).to be_empty
+        expect(initiative.goal_review(goal_id: prior)).to be_nil
+      end
+
+      it 'checks the returned excerpt digest and bytes before sending anything to the verifier' do
+        write_draft
+        access[:returned] = [draft[:source_quotes].first.sub('color', 'dolor')]
+        count = inputs.length
+        expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_evidence)
+        expect(inputs.length).to eq(count)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'accepts a retry of verified work only when the host supplies the matching withdrawn source batch' do
+        write_draft
+        expect(run_stage(actions: [])).to include(status: :ready)
+        prior = goal_id
+        batch = initiative.source_receipts(goal_ids: [prior]).fetch(prior)
+        wrong = batch.map { |row| row.merge(revision: '0' * 64) }
+        feedback = { goal_id: prior, outcome: 'retry', token: '7' * 64 }
+        expect(initiative.record_feedback(**feedback)).to include(recorded: false)
+        expect(initiative.record_feedback(**feedback, stale_sources: wrong)).to include(recorded: false)
+        expect(initiative.goals.first[:verified]).to be(true)
+        expect(initiative.record_feedback(**feedback, stale_sources: batch)).to include(recorded: true, reason: :retry)
+        expect(initiative.goal_review(goal_id: prior)).to be_nil
+        expect(initiative.goals).to contain_exactly(include(stage: 'plan', status: 'active', requires_evidence: true))
+        expect(initiative.goals.first[:id]).not_to eq(prior)
+        expect(context[:goal_research]).to be_nil
+        expect(debits.count { |row| row[:event] == :reserve }).to eq(3)
+      end
+
+      it 'blocks conflicting source revisions before drafting' do
+        answers[knowledge][:sources] << source.merge(id: 88, revision: '9' * 64)
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :conflicting_evidence)
+        expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[plan research])
+        expect(read_review[:why]).to include('conflicting revisions')
+      end
+
+      it 'refuses a source-free completion even if the selector chooses done' do
+        prepare
+        expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_evidence)
+        expect(calls).to be_empty
+        expect(inputs.last.dig(:schema, :properties, :action, :enum)).to eq([knowledge])
+      end
+
+      it 'does not substitute an opinion if a primary lookup is unavailable' do
+        prepare
+        answers.delete(knowledge)
+        expect(run_stage(actions: [[plexus, 'Opinión']])).to include(status: :blocked, reason: :missing_evidence)
+        expect(calls).to be_empty
+        expect(inputs.size).to eq(1)
+      end
+
+      context 'when the source is described without a file name' do
+        let(:requirement) { super().merge(references: []) }
+
+        it 'does not guess a label or suppress the requirement' do
+          write_draft
+          expect(calls.first[:arguments]).to eq(question: '¿Qué se debe registrar?')
+          expect(initiative.source_receipts(goal_ids: [goal_id])[goal_id].first).to include(source_label: 'Taller.md')
+        end
+      end
+
+      context 'when each item needs a source' do
+        let(:requirement) { super().merge(scope: 'item', references: %w[Taller.md Tabla.md]) }
+        let(:passage) { 'Registrar la superficie y cada cambio de color.' }
+        let(:draft) do
+          super().merge(body:          "Asigna un código a la muestra.\nRegistra el color y el acabado de la pieza antes y después de cocerla.",
+                        source_quotes: ['Identificar cada muestra con un código.', passage])
+        end
+
+        before do
+          answers[knowledge][:sources] << source.merge(id: 8, document_id: '4' * 64, source_label: 'Tabla.md', content: passage)
+        end
+
+        it 'binds items to distinct passages and restores just those current excerpts in order' do
+          write_draft
+          expect(calls.first.dig(:arguments, :source_labels)).to eq(%w[Taller.md Tabla.md])
+          expect(run_stage(actions: [])).to include(status: :ready)
+          expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(draft[:source_quotes])
+          expect(read_review.dig(:artifact, :body).lines).to match([a_string_including('Taller.md'), a_string_including('Tabla.md')])
+          expect(initiative.source_receipts(goal_ids: [goal_id])[goal_id].map { |row| row[:id] }).to eq([7, 8])
+          expect(Legion::JSON.dump(context)).not_to include(*draft[:source_quotes])
+        end
+
+        it 'refuses partial support even when the first excerpt is accurate' do
+          draft[:source_quotes].pop
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :invalid_citation)
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        it 'rejects conflicting claims on independent review even when the source labels are valid' do
+          draft[:body] = "No asignes un código a la muestra.\nNo registres el color y el acabado de la pieza."
+          write_draft
+          verdict.merge!(passed: false, quotes: [], reason: 'La ficha pide lo contrario de las dos citas.')
+          expect(run_stage(actions: [])).to include(status: :replan)
+          expect(inputs.last.dig(:input, :artifact, :body)).to include('No asignes', 'Taller.md', 'Tabla.md')
+          expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(draft[:source_quotes])
+          expect(read_review).not_to have_key(:artifact)
+        end
+      end
+
+      it 'withholds the exact source receipt for a held need' do
+        write_draft
+        context[:pending_removals] = [fact[:id]]
+        expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+      end
     end
 
     it 'keeps each stage, downstream use and source match reviewable through a restart' do

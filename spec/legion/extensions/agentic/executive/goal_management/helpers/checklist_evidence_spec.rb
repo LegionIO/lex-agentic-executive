@@ -51,6 +51,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(prompt.fits_prompt?(plan: nil, artifact: nil, note: 'A long model note', limits: limits)).to be(false)
   end
 
+  context 'when a limit first appears in an ordinary draft' do
+    let(:plan) { { objective: 'Inspect a delivery.', benefit: 'Spot missing transfers.', steps: ['Read the receipt.'], criteria: ['Identify the destination.'] } }
+    let(:proposal) { { title: 'Record inspection', body: 'Read the receipt. Check elapsed time ≤5 seconds.' } }
+
+    it 'reserves correction for a newly invented bound outside the existing evidence paths' do
+      expect(described_class.draft_limit?(need: need, plan: plan, artifact: proposal)).to be(true)
+      fixed = need.merge(deliverable_requirement: { format: 'checklist', criteria: ['Confirm elapsed time ≤5 seconds.'] })
+      expect(described_class.draft_limit?(need: fixed, plan: plan, artifact: proposal)).to be(false)
+      %i[evidence_requirement review_requirement].each do |key|
+        expect(described_class.draft_limit?(need: need.merge(key => {}), plan: plan, artifact: proposal)).to be(false)
+      end
+      expect(described_class.draft_limit?(need: need, plan: plan.merge(steps: ['Check elapsed time ≤5 seconds.']), artifact: proposal)).to be(false)
+      expect(described_class.draft_limit?(need: need, plan: plan, artifact: proposal.merge(body: '1. Inspect the receipt.'))).to be(false)
+    end
+
+    it 'does not retain a missing or empty plan as correction context' do
+      [nil, {}, plan.except(:criteria), plan.merge(criteria: nil), plan.merge(criteria: []), plan.merge(criteria: [nil])].each do |value|
+        expect(described_class.draft_limit?(need: need, plan: value, artifact: proposal)).to be(false)
+      end
+    end
+  end
+
   context 'with a free-form product' do
     let(:request) { need.except(:deliverable_requirement) }
 

@@ -418,7 +418,7 @@ module Legion
                 end
                 invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @goal_settings[:prompt])
                 return retry_or_block(goal, invalid) if invalid
-                return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && echo?(goal, data)
+                return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && revise_content?(goal, data)
 
                 goal[:failures] = 0
                 goal.delete(:retry_reason)
@@ -458,6 +458,16 @@ module Legion
                 goal.delete(:note)
                 goal[:stage] = 'work'
                 :planned
+              end
+
+              def revise_content?(goal, data)
+                return true if echo?(goal, data)
+                return false if @review_goal == goal[:id]
+
+                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+                correction = proof.draft_limit?(need: @facts.fetch(goal[:need_id]), plan: goal.fetch(:plan), artifact: data)
+                log.info '[executive] action=prepare_deliverable status=rejected reason=unsupported_details' if correction
+                correction
               end
 
               def echo?(goal, data)

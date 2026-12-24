@@ -44,7 +44,9 @@ module Legion
               RETRIES = {
                 'schema'    => 'The previous response did not match the required structure. Return only the declared fields, types and lengths.',
                 'delivery'  => 'The work exceeded the byte budget. Shorten it while preserving each criterion.',
-                'substance' => 'Create the requested content itself. Do not copy the need, repeat the plan or pad the text with filler.'
+                'substance' => 'Create the requested content itself. Do not copy the need, repeat the plan or pad the text with filler. ' \
+                               'Keep every plan check and explicit requirement. For an unknown limit, name the applicable specification ' \
+                               'and leave its value open. Preserve the comparison or explanation the check asks for.'
               }.freeze
               INSTRUCTIONS = <<~TEXT
                 Prepare a useful private work product for one person. Answer in the language of the need.
@@ -129,17 +131,43 @@ module Legion
                   input[:retry_note] = retry_note(stage: stage, reason: step[:retry_reason], limits: limits)
                   system += "Correct the validation issue described in retry_note.\n"
                 end
-                input[:plan] = step.fetch(:plan).slice(:objective, :benefit, :steps, :criteria) if stage != PLAN
-                input[:artifact] = step.fetch(:artifact).slice(:title, :body) if stage == VERIFY
+                input[:plan] = checked_plan(step: step) if stage != PLAN
+                if stage == VERIFY
+                  raise ArgumentError, 'missing verification draft' unless step[:artifact].is_a?(Hash)
+
+                  input[:artifact] = step.fetch(:artifact).slice(:title, :body)
+                end
                 unless fits_prompt?(plan: input[:plan], artifact: input[:artifact], note: input[:revision_note], limits: limits)
                   raise ArgumentError, 'the saved step exceeds the current prompt limits'
                 end
+
+                system += review_guidance(plan: input.fetch(:plan), limits: limits) if stage == VERIFY
 
                 request = { system: system, input: input, schema: schema(stage: stage, limits: limits) }
                 return request unless need.key?(:deliverable_requirement)
 
                 with_product(request: request, limits: limits, item: need[:deliverable_requirement])
               end
+
+              def checked_plan(step:, **)
+                plan = step[:plan]
+                raise ArgumentError, 'missing plan criteria' unless plan.is_a?(Hash) && plan[:criteria].is_a?(Array) && plan[:criteria].any?
+
+                plan.slice(:objective, :benefit, :steps, :criteria)
+              end
+              private_class_method :checked_plan
+
+              def review_guidance(plan:, limits:, **)
+                count = plan.fetch(:criteria).size
+                budget = limits.fetch(:detail_characters)
+                <<~TEXT
+                  The entire reason has #{budget} characters across #{count} criteria. Aim for about #{budget / count} characters
+                  per check. Use one brief clause per check in order. Keep quotations in quotes instead of repeating
+                  them in the reason. Say how each excerpt satisfies its criterion. Naming an attribute alone
+                  cannot satisfy a request for comparison or explanation. Reject unsupported or missing checks.
+                TEXT
+              end
+              private_class_method :review_guidance
 
               def evidence_instructions(need:, **)
                 proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence

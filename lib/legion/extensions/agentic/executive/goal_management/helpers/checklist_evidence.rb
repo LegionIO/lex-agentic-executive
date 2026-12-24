@@ -53,6 +53,20 @@ module Legion
 
               module_function
 
+              # A draft-only limit does not justify changing an otherwise
+              # supported plan. Leave primary evidence and mandatory reviews
+              # on their existing authenticated verification paths.
+              def draft_limit?(need:, plan:, artifact:, **)
+                return false if need[:evidence_requirement] || need[:review_requirement] || !symbolic_bound?(artifact)
+                return false unless plan.is_a?(Hash) && plan[:criteria].is_a?(Array) && plan[:criteria].any?
+
+                inputs = [need[:topic], need[:value], *need.dig(:deliverable_requirement, :criteria)]
+                original = [plan[:objective], plan[:benefit], *plan[:steps], *plan[:criteria]]
+                return false unless original.all? { |text| text.is_a?(String) && !text.strip.empty? && bounds_supported?(text, inputs) }
+
+                artifact.values_at(:title, :body).any? { |text| !bounds_supported?(text, inputs) }
+              end
+
               def revision(artifact:, **)
                 symbolic_bound?(artifact) ? BOUND_REVISION : REVISION
               end

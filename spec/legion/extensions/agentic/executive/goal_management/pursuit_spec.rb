@@ -174,6 +174,56 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(run_review(current: verified)).to include(goals: verified[:goals], changed: false)
     end
 
+    it 'rejects malformed pending plans before calculating the review allowance' do
+      [nil, [], plan.except(:criteria), plan.merge(criteria: []), plan.merge(criteria: nil), plan.merge(criteria: [nil])].each do |bad|
+        request = drafted[:next_step].merge(plan: bad)
+        expect { described_class.pursuit_request(step: request) }.to raise_error(ArgumentError)
+        snapshot = restart(value: drafted[:snapshot])
+        snapshot[:goals].first[:plan] = bad
+        expect(valid_context?(snapshot: snapshot)).to be(false)
+      end
+      expect { described_class.pursuit_request(step: drafted[:next_step].except(:plan)) }.to raise_error(ArgumentError)
+      expect { described_class.pursuit_request(step: drafted[:next_step].except(:artifact)) }.to raise_error(ArgumentError)
+    end
+
+    it 'sizes the reasoning guidance by the current budget and actual criteria with no schema change' do
+      policy[:prompt] = { detail_characters: 160 }
+      criteria = plan[:criteria] + ['Se registra la textura de cada esmalte.', 'Se describe el brillo de cada pieza.']
+      custom = drafted[:next_step].merge(plan: plan.merge(criteria: criteria))
+      checking = described_class.pursuit_request(step: custom)
+      expect(checking[:system]).to include('160 characters across 4 criteria', 'about 40 characters', 'one brief clause per check')
+      expect(checking[:input][:plan][:criteria]).to eq(criteria)
+      expect(checking[:schema][:required]).to match_array(%w[passed quotes reason])
+      expect(checking[:schema].dig(:properties, :reason, :maxLength)).to eq(160)
+      expect(described_class.pursuit_request(step: planned[:next_step])[:system]).not_to include('one brief clause per check')
+      expect(described_class.pursuit_request(step: new_goal[:next_step])[:system]).not_to include('one brief clause per check')
+    end
+
+    it 'keeps an earlier human judgment when correcting a later draft' do
+      earlier = feedback(current: ready, outcome: 'helpful')
+      facts << fact.merge(id: '2' * 64, topic: 'Otras muestras', evidence_ids: ['3' * 64])
+      current = select_need(current: earlier)
+      pending = step(current: current, data: plan)
+      correction = step(current: pending, data: artifact.merge(body: "#{artifact[:body]} Valor: ±0,5 mm."))
+      expect(correction[:reason]).to eq(:retry)
+      expect(run_review(current: correction)[:history]).to eq(earlier[:history])
+      expect(earlier[:history].last).to include(kind: 'benefit', source: 'human', success: true)
+      expect(correction[:next_step][:plan]).to eq(plan)
+      expect(correction[:next_step][:need]).to eq(facts.last.slice(:kind, :topic, :value))
+    end
+
+    it 'keeps the work correction within the same overall attempt budget' do
+      policy[:attempt_limit] = 3
+      first = step(current: planned, data: artifact.merge(body: "#{artifact[:body]} Máximo: 15%."))
+      expect(first).to include(reason: :retry)
+      expect(first[:next_step]).to include(stage: 'work', plan: plan)
+      response = step(current: first, data: artifact)
+      expect(response[:goals].first).to include(attempts: 3, stage: 'verify', verified: false)
+      expect(response[:next_step]).to be_nil
+      expect(run_review(current: response)[:next_step]).to be_nil
+      expect(run_review(current: first, facts: [])[:goals]).to be_empty
+    end
+
     it 'applies the configured schema, byte budget and retry guidance through all three stages' do
       policy[:prompt] = { list_items: 1, detail_characters: 120, list_item_characters: 100, title_characters: 12, body_bytes: 64, item_bytes: 68 }
       request = described_class.pursuit_request(step: new_goal[:next_step])
@@ -566,6 +616,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       %w[helpful unhelpful resolved cancelled forgotten].each do |outcome|
         expect(run_review(current: feedback(current: ready, outcome: outcome), facts: changed)).to include(needs: [], selected: nil)
       end
+    end
+
+    it 'keeps previous evidence and user constraints on the same authorized work correction' do
+      approved = described_class.pursuit_request(step: planned[:next_step])
+      unsafe = artifact.merge(body: "#{artifact[:body]} Tolerancia: ±0,3 mm.")
+      rejected = step(current: planned, data: unsafe)
+      restored = run_review(current: rejected)
+      expect(restored[:next_step][:attempt_id]).not_to eq(planned[:next_step][:attempt_id])
+      correction = described_class.pursuit_request(step: restored[:next_step])
+      expect(correction[:input].except(:retry_note)).to eq(approved[:input])
+      expect(correction[:input][:constraints]).to contain_exactly(preference.slice(:topic, :value), { topic: 'verbosity', value: 'concise' })
+      expect(restored[:selected][:evidence_ids]).to eq(fact[:evidence_ids])
+      expect(Legion::JSON.dump(correction)).not_to include('±0,3 mm')
+      expect(run_review(current: restored, facts: [fact])[:next_step]).to be_nil
+      expect(run_review(current: restored, event: message(current: planned, data: unsafe))[:reason]).to eq(:duplicate)
+      checked = step(current: step(current: restored, data: artifact), data: positive)
+      expect(checked[:reason]).to eq(:ready)
+      expect(checked[:history].map { |row| row[:kind] }).to eq(%w[attempt check])
     end
 
     it 'selects a comparison for matching constraints, exposing only short labels to every private step' do

@@ -178,6 +178,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       expect(Legion::JSON.dump(context)).not_to include('alternative_quotes', 'verify_alternative')
     end
 
+    context 'when a temporary independent check accompanies the work' do
+      let(:revised) { super().merge(body: "#{draft[:body]} #{check} Tolerancia: ±2 mm.") }
+
+      it 'keeps the existing review attached and rejects the unsupported detail at verification' do
+        claim = submit_marked_draft
+        expect(claim[:step]).to include(stage: 'verify', independent_review: true)
+        reply = answer(claim, verdict.merge(alternative_quotes: [check]))
+        expect(work.finish_work(claim: claim, now: 105, response: reply)).to include(status: :replan)
+        expect(initiative.goals.first).to include(verified: false, replans: 1)
+        expect(initiative.history.last).to include(kind: 'check', success: false)
+      end
+    end
+
     context 'when an unconditional step was added for a temporary loss' do
       let(:check) { 'Compara el color con una segunda muestra antes de aprobarlo.' }
 
@@ -311,7 +324,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       initiative.select_work
       stub_const('Legion::Extensions::Llm::Plexus', Module.new { def self.default_settings = { tool_choice: :auto } })
       allow(work).to receive(:reserve_work).and_wrap_original do |original, **args, &owner|
-        original.call(**args, &owner).merge(consent)
+        original.call(**args, &owner)&.merge(consent)
       end
       allow(server).to receive(:handle_json) do |request|
         packet = Legion::JSON.load(request)
@@ -411,21 +424,68 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         run_stage(actions: [])
       end
 
-      it 'refuses the unsupported tolerance even when the reviewer approves both numbered sections' do
-        expect(complete_review).to include(status: :replan)
-        expect(read_review).to include(verified: false, replans: 1)
+      def request_correction
+        allow(Time).to receive(:now).and_return(Time.at(100))
+        expect(run_stage(actions: [])).to include(status: :planned)
+        expect(run_stage(actions: [])).to include(status: :retry, stage: 'work')
+        expect(read_review).to include(verified: false, replans: 0, attempts: 2, stage: 'work')
         expect(read_review).not_to have_key(:artifact)
-        expect(initiative.history.last).to include(kind: 'check', success: false)
-        expect(inputs.last[:input].dig(:need, :deliverable_requirement)).to be_nil
-        expect(inputs.count { |request| request.dig(:input, :stage) == 'verify' }).to eq(1)
-        expect(calls).to be_empty
+        expect(initiative.history).to be_empty
+        expect(Legion::JSON.dump(context)).not_to include(tolerance)
+        expect(inputs.map { |packet| packet[:input][:stage] }).not_to include('verify')
+        allow(Time).to receive(:now).and_return(Time.at(131))
+      end
 
+      it 'keeps the exact plan and its checks across restart without resending the unsupported draft' do
+        request_correction
         draft[:body] = draft[:body].sub(tolerance, 'tolerancia en milímetros indicada por el proveedor.')
-        expect(complete_review).to include(status: :ready)
-        correction = inputs.select { |request| request.dig(:input, :stage) == 'plan' }.last
-        expect(correction.dig(:input, :revision_note)).to include('leave the value open')
+        expect(run_stage(actions: [])).to include(status: :drafted)
+        expect(run_stage(actions: [])).to include(status: :ready)
+        requests = inputs.map { |packet| packet[:input] }.reject { |input| input[:stage] == 'research' }
+        expect(requests.map { |row| row[:stage] }).to eq(%w[plan work work verify])
+        expect(requests.drop(1).map { |input| input[:plan] }).to eq([plan] * 3)
+        expect(requests.map { |input| input[:need] }.uniq).to eq([fact.slice(:kind, :topic, :value)])
+        expect(requests[2][:retry_note]).to include('Keep every plan check', 'leave its value open')
+        expect(Legion::JSON.dump(requests.drop(2))).not_to include(tolerance)
+        expect(inputs.last[:system]).to include('320 characters across 2 criteria', 'about 160 characters')
+        expect(read_review).to include(attempts: 4, replans: 0)
         expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
-        expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check attempt check])
+        expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+        expect(debits.map { |debit| debit[:event] }).to eq(%i[reserve finish] * 4)
+        expect(debits.map { |debit| debit[:attempt] }.uniq.size).to eq(4)
+        expect(calls).to be_empty
+      end
+
+      it 'blocks a repeated invented tolerance at the existing work limit and charges each attempt' do
+        request_correction
+        expect(run_stage(actions: [])).to include(status: :blocked)
+        expect(read_review).to include(verified: false, attempts: 3, replans: 0)
+        expect(initiative.history).to be_empty
+        expect(debits.map { |debit| debit[:event] }).to eq(%i[reserve finish] * 3)
+        expect(inputs.count { |request| request.dig(:input, :stage) == 'plan' }).to eq(1)
+        expect(inputs.map { |packet| packet[:input][:stage] }).not_to include('verify')
+        expect(work.reserve_work(now: 200)).to be_nil
+      end
+
+      it 'still checks a pending draft prepared before work validation was available' do
+        proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+        allow(proof).to receive(:draft_limit?).and_return(false)
+        expect(run_stage(actions: [])).to include(status: :planned)
+        expect(run_stage(actions: [])).to include(status: :drafted)
+        allow(proof).to receive(:draft_limit?).and_call_original
+        expect(run_stage(actions: [])).to include(status: :replan)
+        expect(read_review).to include(verified: false, replans: 1)
+        expect(initiative.history.last).to include(kind: 'check', success: false)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'retains normal replanning when the original plan already contains an unsupported limit' do
+        plan[:steps] << tolerance
+        expect(complete_review).to include(status: :replan)
+        expect(run_stage(actions: [])).to include(status: :planned)
+        revised = inputs.last[:input]
+        expect(revised[:revision_note]).to include('leave the value open')
+        expect(Legion::JSON.dump(revised)).not_to include(tolerance)
       end
 
       context 'when the need provides the exact tolerance' do
@@ -442,7 +502,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         let(:approach) { 'draft' }
 
         it 'checks the same bound on a draft' do
-          expect(complete_review).to include(status: :replan)
+          request_correction
           expect(read_review).not_to have_key(:artifact)
         end
 

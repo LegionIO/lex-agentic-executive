@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.17] - 2026-12-24
+
+### Fixed
+- Keep the original plan, criteria and user constraints when an ordinary draft introduces an unsupported numeric limit. Use the existing charged work correction and withhold the rejected draft. A repeated invalid result blocks the goal. Source and independent reviews keep their own checks.
+- Give the reviewer its total character allowance and a writing target for each criterion. Reject missing or malformed criteria before computing the target. Preserve the existing evidence requirements and review schema.
+
 ## [0.2.16] - 2026-12-24
 
 ### Fixed

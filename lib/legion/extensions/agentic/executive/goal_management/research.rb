@@ -323,6 +323,10 @@ module Legion
               checks = earlier.select do |row|
                 next unless row[:action] == 'tool' && %w[observed no_evidence].include?(row[:status])
 
+                # Only the current attempt has the passages needed for exact
+                # citations. An earlier receipt cannot replace a fresh read.
+                next if needs_documents? && row[:status] == 'observed' && row[:tool] == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
+
                 next if row[:tool] == Legion::Extensions::Agentic::Executive::SYNAPSE_REFLECTION &&
                         query_key(tool: row[:tool], question: '') != row[:query_key]
 

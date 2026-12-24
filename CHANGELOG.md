@@ -7,6 +7,7 @@
 - Match citations against returned passages, render the actual document labels and recheck source identity and revision through the host. An absent or conflicting source stops the attempt without publishing an unsupported answer or scheduling an identical replan.
 - Let the independent verifier inspect only the authorized cited excerpts after restart. Store byte ranges and digests. An explicit retry after a confirmed source change starts a fresh decision and discards the obsolete draft.
 - Accept source requirements only on explicit work requests. Recheck the document grant after each selection so a withdrawal during inference prevents the next tool call.
+- Permit an authorized replacement draft to read the same required primary passage again. Continue suppressing duplicate lookups within each attempt and ordinary repeat searches across retries.
 - Expose a bounded source receipt projection for host revalidation. Leave ordinary work and earlier snapshots compatible.
 
 ## [0.2.10] - 2026-12-23

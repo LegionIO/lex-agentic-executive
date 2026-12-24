@@ -415,6 +415,38 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(Legion::JSON.dump(context)).not_to include(evidence, draft.fetch(:source_quotes).first)
       end
 
+      it 'rereads the current primary passage for the single replan and deduplicates within that attempt' do
+        write_draft
+        accepted = verdict.dup
+        verdict.merge!(passed: false, quotes: [], reason: 'Falta un criterio de comparación.')
+        expect(run_stage(actions: [])).to include(status: :replan)
+        prepare
+        answers[knowledge][:sources] = [source.merge(id: 9, revision: '9' * 64)]
+        action = [knowledge, '¿Qué se debe registrar?']
+        expect(run_stage(actions: [action, action])).to include(status: :drafted)
+        expect(calls.size).to eq(2)
+        expect(calls.last).to eq(calls.first)
+        expect(inputs.last.dig(:input, :observation, :sources, 0, :id)).to eq(9)
+        expect(read_review[:research_turns].last).to include(attempt: 2, status: 'duplicate')
+        verdict.replace(accepted)
+        expect(run_stage(actions: [])).to include(status: :ready)
+        expect(inputs.last.dig(:input, :confirmed_sources, 0, :id)).to eq(9)
+      end
+
+      it 'requires a fresh grant and passage when the first source-backed draft is deferred' do
+        allow(Time).to receive(:now).and_return(Time.at(100))
+        prepare
+        query = [knowledge, '¿Qué se debe registrar?']
+        expect(run_stage(actions: [query, :timeout])).to include(status: :deferred, reason: :timeout)
+        expect(initiative.history).to be_empty
+        allow(Time).to receive(:now).and_return(Time.at(131))
+        access[:allowed] = false
+        expect(run_stage(actions: [query])).to include(status: :blocked, reason: :missing_evidence)
+        expect(calls.size).to eq(2)
+        expect(inputs.last[:input]).not_to have_key(:prior)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
       it 'does not treat an opinion or the wrong document as the requested evidence' do
         prepare
         answers[knowledge][:sources].first[:source_label] = 'Otro.md'

@@ -143,6 +143,13 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Runners::Goals do
         expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', initiative: { status: :deferred })
       end
 
+      it 'keeps a missing review out of tracked failures and preserves the operator reason' do
+        result = { status: :blocked, stage: 'work', reason: :missing_review }
+        allow(host).to receive(:call).and_return(initiative: result)
+        expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', initiative: result)
+        expect(runner.advance(**args)).to include(success: false, status: :blocked, initiative: result)
+      end
+
       it 'does not turn an empty preparation or stale wake into technical failure' do
         allow(host).to receive(:call).and_return(nil, { check: { status: :stale } }, { preparation: { status: :deferred } })
         expect(runner.advance(**args, task_id: 91)).to eq(success: false, status: 'task.skipped', reason: :stale)

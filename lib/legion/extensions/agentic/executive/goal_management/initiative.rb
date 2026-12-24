@@ -62,7 +62,7 @@ module Legion
             end
 
             def goals(**)
-              records = review[:goals]
+              records = projected_review[:goals]
               receipts = @context[:goal_research]
               return records unless receipts
 
@@ -85,7 +85,7 @@ module Legion
               limit = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_GOALS
               return [] unless goal_ids.is_a?(Array) && goal_ids.size.between?(1, limit)
 
-              result = review
+              result = projected_review
               goals = result[:goals].to_h { |item| [item[:id], item] }
               records = result[:snapshot][:goals].to_h { |item| [item[:id], item] }
               calls = research_calls
@@ -97,6 +97,7 @@ module Legion
 
                 saved = records.fetch(id)
                 next if saved[:redacted]
+                next goal.merge(research_turns: [], research_status: 'withheld', research_withheld: true) if goal[:review_status] == 'withheld'
 
                 revision = (yield(goal: goal.slice(:id, :need_id, :approach).transform_values(&:dup)) if block_given? && reference_review?(saved, policy))
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.project(
@@ -120,7 +121,8 @@ module Legion
 
               { status: :chosen, reason: :initiative, task: task, goal_id: goal[:id], focus: goal[:topic],
                 method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids],
-                reasons: [goal[:why]], research: goal[:research], requires_evidence: goal[:requires_evidence] }.compact
+                reasons: [goal[:why]], research: goal[:research], requires_evidence: goal[:requires_evidence],
+                requires_review: goal[:requires_review], review_status: goal[:review_status] }.compact
             end
 
             def paused?(goal:, **)
@@ -204,6 +206,9 @@ module Legion
               earlier = prior_research(plan)
               claim[:prior_research] = earlier if earlier
               claim.merge!(source_binding(goal_id: step[:goal_id])) if step[:stage] == 'verify' && step.dig(:need, :evidence_requirement)
+              if step[:stage] == 'verify' && step.dig(:need, :review_requirement)
+                claim[:confirmed_review] = review_binding(step.dig(:need, :review_requirement), earlier, research_calls[step[:goal_id]])
+              end
               claim
             end
 
@@ -220,8 +225,8 @@ module Legion
 
               step = claim.fetch(:step)
               review_goal = step[:goal_id] if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
-              response = independent_check(claim: claim, response: response) if review_goal && step[:stage] == 'verify' && response[:success] == true
-              stopped = source_stop(claim: claim, response: response)
+              response = check_verdict(claim: claim, response: response, review_goal: review_goal) if step[:stage] == 'verify'
+              stopped = source_stop(claim: claim, response: response) || review_stop(claim: claim, response: response)
               outcome = budget_outcome(response, stopped)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :finish, attempt_id: claim[:lease], outcome: outcome)
               unless limit[:allowed]
@@ -308,6 +313,36 @@ module Legion
                 return :missing_evidence unless proof.valid_spans?(spans: claim[:source_spans], sources: claim[:primary_sources])
               end
               nil
+            end
+
+            def review_stop(claim:, response:)
+              requirement = claim.dig(:request, :input, :need, :review_requirement)
+              return unless requirement
+              return :missing_review if response[:reason] == :missing_review
+              return unless response[:success] == true
+
+              case claim.dig(:step, :stage)
+              when 'work'
+                evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+                return :missing_review unless evidence.confirmed(requirement: requirement, turns: claim[:research_turns], calls: response[:research])
+              when 'verify'
+                return :missing_review unless claim[:confirmed_review]
+              end
+              nil
+            end
+
+            def check_verdict(claim:, response:, review_goal:)
+              response = independent_check(claim: claim, response: response) if review_goal && response[:success] == true
+              return response unless response[:success] == true && claim[:confirmed_review]
+
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
+              unless prompt.valid_challenge_quote?(artifact: claim.dig(:request, :input, :artifact), data: response[:data], limits: limits)
+                log.warn '[executive] action=verify_challenge status=rejected reason=invalid_citation'
+                return { success: false, reason: :invalid_output }
+              end
+
+              response.merge(data: response[:data].except(:challenge_quotes))
             end
 
             def observed_calls(claim)
@@ -402,6 +437,10 @@ module Legion
                 expected = source_binding(goal_id: step[:goal_id])
                 return :step_changed unless expected == claim.slice(:primary_sources, :source_spans)
               end
+              if step[:stage] == 'verify' && step.dig(:need, :review_requirement)
+                assessment = review_binding(step.dig(:need, :review_requirement), prior_research(plan), research_calls[step[:goal_id]])
+                return :step_changed unless claim.key?(:confirmed_review) && assessment == claim[:confirmed_review]
+              end
 
               :request_changed unless request_for(step) == claim[:request]
             end
@@ -418,9 +457,40 @@ module Legion
               value.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
             end
 
-            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil)
+            def review_binding(requirement, turns, calls)
+              policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
+              return unless policy[:enabled] && policy[:stages][:work] && policy[:tools][:plexus]
+
+              evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+              current = Array(turns).last(policy[:max_turns_per_goal]).select do |row|
+                row[:outcome] == 'drafted' && row[:question] && row[:question].size <= policy[:question_characters] &&
+                  row[:sources].size <= policy[:max_items] && row[:sources].size <= policy[:plexus_turns]
+              end
+              evidence.confirmed(requirement: requirement, turns: current, calls: calls)
+            end
+
+            def projected_review
+              facts = @knowledge.call[:facts]
+              result = review(facts: facts)
+              marked = result[:goals].select { |goal| goal[:requires_review] && (goal[:verified] || goal[:stage] == 'verify') }
+              return result if marked.empty?
+
+              calls = research_calls
+              saved = result[:snapshot][:goals].to_h { |item| [item[:id], item[:research_turns]] }
+              requirements = facts.filter_map { |fact| [fact[:id], fact[:review_requirement]] if fact.is_a?(Hash) }.to_h
+              marked.each do |goal|
+                next if !paused?(goal: goal) && review_binding(requirements[goal[:need_id]], saved[goal[:id]], calls[goal[:id]])
+
+                goal.delete(:artifact)
+                goal.delete(:review_basis)
+                goal.merge!(verified: false, review_status: 'withheld')
+              end
+              result
+            end
+
+            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, facts: @knowledge.call[:facts])
               @planner.review(
-                domain: 'general', facts: @knowledge.call[:facts], snapshot: @context[:pursuit],
+                domain: 'general', facts: facts, snapshot: @context[:pursuit],
                 constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
                 held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals])
               )

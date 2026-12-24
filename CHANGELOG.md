@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.12] - 2026-12-24
+
+### Added
+- Honor an explicit challenge to one claim on the same supported work request as any required primary sources. A current grant and a completed Plexus review of the exact claim are required before drafting.
+- Show whether the dispatches reported the same model ID. Preserve the distinction between a review, an executed check and an actual human judgment.
+
+### Fixed
+- Stop once when a required reviewer is unavailable or the research limits cannot accommodate the check. Withhold reviewed work if its required receipt or permission is missing.
+- Require independent verification to cite how the draft handles the challenge. Keep proposed checks distinct from observed outcomes when planning and reviewing a checklist.
+
 ## [0.2.11] - 2026-12-24
 
 ### Fixed

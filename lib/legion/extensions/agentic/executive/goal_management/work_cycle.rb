@@ -74,30 +74,39 @@ module Legion
               end
 
               request = request.slice(:system, :input, :schema)
-              requirement = request[:input][:need][:evidence_requirement] if request[:input][:need].is_a?(Hash)
-              sourced = requirement && %w[work verify].include?(request[:input][:stage])
+              input = request.fetch(:input)
+              need = input[:need].is_a?(Hash) ? input[:need] : {}
+              requirement = need[:evidence_requirement]
+              challenged = need[:review_requirement] && %w[work verify].include?(input[:stage])
+              sourced = requirement && %w[work verify].include?(input[:stage])
+
               return { success: false, reason: :missing_evidence } if sourced && !research
 
-              if research
-                research.gather(input: request[:input], claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
-                return { success: false, reason: :stale } unless research.current?
-                return research.failure if research.failure
-                return { success: false, reason: :missing_evidence } if requirement && !research.current_sources?(read: true)
+              failure = research_failure(input: input, claim: claim, research: research, requirement: requirement) if research
+              return failure if failure
+              return { success: false, reason: :missing_review } if challenged && !research&.confirmed_review
 
-                request = research.draft(request: request)
-              end
-
-              if sourced
-                request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_sources(
-                  request: request, sources: research.verified_sources
-                )
-              end
-
-              if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.independent_check?(claim: claim)
-                request = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.with_independent_check(request: request)
-              end
+              request = research.draft(request: request) if research
+              request = review_request(request: request, claim: claim, research: research, sourced: sourced, challenged: challenged)
               infer(request: request, research: research, requirement: requirement, ask: ask)
             end
+
+            def self.review_request(request:, claim:, research:, sourced:, challenged:)
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              request = prompt.with_sources(request: request, sources: research.verified_sources) if sourced
+              request = prompt.with_challenge(request: request, assessment: research.confirmed_review) if challenged
+              prompt.independent_check?(claim: claim) ? prompt.with_independent_check(request: request) : request
+            end
+            private_class_method :review_request
+
+            def self.research_failure(input:, claim:, research:, requirement:)
+              research.gather(input: input, claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
+              return { success: false, reason: :stale } unless research.current?
+              return research.failure if research.failure
+
+              { success: false, reason: :missing_evidence } if requirement && !research.current_sources?(read: true)
+            end
+            private_class_method :research_failure
 
             def self.infer(request:, research:, requirement:, ask:)
               log.debug { '[executive] action=inference status=starting' }
@@ -275,7 +284,7 @@ module Legion
               return unless @research && @operation && @operation[:kind] == 'initiative'
               return unless claim[:operation_id] && claim[:operation_id] == @operation[:id]
 
-              verify_sources = claim.dig(:step, :stage) == 'verify' && claim.key?(:primary_sources)
+              verify_sources = claim.dig(:step, :stage) == 'verify' && (claim.key?(:primary_sources) || claim.key?(:confirmed_review))
               return unless verify_sources || Legion::Extensions::Agentic::Executive::GoalManagement::Research.eligible?(claim: claim)
 
               # Check again after every read, including the authorization lookup

@@ -312,6 +312,16 @@ If a timeout interrupts drafting or verification calls for a replacement draft, 
 
 Before delivering work the host rechecks `source_receipts(goal_ids:)`. An empty list on a marked goal means the sources are unavailable. An explicit owner retry can replace an older verified draft only when the host confirms that the exact source batch is stale. It cannot override a hold, revive the old draft or refund the spent budget. Unmarked work keeps the existing selection policy and may finish with no tool calls.
 
+### Explicit review requests
+
+A reviewed, explicit need can carry `review_requirement` with `kind: 'independent_challenge'` and the exact proposition in `claim`. This field belongs to the same need as the requested deliverable. It does not authorize an operation. Earlier work without this field keeps its optional research behavior.
+
+The worker first obtains any required primary passages. It then offers the registered `legion-llm_plexus-deathmatch-request` operation for the exact claim, within the existing research limits. The host checks the current scope, the question, the complete transcript and both reviewer seats against the dispatches. The selected model IDs may be identical. The owner’s research review reports `same_model` when the dispatches supplied those IDs. A missing field means the model identities were unavailable.
+
+The drafting turn can use the returned challenge. The independent verifier receives the original need, the draft, the recorded assessment and any authenticated source excerpts. A pass requires an exact excerpt from the draft showing how it addresses the challenge. A review cannot establish that an external test ran, that a system recovered or that the person benefited.
+
+Use the owner’s goal and review views to distinguish a required review from an optional one. An unavailable review stops with `missing_review`. The owner can retry after restoring the grant or budget. A later opt-out or a missing required receipt withholds the reviewed artifact. The worker keeps the current deadline, turn limit and source grant checks throughout.
+
 ### Following an Executive job
 
 For ordinary goal decomposition, look for `action=gaia_llm_call` with

@@ -353,6 +353,139 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
     end
 
+    let(:challenge) { { kind: 'independent_challenge', claim: 'el color basta para distinguir las piezas' } }
+    let(:review_query) { Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.question(requirement: challenge) }
+    let(:review_text) { 'Plexus plantea una objeción. Dos piezas pueden tener el mismo color.' }
+
+    def install_review
+      seats = %w[one two]
+      dispatches = seats.each_with_index.map { |seat, i| { turn: i + 1, seat: seat, request_id: "req-#{i}", route: { model: 'model-one' } } }
+      answers[plexus].merge!(question: review_query, participants: seats, dispatches: dispatches)
+      draft[:body] = "#{draft[:body]} #{review_text}"
+      verdict[:challenge_quotes] = [review_text]
+    end
+
+    context 'when the person asks for a challenge to a specific claim' do
+      let(:fact) { super().merge(review_requirement: challenge) }
+
+      before { install_review }
+
+      def plan_and_review
+        expect(run_stage(actions: [])).to include(status: :planned)
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :drafted)
+      end
+
+      it 'asks the registered reviewer about the exact claim and binds two receipts to the draft' do
+        plan_and_review
+        selector = inputs.fetch(1)
+        expect(selector.dig(:input, :required_review)).to eq(challenge.merge(question: review_query))
+        expect(selector.dig(:schema, :properties, :action, :enum)).to eq([plexus])
+        expect(selector.dig(:schema, :properties, :question, :enum)).to eq([review_query])
+        expect(review_query).to include(challenge[:claim])
+        expect(calls).to eq([{ name: plexus, arguments: { question: review_query } }])
+        expect(inputs.last.dig(:input, :observation, :sources).size).to eq(2)
+        expect(inputs.last.dig(:input, :confirmed_review)).to eq(assessment: 'disagreement', same_model: true)
+        pending = read_review
+        expect(pending).to include(requires_review: true, verified: false)
+        expect(pending[:research_turns]).to contain_exactly(include(current_draft: true, same_model: true, assessment: 'disagreement',
+                                                                    summary: a_string_including('same model ID')))
+        expect(run_stage(actions: [[knowledge, '¿Qué demuestra la fuente?']], need: :independent_check)).to include(status: :ready)
+        expect(calls.map { |row| row[:name] }).to eq([plexus, knowledge])
+        expect(inputs.last.dig(:input, :confirmed_review)).to eq(assessment: 'disagreement', same_model: true)
+        expect(inputs.last.dig(:schema, :required)).to include('challenge_quotes')
+        expect(Legion::JSON.dump(inputs.last)).not_to include('Prefer a larger tray.')
+        expect(Legion::JSON.dump(context)).not_to include('Use separate labels.', 'model-one', 'req-0')
+        expect(read_review.dig(:artifact, :body)).to include(review_text)
+        expect(initiative.history.map { |entry| entry[:kind] }).to eq(%w[attempt check])
+      end
+
+      it 'blocks a done decision or altered question before any draft, review or vote' do
+        run_stage(actions: [])
+        expect(run_stage(actions: [['done', '']])).to include(status: :blocked, reason: :missing_review)
+        expect(calls).to be_empty
+        expect(initiative.history).to be_empty
+        expect(read_review).to include(reason: 'missing_review', verified: false)
+        expect(initiative.record_feedback(goal_id: goal_id, outcome: 'retry', token: '7' * 64)).to include(recorded: true)
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, 'Una cuestión distinta']])).to include(status: :blocked, reason: :missing_review)
+        expect(calls).to be_empty
+      end
+
+      it 'cannot infer a grant from a request when the registered operation is unavailable' do
+        answers.delete(plexus)
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :missing_review)
+        expect(inputs.size).to eq(1)
+        expect(calls).to be_empty
+        expect(read_review[:why]).to include('Plexus')
+      end
+
+      it 'withholds the draft if the live grant vanishes before the independent verifier' do
+        plan_and_review
+        answers.delete(plexus)
+        count = inputs.size
+        expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_review)
+        expect(inputs.size).to eq(count)
+        expect(read_review).not_to have_key(:artifact)
+        expect(initiative.history.map { |entry| entry[:kind] }).to eq(['attempt'])
+      end
+
+      it 'honors a reduced question budget without shortening the claim' do
+        policy[:research] = { question_characters: challenge[:claim].size - 1 }
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :missing_review)
+        expect(calls).to be_empty
+        expect(read_review[:research_turns].first[:status]).to eq('budget')
+      end
+
+      it 'requires the positive review to quote how the draft handles the challenge' do
+        plan_and_review
+        verdict[:challenge_quotes] = ['Una explicación ausente.']
+        expect(run_stage(actions: [])).to include(status: :retry)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'withholds delivered work on a Plexus opt-out or missing receipt without revising other settings' do
+        plan_and_review
+        expect(run_stage(actions: [])).to include(status: :ready)
+        policy[:research] = { tools: { knowledge: false } }
+        expect(read_review).to include(verified: true)
+        policy[:research] = { tools: { plexus: false } }
+        expect(read_review).to include(verified: false, review_status: 'withheld', research_withheld: true)
+        expect(initiative.goals.first).not_to have_key(:artifact)
+        expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(requires_review: true, review_status: 'withheld')
+        policy[:research] = {}
+        expect(read_review).to include(verified: true)
+        context.delete(:goal_research)
+        expect(read_review).to include(verified: false, review_status: 'withheld')
+      end
+
+      %i[queued wrong_question repeated_request same_seat incomplete].each do |case_name|
+        it "declines a #{case_name} response without treating it as a completed challenge" do
+          result = answers[plexus]
+          case case_name
+          when :queued then result[:status] = 'requested'
+          when :wrong_question then result[:question] = 'Something else'
+          when :repeated_request then result[:dispatches].last[:request_id] = 'req-0'
+          when :same_seat then result[:transcript].last[:producer] = 'one'
+          when :incomplete then result.delete(:dispatches)
+          end
+          run_stage(actions: [])
+          expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :missing_review)
+          expect(read_review[:research_turns].first[:sources]).to be_empty
+          expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[plan research])
+        end
+      end
+
+      it 'shows distinct model IDs and does not repeat the required review during verification' do
+        answers[plexus][:dispatches].last[:route][:model] = 'model-two'
+        plan_and_review
+        expect(read_review[:research_turns].first).to include(same_model: false, summary: a_string_including('different model IDs'))
+        expect(run_stage(actions: [])).to include(status: :ready)
+        expect(calls.size).to eq(1)
+      end
+    end
+
     context 'when the person asks for primary passages' do
       let(:requirement) { { source: 'los manuales del taller', references: ['Taller.md'], scope: 'work' } }
       let(:fact) { super().merge(evidence_requirement: requirement) }
@@ -653,6 +786,33 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
           expect(result).to include(status: :blocked, reason: :missing_evidence)
           expect(calls.map { |row| row[:name] }).to eq([knowledge])
           expect(inputs.last.dig(:input, :stage)).to eq('research')
+        end
+      end
+
+      context 'when the same work also requires an independent challenge' do
+        let(:fact) { super().merge(review_requirement: challenge) }
+
+        before { install_review }
+
+        it 'runs the primary lookup first and verifies the same review plus fresh source passages after restart' do
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :drafted)
+          expect(inputs.fetch(1).dig(:input, :available)).to eq([knowledge])
+          expect(inputs.fetch(2).dig(:input, :available)).to eq([plexus])
+          expect(inputs.last[:history].length).to eq(4)
+          expect(run_stage(actions: [])).to include(status: :ready)
+          expect(inputs.last[:input]).to include(confirmed_review:  { assessment: 'disagreement', same_model: true },
+                                                 confirmed_sources: [include(excerpt: draft[:source_quotes].first)])
+          expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+          expect(read_review).to include(requires_evidence: true, requires_review: true, verified: true)
+        end
+
+        it 'never substitutes an opinion for primary evidence or expands a one-turn budget' do
+          policy[:research] = { max_rounds: 1 }
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :blocked, reason: :missing_review)
+          expect(calls.map { |row| row[:name] }).to eq([knowledge])
+          expect(initiative.history).to be_empty
         end
       end
 

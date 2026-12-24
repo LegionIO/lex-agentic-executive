@@ -147,6 +147,11 @@ module Legion
                   return false
                 end
 
+                if fact.key?(:review_requirement)
+                  checks = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+                  return false unless fact[:source] == 'explicit' && checks.valid_requirement?(requirement: fact[:review_requirement])
+                end
+
                 supported?(fact, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
               end
 
@@ -180,6 +185,7 @@ module Legion
               def fingerprint(fact)
                 fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
                 fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]
+                fields << fact[:review_requirement].values_at(:kind, :claim) if fact[:review_requirement]
                 digest(fields)
               end
 
@@ -327,7 +333,7 @@ module Legion
 
                 fact = @facts.fetch(goal[:need_id])
                 step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
-                         need: fact.slice(:kind, :topic, :value, :evidence_requirement) }
+                         need: fact.slice(:kind, :topic, :value, :evidence_requirement, :review_requirement) }
                 preferences = prompt_preferences(fact)
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
@@ -361,12 +367,18 @@ module Legion
                 process_response(goal, event, receipt)
               end
 
+              def evidence_stop?(goal, reason)
+                return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.key?(reason)
+
+                fact = @facts.fetch(goal[:need_id])
+                reason == :missing_review ? fact.key?(:review_requirement) : fact.key?(:evidence_requirement)
+              end
+
               def process_response(goal, event, receipt)
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
-                if event[:evidence_stop] && @facts.fetch(goal[:need_id])[:evidence_requirement] &&
-                   Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.key?(event[:evidence_stop])
+                if evidence_stop?(goal, event[:evidence_stop])
                   goal[:evidence_stop] = event[:evidence_stop].to_s
                   goal[:failures] += 1
                   goal.delete(:independent_review)
@@ -510,7 +522,9 @@ module Legion
                 result = goal.slice(:id, :need_id, :approach, :status, :stage, :attempts, :revision, :replans, :evidence_ids, :outcome)
                 result.merge!(explain(goal, outcomes))
                 result[:requires_evidence] = true if fact[:evidence_requirement]
+                result[:requires_review] = true if fact[:review_requirement]
                 if goal[:evidence_stop]
+                  result[:reason] = :missing_review if goal[:evidence_stop] == 'missing_review'
                   result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)
                 end
                 result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,

@@ -13,6 +13,10 @@ module Legion
 
               COMPACT = /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}]/
 
+              def keywords(text:, **)
+                terms([text], Legion::Extensions::Agentic::Executive::GROUNDING_WORDS)
+              end
+
               # A plan and its product can use different languages. Ask the
               # reviewer to identify each check explicitly when a direct
               # word match cannot carry the entire verification.
@@ -44,7 +48,10 @@ module Legion
                 body = request.dig(:input, :artifact, :body)
                 # Existing clients can still submit ordinary excerpts. Their
                 # original reason must stand on its own through every old gate.
-                return data if rows.all?(String) && in_order?(rows, body)
+                # A legacy layout quotation can cover the full document with
+                # later details inside it. Check their start order, then let
+                # the original verifier validate the unchanged response.
+                return data if rows.all?(String) && in_order?(rows, body, nested: true)
                 return unless data[:reason] == ''
 
                 criteria = request.dig(:input, :plan, :criteria)
@@ -74,7 +81,7 @@ module Legion
                   fields.dig(:reason, :maxLength).is_a?(Integer)
               end
 
-              def in_order?(quotes, body)
+              def in_order?(quotes, body, nested: false)
                 offset = 0
                 quotes.all? do |quote|
                   next false unless quote.valid_encoding?
@@ -82,7 +89,7 @@ module Legion
                   start = body.index(quote, offset)
                   next false unless start
 
-                  offset = start + quote.length
+                  offset = nested ? start : start + quote.length
                 end
               end
 

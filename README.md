@@ -366,6 +366,10 @@ The drafting turn can use the returned challenge. The independent verifier recei
 
 The host renders the assessment and model information on a separate line such as `[Plexus · disagreement · same model ID]`. The line comes from the authorized review receipt on each read. It stays outside the verifier’s quote collection and counts toward the original delivery budget. Competing Plexus verdict labels and forged footers stop the draft with `invalid_review`. A plain reference to Plexus as the subject of the work remains valid.
 
+If the same work requires current primary sources, Executive includes approved excerpts in the question shared by both Plexus reviewers. It uses the existing claim and access checks, without granting another lookup. The entire question must fit `question_characters`. A long document can contribute a complete passage selected around terms from the claim. When a required source cannot fit, the attempt stops before dispatching a bare challenge.
+
+The writer sees the recorded votes as opinions. Only a passage or complete sentence that matches the supplied material and the corresponding reviewer’s answer can be presented as a quotation. Other positions have unresolved support. The host checks the full question returned by Plexus and retains the original claim question with the source references in the owner’s review.
+
 If an earlier ready draft contains a competing label, the owner sees `review_status: withheld` and the draft cannot earn a new vote. An explicit retry can retire that invalid presentation while its permissions are still current. A document-backed draft also requires the host to reconfirm the identical source batch. Read-only inspection never starts another attempt.
 
 Use the owner’s goal and review views to distinguish a required review from an optional one. An unavailable review stops with `missing_review`. The owner can retry after restoring the grant or budget. A later opt-out or a missing required receipt withholds the reviewed artifact. The worker keeps the current deadline, turn limit and source grant checks throughout.

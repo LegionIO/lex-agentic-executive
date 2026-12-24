@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.20] - 2026-12-24
+
+### Fixed
+- Share currently authorized document passages with both Plexus reviewers on requested source-backed challenges. Keep the claim, document grants and existing question limit. Withhold unsupported reviewer examples from the writer and distinguish a quoted passage from an unresolved opinion.
+- Accept an earlier layout review when a full-product quotation contains the ordered detail excerpts. Require distinct, ordered evidence for indexed reviews and preserve the original checks for relevance and exact text.
+
 ## [0.2.19] - 2026-12-24
 
 ### Fixed

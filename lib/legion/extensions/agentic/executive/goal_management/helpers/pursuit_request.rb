@@ -55,6 +55,8 @@ module Legion
                 Evaluate the requested document, including how its proposed checks would confirm or refute
                 the claim. Never require evidence that a proposed test ran merely to approve a checklist.
                 A review is an opinion. It cannot establish execution, recovery, permission or human approval.
+                The host adds the verdict separately. Do not ask the writer for a reviewer label, a separate
+                verdict section or invented metadata. A gap in supplied excerpts is not proof of behavior.
                 Keep each field compact and complete. Finish every sentence before its length limit.
               TEXT
               CHECKLIST_SCOPE = <<~TEXT
@@ -338,6 +340,11 @@ module Legion
                   is true. Two reviewers may share a model. Do not infer that their models are independent.
                   The host supplies the Plexus verdict and model information separately. Keep the title
                   and body free of reviewer attribution or verdict labels. Explain only the practical consequence.
+                TEXT
+                instructions += <<~TEXT if input.dig(:need, :evidence_requirement)
+                  Use the actual primary excerpts. The peer positions are opinions. Agreement alone cannot
+                  settle the claim. Where the documents are silent, leave the point open. State which
+                  direct observation would resolve it. Never invent an implementation or unrelated analogy.
                 TEXT
                 system = "#{request[:system]}\n#{instructions}"
                 if Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.item_work?(need: input[:need])

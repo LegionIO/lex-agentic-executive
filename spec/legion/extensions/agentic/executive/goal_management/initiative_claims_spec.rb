@@ -332,7 +332,9 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
                   { tools: answers.keys.map { |tool| { name: tool } } }
                 else
                   calls << packet[:params]
-                  { content: [{ type: 'text', text: Legion::JSON.dump(answers.fetch(packet[:params][:name])) }] }
+                  reply = answers.fetch(packet[:params][:name])
+                  reply = reply.merge(question: packet.dig(:params, :arguments, :question)) if reply[:question] == :echo
+                  { content: [{ type: 'text', text: Legion::JSON.dump(reply) }] }
                 end
         Legion::JSON.dump({ jsonrpc: '2.0', id: packet[:id], result: reply })
       end
@@ -552,6 +554,50 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(inputs.last[:system]).to include('leave it open', 'possible causes conditional')
         expect(read_review).not_to have_key(:artifact)
         expect(initiative.history.last).to include(kind: 'check', success: false)
+      end
+
+      context 'with a whole-layout quotation and details inside it' do
+        let(:fact) { super().merge(topic: '試し刷りの条件', value: '和紙の名前と湿り具合を記録したい。') }
+        let(:plan) do
+          { objective: '試し刷りの条件を記録する。', benefit: '次回も同じ条件で作業できる。',
+            steps: ['和紙の名前を記入する。', '湿り具合を選択する。'],
+            criteria: ['番号とチェック欄の付いた短い二行に収める。', '和紙の名前を書き込める空欄がある。', '湿り具合の選択肢に間隔がある。'] }
+        end
+        let(:lines) { ['1. □ 刷る前に和紙の名前を書く　＿＿＿＿＿＿', '2. □ 湿り具合に丸を付ける　弱　　中　　強'] }
+        let(:draft) { { title: '試し刷りの条件チェック', body: lines.join("\n") } }
+        let(:verdict) do
+          { passed: true, quotes: [draft[:body], *lines],
+            reason: '番号とチェック欄が付いた短い二行で構成されている。和紙の名前を記入する空欄があり、湿り具合の選択肢にも間隔がある。' }
+        end
+
+        it 'retains a grounded plain-text review unchanged through restart' do
+          expect(complete_review).to include(status: :ready)
+          expect(inputs.last.dig(:input, :criterion_ids)).to eq(%w[c1 c2 c3])
+          expect(context.dig(:pursuit, :goals, 0, :review)).to eq(verdict)
+          expect(read_review).to include(verified: true)
+        end
+
+        it 'keeps the stricter nonoverlap rule for a newly indexed review' do
+          rows = verdict[:quotes].each_with_index.map do |quote, index|
+            { id: "c#{index + 1}", criterion: plan[:criteria][index], quote: quote,
+              reason: '和紙の名前と湿り具合を記録している。' }
+          end
+          verdict.replace(passed: true, reason: '', quotes: rows)
+          expect(complete_review).to include(status: :retry)
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        it 'still refuses reversed details' do
+          verdict[:quotes].reverse!
+          expect(complete_review).to include(status: :retry)
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        it 'does not rescue a layout claim unrelated to the verdict' do
+          verdict[:reason] = 'The route has several large mountain summits.'
+          expect(complete_review).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+        end
       end
 
       context 'with a governing reference supplied for this need' do
@@ -791,7 +837,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     def install_review
       seats = %w[one two]
       dispatches = seats.each_with_index.map { |seat, i| { turn: i + 1, seat: seat, request_id: "req-#{i}", route: { model: 'model-one' } } }
-      answers[plexus].merge!(question: review_query, participants: seats, dispatches: dispatches)
+      answers[plexus].merge!(question: :echo, participants: seats, dispatches: dispatches)
       draft[:body] = "#{draft[:body]} #{review_text}"
       verdict[:challenge_quotes] = [review_text]
     end
@@ -1518,11 +1564,43 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
           expect(inputs.fetch(1).dig(:input, :available)).to eq([knowledge])
           expect(inputs.fetch(2).dig(:input, :available)).to eq([plexus])
           expect(inputs.last[:history].length).to eq(4)
+          question = calls.last.dig(:arguments, :question)
+          expect(question).to start_with(review_query)
+          expect(question).to include(evidence, 'Taller.md')
+          expect(question).not_to include('/local/')
+          expect(inputs.last.dig(:input, :observation)).to include(peer_support: 'unresolved')
+          expect(Legion::JSON.dump(inputs.last)).not_to include('Prefer a larger tray.', 'Use separate labels.')
           expect(run_stage(actions: [])).to include(status: :ready)
           expect(inputs.last[:input]).to include(confirmed_review:  { assessment: 'disagreement', same_model: true },
                                                  confirmed_sources: [include(excerpt: draft[:source_quotes].first)])
           expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
           expect(read_review).to include(requires_evidence: true, requires_review: true, verified: true)
+        end
+
+        it 'does not credit a stale answer to the bare claim' do
+          answers[plexus][:question] = review_query
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :blocked, reason: :missing_review)
+          expect(inputs.last[:input][:stage]).to eq('research')
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        it 'stops before dispatch if the current source cannot fit' do
+          policy[:research] = { question_characters: review_query.length }
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :blocked, reason: :missing_review)
+          expect(calls.map { |row| row[:name] }).to eq([knowledge])
+        end
+
+        context 'when the reviewer loses access during selection' do
+          let(:on_choice) { ->(request) { access[:allowed] = false if request.dig(:input, :required_review) } }
+
+          it 'does not pass withdrawn details to the reviewer' do
+            prepare
+            result = run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])
+            expect(result).to include(status: :blocked, reason: :missing_evidence)
+            expect(calls.map { |row| row[:name] }).to eq([knowledge])
+          end
         end
 
         it 'requires current primary source authorization to replace a legacy contradictory result' do
@@ -1570,6 +1648,7 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
             expect(inputs.last[:schema][:required]).to match_array(%w[title items])
             expect(inputs.last[:system]).to include('Keep the review separate from the evidence')
             expect(inputs.last[:input][:confirmed_review]).to include(assessment: 'disagreement')
+            expect(calls.last.dig(:arguments, :question)).to include(evidence, passage, *requirement[:references])
             expect(run_stage(actions: [])).to include(status: :ready)
             expect(inputs.last[:schema][:required]).to include('challenge_quotes', 'deliverable_quotes', 'item_reviews')
             expect(inputs.last.dig(:schema, :properties, :item_reviews, :items)).to include(additionalProperties: false)

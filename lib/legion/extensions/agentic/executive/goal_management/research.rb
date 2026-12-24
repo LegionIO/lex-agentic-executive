@@ -5,6 +5,7 @@ require 'securerandom'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/research_evidence'
 require 'legion/extensions/agentic/executive/goal_management/helpers/research_review'
+require 'legion/extensions/agentic/executive/goal_management/helpers/review_passages'
 require 'legion/json/helper'
 require 'legion/logging/helper'
 
@@ -143,6 +144,7 @@ module Legion
 
             def gather(input:, claim: {}, technical_question: nil, technical_target: nil, **)
               @phase = input.fetch(:stage, 'work')
+              @review_packet = nil
               @deadline = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) + @policy[:max_elapsed_seconds]
               return unless prepare_sources(input: input, claim: claim)
 
@@ -334,6 +336,15 @@ module Legion
               !@failure && !(@review && @phase == 'work' && @confirmed_review) && @remaining.positive?
             end
 
+            def prepare_review
+              return true unless @requirement && challenge_due?
+
+              @review_packet = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ReviewPassages.packet(
+                question: @review_question, claim: @review.fetch(:claim), documents: @documents, limit: @policy[:question_characters]
+              )
+              @review_packet && question?(text: @review_packet[:question]) && time_left?
+            end
+
             def choices_for(round)
               choices = permitted_names
               return unless granted?(names: choices)
@@ -344,6 +355,7 @@ module Legion
                 return stop(status: 'budget') unless question?(text: @review_question)
 
                 choices &= [Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW]
+                return stop(status: 'budget') if choices.any? && !prepare_review
               end
               return stop(status: 'unavailable') if choices.empty?
 
@@ -517,19 +529,23 @@ module Legion
               log.debug { "[executive] action=research_turn stage=#{@phase} round=#{@turns.length} status=#{status} duration_ms=#{elapsed}" }
             end
 
-            def collect_evidence(tool:, result:)
+            def collect_evidence(tool:, result:, question:)
               rows = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.collect(
                 tool: tool, result: result, limits: @policy, remaining: @remaining, target: @technical_target, requirement: @requirement
               )
               if challenge_due? && tool == Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW
                 review = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
-                unless rows.any? && review.answered?(result: result, question: @review_question)
+                unless rows.any? && review.answered?(result: result, question: question)
                   @failure = { success: false, reason: :missing_review }
                   rows = []
                 end
               end
               rows = collect_documents(rows, result: result) if @requirement && tool == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
               rows
+            end
+
+            def review_packet_for(tool:)
+              @review_packet if tool == Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW && challenge_due?
             end
 
             def observe(tool:, question:)
@@ -539,8 +555,10 @@ module Legion
               @asked[key] = review_question(question)
               @used |= [tool]
               log.info "[executive] action=tool_call operation_id=#{@operation_id} tool=#{tool} id=#{id}"
-              result = request_evidence(id: id, tool: tool, question: question)
-              rows = collect_evidence(tool: tool, result: result)
+              packet = review_packet_for(tool: tool)
+              dispatched = packet ? packet.fetch(:question) : question
+              result = request_evidence(id: id, tool: tool, question: dispatched)
+              rows = collect_evidence(tool: tool, result: result, question: dispatched)
               @remaining -= rows.sum { |row| json_dump(row).bytesize }
               sources = rows.map { |row| row.slice(:id, :digest) }
               @references << { id: id, tool: tool, sources: sources } if rows.any?
@@ -552,7 +570,20 @@ module Legion
               log.info "[executive] action=tool_observation tool=#{tool} id=#{id} observations=#{rows.size} duration_ms=#{elapsed}"
               observation = { id: id, tool: tool, status: rows.empty? ? 'no_evidence' : 'observed', sources: rows }
               observation[:reason] = details[:status] if rows.empty?
-              observation
+              return observation unless packet && rows.any?
+
+              reviewed_observation(observation, result, packet)
+            end
+
+            # Keep real dispatch references, but an unsupported model example
+            # cannot be forwarded to the product as a factual observation.
+            def reviewed_observation(observation, result, packet)
+              positions = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ReviewPassages.positions(
+                result: result, passages: packet.fetch(:passages)
+              )
+              quoted = positions.any? && positions.all? { |entry| entry[:support] == 'quoted' }
+              references = observation[:sources].map { |row| row.except(:content) }
+              observation.merge(sources: references, peer_positions: positions, peer_support: quoted ? 'quoted' : 'unresolved')
             end
 
             def collect_documents(rows, result:)

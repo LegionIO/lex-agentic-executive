@@ -71,6 +71,7 @@ module Legion
                 @held_ids = held_ids
                 @review_goal = options[:review_goal]
                 @stale_goal_id = options[:stale_goal_id]
+                @confirmed_goal_id = options[:confirmed_goal_id]
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
                 @changed = reconcile
@@ -475,8 +476,26 @@ module Legion
                 :drafted
               end
 
+              def unsupported_details?(goal)
+                return false unless goal[:draft]
+
+                fact = @facts.fetch(goal[:need_id])
+                return false unless fact.dig(:deliverable_requirement, :format) == 'checklist'
+                return @confirmed_goal_id != goal[:id] if fact[:evidence_requirement]
+
+                !Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.supported?(need: fact, artifact: goal[:draft])
+              end
+
+              # Do not invalidate a legacy seal or trigger another job on read.
+              # A required primary receipt is checked separately by the host.
+              def withheld_details?(goal)
+                goal[:seal] && !@facts.fetch(goal[:need_id])[:evidence_requirement] && unsupported_details?(goal)
+              end
+
               def assessed(goal, data, receipt)
-                valid = verified?(plan: goal[:plan], artifact: goal[:draft], verdict: data) && grounded?(goal, data)
+                unsupported = data[:passed] && unsupported_details?(goal)
+                log.info '[executive] action=verify_checklist status=rejected reason=unsupported_details' if unsupported
+                valid = !unsupported && verified?(plan: goal[:plan], artifact: goal[:draft], verdict: data) && grounded?(goal, data)
                 record_grade(goal, 'check', valid, receipt)
                 if valid
                   goal[:status] = 'ready'
@@ -489,6 +508,7 @@ module Legion
                 return block(goal) if goal[:replans].positive?
 
                 goal[:note] = data[:passed] ? Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest::CITATION_GUIDANCE : data[:reason]
+                goal[:note] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::REVISION if unsupported
                 goal.delete(:draft)
                 goal.delete(:plan)
                 goal[:replans] += 1
@@ -508,7 +528,7 @@ module Legion
                   @changed = true
                   return outcome.to_sym
                 end
-                return :stale_event if goal[:stage] == 'closed' || (goal[:status] != 'ready' && outcome != 'resolved')
+                return :stale_event unless accepts_feedback?(goal, outcome)
 
                 acknowledge(goal, receipt)
                 record_grade(goal, 'benefit', outcome == 'helpful', receipt) unless outcome == 'resolved'
@@ -521,11 +541,18 @@ module Legion
                 outcome.to_sym
               end
 
+              def accepts_feedback?(goal, outcome)
+                return false if goal[:stage] == 'closed' || (goal[:status] != 'ready' && outcome != 'resolved')
+
+                !%w[helpful unhelpful].include?(outcome) || !unsupported_details?(goal)
+              end
+
               # The host still owns the spent budget. A fresh Self choice
               # must precede any further work and receives a new goal ID.
               def retry_work(goal)
                 fact = @facts.fetch(goal[:need_id])
-                stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && (fact[:evidence_requirement] || fact[:review_requirement])
+                replaceable = fact[:evidence_requirement] || fact[:review_requirement] || withheld_details?(goal)
+                stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && !held?(goal) && replaceable
                 return :stale_event unless goal[:status] == 'blocked' || stale
 
                 @state[:goals].delete(goal)
@@ -559,7 +586,11 @@ module Legion
                               objective: plan[:objective] || "Prepare a private #{goal[:approach].tr('_', ' ')} for #{fact[:topic]}.",
                               benefit: plan[:benefit] || fact[:value])
                 result.merge!(plan.slice(:steps, :criteria))
-                if goal[:seal]
+                if withheld_details?(goal)
+                  result.merge!(verified: false, review_status: 'withheld', reason: 'unsupported_details')
+                  result[:next_action] = 'retry' if goal[:status] == 'ready' && !held?(goal)
+                  result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::REVISION
+                elsif goal[:seal]
                   result[:artifact] = goal[:draft].merge(evidence_ids: goal[:evidence_ids])
                   result[:review_basis] = 'model_and_text_checks'
                 end

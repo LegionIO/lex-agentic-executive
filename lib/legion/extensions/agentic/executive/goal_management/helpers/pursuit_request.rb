@@ -62,14 +62,21 @@ module Legion
               INDEPENDENT_CHECK = {
                 WORK   => <<~TEXT,
                   Include a concrete independent check for the same result using another source or method.
+                  Keep it conditional so the proposal remains useful if ordinary verification returns.
+                  Use the form “If the usual check is unavailable → proposed alternative” on one line.
+                  Use the language of the need. Keep the arrow between the condition and the check.
+                  Adapt both parts to this task and keep the requested product and citation format.
                   State what would confirm or contradict the result. Describe a proposed check only.
                   Do not claim it ran, report a permanent loss, name a peer or infer a personal preference.
                 TEXT
                 VERIFY => <<~TEXT
                   Require an independent way to check the result using another source or method.
-                  Fail if it is missing, lacks an observable test, or claims the check already ran.
-                  On a pass, include one distinct exact excerpt from the body in alternative_quotes
-                  identifying this proposed check. Do not shorten or extend a criterion quote to supply this excerpt.
+                  Fail if it is missing, mandatory, lacks an observable test, or claims the check already ran.
+                  Reject a condition that does not describe when the usual check is unavailable.
+                  If the draft lacks the conditional line, return a failed review with a revision reason
+                  and empty quote arrays. Never supply missing text yourself.
+                  On a pass, quote the entire conditional check in alternative_quotes, including its → separator.
+                  Do not shorten or extend a criterion quote to supply this excerpt.
                   On a failure, set alternative_quotes to an empty array.
                 TEXT
               }.freeze
@@ -187,6 +194,8 @@ module Legion
 
                 # This fixed correction is written by Executive, outside the
                 # model's review-reason allowance.
+                return true if note == Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::REVISION
+
                 !note || note == CITATION_GUIDANCE || model_text?(value: note, minimum: 8, maximum: limits[:detail_characters])
               end
 
@@ -300,9 +309,22 @@ module Legion
                 rule = schema(stage: VERIFY, limits: limits).dig(:properties, :quotes)
                 return false unless valid_field?(value: excerpt, rule: rule[:items]) && valid_field?(value: data[:quotes], rule: rule)
                 return false unless artifact.fetch(:body).include?(excerpt)
+                return false unless conditional_check?(excerpt: excerpt, criteria: data[:quotes])
 
                 data[:quotes].none? { |text| text.include?(excerpt.strip) || excerpt.include?(text.strip) }
               end
+
+              # The trigger can expire before a saved proposal is requested.
+              # Keep the condition with the reviewed step in the actual body.
+              def conditional_check?(excerpt:, criteria:, **)
+                return false if excerpt.match?(/\R/) || excerpt.count('→') != 1
+
+                condition, check = excerpt.split('→', -1).map(&:strip)
+                return false unless [condition, check].all? { |part| part.match?(/[[:alnum:]]/) }
+
+                condition != check && criteria.none? { |text| text.include?(check) }
+              end
+              private_class_method :conditional_check?
 
               def delivery(limits:, **)
                 fields = schema(stage: WORK, limits: limits)[:properties]

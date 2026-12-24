@@ -137,7 +137,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
 
   describe 'an independent check requested by the current host' do
     let(:cycle) { Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle }
-    let(:check) { 'Compara el color con una segunda muestra antes de aprobarlo.' }
+    let(:check) { 'Si falta el control habitual → compara el color con otra muestra de la misma cocción.' }
     let(:revised) { draft.merge(body: "#{draft[:body]} #{check}") }
     let(:requests) { [] }
 
@@ -176,6 +176,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       expect(initiative.goals.first[:artifact]).to include(body: revised[:body])
       expect(initiative.reconcile![:history].map { |entry| entry[:kind] }).to eq(%w[attempt check])
       expect(Legion::JSON.dump(context)).not_to include('alternative_quotes', 'verify_alternative')
+    end
+
+    context 'when an unconditional step was added for a temporary loss' do
+      let(:check) { 'Compara el color con una segunda muestra antes de aprobarlo.' }
+
+      it 'keeps the need and the pending review without releasing the step' do
+        claim = submit_marked_draft
+        reply = answer(claim, verdict.merge(alternative_quotes: [check]))
+        expect(work.finish_work(claim: claim, now: 105, response: reply)).to include(status: :retry)
+        expect(initiative.goals.first).to include(verified: false, evidence_ids: fact[:evidence_ids])
+        expect(initiative.goals.first).not_to have_key(:artifact)
+        expect(context[:pursuit][:goals].first).to include(independent_review: true)
+      end
     end
 
     it 'withholds a passing review that lacks a distinct exact citation, including direct completions' do
@@ -353,6 +366,15 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
     end
 
+    def direct_rating(outcome)
+      scope = store.digest(parts: ['project', state[:generation], state[:owner], context[:key]])
+      event = { stage: 'feedback', goal_id: goal_id, id: 'direct-vote', source: 'human', outcome: outcome, confirmed_details: true }
+      Legion::Extensions::Agentic::Executive::GoalManagement.pursue(
+        agent_id: store.agent_id, identity: state[:owner], generation: scope, snapshot: context[:pursuit],
+        facts: facts, event: event, confirmed_goal_id: goal_id
+      )
+    end
+
     let(:product) { { format: 'checklist', criteria: ['Identificar las muestras', 'Comparar los colores'] } }
     let(:checklist) do
       { title:           'Ficha de esmaltes',
@@ -386,6 +408,65 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(deliverable: 'checklist', method: 'checklist')
         expect(context[:preferences]).to be_empty
         expect(Legion::JSON.dump(context[:pursuit])).not_to include(*product[:criteria])
+      end
+
+      it 'replans once when a reviewer endorses a proposed threshold absent from the actual need' do
+        draft[:pass_conditions][-1] = "#{draft[:pass_conditions].last} El cambio tarda como máximo 37 minutos."
+        plan[:steps] << 'Completar el cambio en 37 minutos.'
+        prepare_checklist
+        expect(run_stage(actions: [])).to include(status: :replan)
+        expect(read_review).not_to have_key(:artifact)
+        expect(initiative.history.last).to include(kind: 'check', success: false)
+        expect(inputs.count { |request| request.dig(:input, :stage) == 'verify' }).to eq(1)
+        expect(calls).to be_empty
+
+        prepare_checklist
+        correction = inputs.reverse.find { |request| request.dig(:input, :stage) == 'plan' }
+        expect(correction.dig(:input, :revision_note)).to include('Omit unsupported details')
+        expect(run_stage(actions: [])).to include(status: :blocked)
+        expect(read_review).to include(verified: false, replans: 1)
+        expect(initiative.history.filter_map { |row| row[:kind] if row[:success] }).to be_empty
+      end
+
+      it 'can replace an invented machine detail with an observable relationship on the next attempt' do
+        original = draft[:checks].last
+        draft[:checks][-1] = "#{original} Consulta `https://example.invalid/controls`."
+        prepare_checklist
+        expect(run_stage(actions: [])).to include(status: :replan)
+        draft[:checks][-1] = original
+        prepare_checklist
+        expect(run_stage(actions: [])).to include(status: :ready)
+        expect(read_review.dig(:artifact, :body)).to include(original)
+        expect(read_review.dig(:artifact, :body)).not_to include('example.invalid')
+        expect(initiative.history.select { |row| row[:kind] == 'check' }.map { |row| row[:success] }).to eq([false, true])
+      end
+
+      it 'withholds an old unsupported draft and its check across reads until one deliberate retry' do
+        guard = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+        # Admit a legacy pass under the old format-only contract.
+        allow(guard).to receive(:supported?).and_return(true)
+        draft[:checks][-1] = "#{draft[:checks].last} Consulta el registro esmaltes.sync."
+        prepare_checklist
+        expect(run_stage(actions: [])).to include(status: :ready)
+        id = goal_id
+        allow(guard).to receive(:supported?).and_call_original
+        before = Legion::JSON.dump(context)
+        expect(read_review).to include(verified: false, review_status: 'withheld', reason: 'unsupported_details', next_action: 'retry')
+        expect(read_review).not_to have_key(:artifact)
+        expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(next_action: :retry)
+        expect(initiative.history).to be_empty
+        %w[helpful unhelpful].each do |vote|
+          expect(direct_rating(vote)).to include(changed: false, reason: :stale_event)
+          expect(initiative.record_feedback(goal_id: id, outcome: vote, token: vote)).to include(recorded: false, reason: :unsupported_details)
+        end
+        expect(Legion::JSON.dump(context)).to eq(before)
+        context[:pending_removals] = [fact[:id]]
+        expect(initiative.record_feedback(goal_id: id, outcome: 'retry', token: 'paused')).to include(recorded: false)
+        context.delete(:pending_removals)
+        expect(initiative.record_feedback(goal_id: id, outcome: 'retry', token: 'replace')).to include(recorded: true, review_retry: true)
+        expect(initiative.goals.first).to include(stage: 'plan', status: 'active')
+        expect(initiative.goals.first[:id]).not_to eq(id)
+        expect(initiative.record_feedback(goal_id: id, outcome: 'retry', token: 'again')).to include(recorded: false)
       end
 
       it 'blocks a comparison essay even if it describes the same experiment' do
@@ -755,6 +836,91 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       def write_draft
         prepare
         expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :drafted)
+      end
+
+      context 'with a checklist requiring evidence for each item' do
+        let(:requirement) { super().merge(scope: 'item') }
+        let(:fact) { super().merge(deliverable_requirement: product) }
+        let(:evidence) { 'La etiqueta se seca en 12 minutos. Comparar el color al cabo de 25 minutos.' }
+        let(:draft) do
+          checklist.merge(source_quotes:   ['La etiqueta se seca en 12 minutos.', 'Comparar el color al cabo de 25 minutos.'],
+                          pass_conditions: ['La etiqueta se seca en 12 minutos.', 'El color se compara al cabo de 25 minutos.'])
+        end
+        let(:verdict) { super().merge(deliverable_quotes: draft[:pass_conditions].dup) }
+
+        it 'accepts details from the matching live passage without retaining an extra copy' do
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          expect(read_review).to include(verified: true, requires_evidence: true)
+          expect(read_review.dig(:artifact, :body)).to include('25 minutos.', 'Taller.md')
+          expect(Legion::JSON.dump(context)).not_to include('Comparar el color al cabo de 25 minutos.', 'confirmed_details')
+          expect(calls.size).to eq(1)
+        end
+
+        it 'gives the host an isolated check of the exact scoped spans on a cold read' do
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          before = Legion::JSON.dump(context)
+          captured = []
+          receipts = initiative.source_receipts(goal_ids: [goal_id, 'f' * 64]) { |**data| captured << data }
+          expect(captured).to contain_exactly(include(goal_id: goal_id, spans: be_an(Array)))
+          verify = captured.first[:verify]
+          expect(verify.call(texts: draft[:source_quotes])).to be(true)
+          expect(verify.call(texts: draft[:source_quotes].reverse)).to be_nil
+          expect(verify.call(texts: [])).to be_nil
+          expect(verify.call(texts: nil)).to be_nil
+          expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(receipts)
+          captured.first[:spans].first[:length] += 1
+          receipts[goal_id].first[:id] = 42
+          expect(verify.call(texts: draft[:source_quotes])).to be(true)
+          expect(Legion::JSON.dump(context)).to eq(before)
+          context[:pending_removals] = [goal_id]
+          expect(initiative.source_receipts(goal_ids: [goal_id]) { raise 'held' }).to eq(goal_id => [])
+        end
+
+        it 'accepts a grade only for a current owner confirmation of the same batch' do
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          receipts = initiative.source_receipts(goal_ids: [goal_id]).fetch(goal_id)
+          expect(direct_rating('helpful')).to include(changed: false, reason: :stale_event)
+          altered = receipts.map { |row| row.merge(revision: '9' * 64) }
+          [nil, [], altered].each do |candidate|
+            response = initiative.record_feedback(goal_id: goal_id, outcome: 'unhelpful', token: 'rejected', current_sources: candidate)
+            expect(response).to include(recorded: false, reason: :missing_evidence)
+          end
+          expect(initiative.record_feedback(goal_id: goal_id, outcome: 'helpful', token: 'measured', current_sources: receipts)).to include(recorded: true)
+        end
+
+        it 'lets the host replace an unsupported legacy checklist only on the same active batch' do
+          proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
+          allow(proof).to receive(:supported?).and_return(true)
+          draft[:source_quotes].reverse!
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :ready)
+          allow(proof).to receive(:supported?).and_call_original
+          old = goal_id
+          checked = nil
+          batch = initiative.source_receipts(goal_ids: [old]) { |verify:, **| checked = verify.call(texts: draft[:source_quotes]) }.fetch(old)
+          expect(checked).to be(false)
+          denied = initiative.record_feedback(goal_id: old, outcome: 'helpful', token: 'unsupported', unsupported_sources: batch)
+          expect(denied).to include(recorded: false, reason: :unsupported_details)
+          altered = batch.map { |row| row.merge(revision: '9' * 64) }
+          [nil, [], altered].each do |candidate|
+            response = initiative.record_feedback(goal_id: old, outcome: 'retry', token: 'invalid', unsupported_sources: candidate)
+            expect(response[:recorded]).to be(false)
+          end
+          expect(initiative.record_feedback(goal_id: old, outcome: 'retry', token: 'new', unsupported_sources: batch)).to include(recorded: true, review_retry: true)
+          expect(initiative.goals.first).to include(stage: 'plan', verified: false)
+          expect(initiative.goals.first[:id]).not_to eq(old)
+        end
+
+        it 'rejects a real excerpt from a different row even if every source ID is correct' do
+          draft[:source_quotes].reverse!
+          write_draft
+          expect(run_stage(actions: [])).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+          expect(initiative.history.last).to include(kind: 'check', success: false)
+        end
       end
 
       it 'binds the lookup to the labels and verifies fresh evidence again after restart' do

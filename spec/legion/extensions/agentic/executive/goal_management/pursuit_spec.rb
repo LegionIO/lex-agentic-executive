@@ -744,7 +744,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
 
   describe 'grounding and disclosure' do
     it 'enforces a retained independent review in standalone requests, receipts and restored snapshots' do
-      check = 'Compara el color con una segunda muestra antes de aprobarlo.'
+      check = 'Si falta el control habitual → compara el color con otra muestra de la misma cocción.'
       pending = step(current: planned, data: artifact.merge(body: "#{artifact[:body]} #{check}"))
       pending[:snapshot][:goals].first[:independent_review] = true
       current = run_review(current: pending)

@@ -311,6 +311,10 @@ A reviewed explicit need can carry `deliverable_requirement` with a `format` and
 
 The model proposes the paired items. The host validates their lengths and counts, renders each pair, then adds any required source references. The existing response keeps `title` and `body`. When explicit conditions are present, a successful review must cite distinct, ordered excerpts of that body covering them. A proposed test is not evidence that anyone ran it. Document citations and an independent challenge have their own checks on the same draft.
 
+For an explicitly requested checklist, the verifier checks each action and its pass condition against the reviewed need, explicit requirements and any authenticated passages. Executive checks literal code, addresses, identifiers and numeric pass conditions separately. Each item can use its own cited passage or the passages approved for the whole document. A generated plan, a reviewer opinion or a lookup question cannot supply a missing fact. The verifier still judges the meaning of prose, including whether a cited bound applies in the stated direction.
+
+When a concrete value is unknown, the checklist can identify the configured value to inspect and the observable result that would satisfy the check. A failed grounding check uses the existing single replan. Repeated failure blocks release. A read of an earlier unsupported answer withholds its text and verification credit. The owner can retry it explicitly without erasing the saved record on read.
+
 ### Requests for primary evidence
 
 A supported need or opportunity can carry an `evidence_requirement` from a reviewed human request. Its `source` describes the requested material. Its `references` list contains exact document labels when supplied. A label grants no access. The scoped host authorizes each lookup and validates the current owner and document revision.
@@ -318,6 +322,8 @@ A supported need or opportunity can carry an `evidence_requirement` from a revie
 For this work, the first research choice must find a primary passage through the available Knowledge tool. The model supplies exact supporting excerpts. Executive checks them against the authorized passages and adds the document label, section when available, and entry ID. A scope of `item` requires one supporting excerpt per nonempty line. A scope of `work` cites the deliverable as a whole. The stored receipt retains the document label and identity, entry ID, revision and content digest. It omits paths and the supporting excerpts.
 
 Alongside each citation the host retains its byte offset, length and SHA-256 digest. At verification it uses the existing `current_source:` callback to recheck the same owner, document revision and bytes. Only the cited excerpts reach that review. A match identifies the source. The independent reviewer still has to check whether it supports the claim.
+
+For a verified checklist, `Initiative#source_receipts` can also yield `goal_id:`, `spans:` and `verify:` to the owner of the existing source check. Pass the freshly authorized excerpts to `verify.call(texts:)`. A result of `true` supports the literals. A result of `false` identifies unsupported details. A result of `nil` means the submitted passages did not match the saved spans. Only an exact current batch can support a grade or a deliberate retry for unsupported details. The usual receipt return value stays unchanged.
 
 Knowledge can report a filename collision before ranking results. Executive also checks the document and revision identities of every returned match for a selected label, including secondary citations and results beyond the prompt budget. Multiple sections from one document can support a claim. A label mapping to distinct documents or conflicting revisions stops the attempt before the model receives those passages.
 
@@ -465,9 +471,10 @@ The owner can review an existing result before the next selection.
 
 After validating the current Mesh and Apollo evidence, the host can mark a
 draft or review claim with `verification: :verify_alternative`. The writer
-then proposes a way to verify the result independently and states what to
-look for. The reviewer must cite a separate verbatim passage identifying
-that check before the draft can be shown. The ordinary criteria still apply.
+then proposes an alternative that applies only while the usual check is
+unavailable. The writer keeps the condition and the alternative on one
+line separated by `→`. The reviewer must quote both parts together before
+the draft can be shown. The ordinary criteria still apply.
 This checks the proposed procedure only. It does not report that anyone
 ran it, alter a preference or record a successful external operation.
 

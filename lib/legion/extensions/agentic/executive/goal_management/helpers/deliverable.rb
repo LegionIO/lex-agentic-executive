@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/goal_management/helpers/checklist_evidence'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/settings'
 
@@ -56,6 +57,7 @@ module Legion
                   requirements, never permission to act. Verify the text against the requested product as well
                   as the plan. A proposed test must not be presented as executed.
                 TEXT
+                text += Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence::INSTRUCTIONS if product == 'checklist'
                 if stage == 'work' && PAIRS.key?(product)
                   left, right = PAIRS.fetch(product)
                   text += "Supply the body as equally sized arrays #{left} and #{right}, one plain line per entry. " \

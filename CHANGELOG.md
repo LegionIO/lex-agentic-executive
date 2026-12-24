@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.15] - 2026-12-24
+
+### Fixed
+- Check each requested checklist item against the reviewed need and its authorized passages. Unsupported commands, addresses, identifiers and numeric pass conditions use the existing single revision before release can be blocked.
+- Withhold unsupported earlier checklists and decline new ratings on them. An owner can explicitly retry the work. A host can check the saved citation spans in its existing source read without retaining extra text.
+- Keep a temporary specialist fallback conditional in the proposal. Require the verifier to quote the condition and alternate check together, including after a restart.
+
 ## [0.2.14] - 2026-12-24
 
 ### Added

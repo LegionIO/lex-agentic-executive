@@ -24,7 +24,7 @@ module Legion
               def retire_work(goal)
                 # A blocked draft is a real attempt with no grade. Keeping
                 # it prevents a later revision from calling it untried.
-                if goal[:history].any?
+                if goal[:history].any? && !withheld_details?(goal)
                   entry = goal.slice(*Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::GRADED_KEYS)
                   (@state[:graded] ||= []) << entry if reconcile_grade(entry)
                 end
@@ -98,7 +98,7 @@ module Legion
 
               def visible_history?(goal)
                 fact = @facts.fetch(goal[:need_id])
-                !held?(goal) && supported?(fact) && (goal[:evidence_ids] - supporting_ids(fact: fact)).empty?
+                !held?(goal) && !withheld_details?(goal) && supported?(fact) && (goal[:evidence_ids] - supporting_ids(fact: fact)).empty?
               end
 
               def history

@@ -184,10 +184,6 @@ module Legion
                 votes
               end
 
-              def canonical(text)
-                text.encode(Encoding::UTF_8).unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
-              end
-
               def fingerprint(fact)
                 fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
                 fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]

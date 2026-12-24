@@ -332,6 +332,10 @@ If the draft introduces an unsupported limit and the plan itself is clear of uns
 
 The reviewer sees the configured total character limit for its reason and a writing target per criterion. Four checks under a 320-character limit allow about 80 characters each. The checks and their quoted excerpts must still be supported. An empty list of criteria cannot proceed to review.
 
+For a checklist selected by Self, the product and plan may use different languages. If a criterion has no direct word match in the body, ordinary verification can associate each plan criterion with a short local ID. The reviewer returns the ID, exact original criterion, a distinct excerpt from the body and an explanation tied to that excerpt. The host checks the order, text and explanation before it accepts the reply. The labels and explanations share the original review budget. When the labels would leave too little room to explain each check, the original verification rules apply.
+
+This association uses the same verification call. The stored verdict still contains text quotations and a single reason. A prior unlinked approval keeps its original checks. Required citations, independent reviews and explicit deliverable formats keep their own contracts.
+
 ### Requests for primary evidence
 
 A supported need or opportunity can carry an `evidence_requirement` from a reviewed human request. Its `source` describes the requested material. Its `references` list contains exact document labels when supplied. A label grants no access. The scoped host authorizes each lookup and validates the current owner and document revision.
@@ -339,6 +343,10 @@ A supported need or opportunity can carry an `evidence_requirement` from a revie
 For this work, the first research choice must find a primary passage through the available Knowledge tool. The model supplies exact supporting excerpts. Executive checks them against the authorized passages and adds the document label, section when available, and entry ID. A scope of `item` requires one supporting excerpt per nonempty line. A scope of `work` cites the deliverable as a whole. The stored receipt retains the document label and identity, entry ID, revision and content digest. It omits paths and the supporting excerpts.
 
 Alongside each citation the host retains its byte offset, length and SHA-256 digest. At verification it uses the existing `current_source:` callback to recheck the same owner, document revision and bytes. Only the cited excerpts reach that review. A match identifies the source. The independent reviewer still has to check whether it supports the claim.
+
+When a requested checklist uses `item` scope, the verification response includes one `item_reviews` entry per item in order. Each entry repeats the exact authenticated excerpt in `source_quote` and assesses the `check`, `pass_condition` and any further `implications`. For example, a passage defining a completion record can support a check for that record. Its absence alone cannot establish that repeating an action is safe.
+
+An `unsupported` judgment prevents an overall approval from releasing the work. The normal replan limit applies. An approval with a missing, invented or misplaced excerpt uses the existing invalid-output budget. A reviewer can decline without manufacturing proof. These assessments stay inside the current verification call. Existing receipts, stored verdicts and owner responses keep their format. The model still judges meaning and can make mistakes even when every excerpt matches.
 
 For a verified requested checklist or a product containing a symbolic limit, `Initiative#source_receipts` can also yield `goal_id:`, `spans:` and `verify:` to the owner of the existing source check. Pass the freshly authorized excerpts to `verify.call(texts:)`. A result of `true` supports the literals. A result of `false` identifies unsupported details. A result of `nil` means the submitted passages did not match the saved spans. Only an exact current batch can support a grade or a deliberate retry for unsupported details. Plain work without a limit requests no additional excerpts. The usual receipt return value stays unchanged.
 

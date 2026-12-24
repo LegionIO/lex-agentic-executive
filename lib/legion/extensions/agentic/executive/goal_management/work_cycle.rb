@@ -112,24 +112,51 @@ module Legion
             def self.infer(request:, research:, requirement:, ask:)
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-              product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
-              rows = request.dig(:input, :stage) == 'work' && product.item_work?(need: request.dig(:input, :need))
-              schema = product.item_schema(schema: request[:schema]) if rows
-              return { success: false, reason: :invalid_request } if rows && !schema
-
-              result = ask.call(request: rows ? request.merge(schema: schema) : request)
+              stage = request.dig(:input, :stage)
+              result, supported = item_response(request: request, ask: ask, stage: stage)
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
-              result = result.merge(data: product.unpack_items(data: result[:data], schema: schema)) if rows && result.is_a?(Hash) && result[:success] == true
-              receipts = research if request[:input][:stage] == 'work'
+              receipts = research if stage == 'work'
               response = checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
-              response = render_product(request: request, response: response) if response[:success] && request.dig(:input, :stage) == 'work'
+              response = render_product(request: request, response: response) if response[:success] && stage == 'work'
               return response unless requirement && research
 
-              check_sources(request: request, response: response, requirement: requirement, research: research, receipts: receipts)
+              check_sources(request: request, response: response, requirement: requirement, research: research, receipts: receipts, supported: supported)
             end
             private_class_method :infer
 
-            def self.check_sources(request:, response:, requirement:, research:, receipts:)
+            # Keep row proofs local to the same authorized exchange. Only the
+            # existing response shape and confirmation cross the commit boundary.
+            def self.item_response(request:, ask:, stage:)
+              grounding = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
+              linked = grounding.criterion_request(request: request) if stage == 'verify'
+              return linked_response(request: linked, ask: ask) if linked
+
+              product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
+              return [ask.call(request: request), true] unless %w[work verify].include?(stage) && product.item_work?(need: request.dig(:input, :need))
+
+              schema = stage == 'work' ? product.item_schema(schema: request[:schema]) : product.item_review_schema(schema: request[:schema])
+              return [{ success: false, reason: :invalid_request }, false] unless schema
+
+              result = ask.call(request: request.merge(schema: schema))
+              return [result, false] unless result.is_a?(Hash) && result[:success] == true
+              return [result.merge(data: product.unpack_items(data: result[:data], schema: schema)), true] if stage == 'work'
+
+              support = product.item_support(data: result[:data], sources: request.dig(:input, :confirmed_sources), schema: schema)
+              data = result[:data].except(:item_reviews) unless support.nil?
+              [result.merge(data: data), support]
+            end
+            private_class_method :item_response
+
+            def self.linked_response(request:, ask:)
+              result = ask.call(request: request)
+              return [result, false] unless result.is_a?(Hash) && result[:success] == true
+
+              grounding = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
+              [result.merge(data: grounding.review_links(request: request, data: result[:data])), true]
+            end
+            private_class_method :linked_response
+
+            def self.check_sources(request:, response:, requirement:, research:, receipts:, supported:)
               return { success: false, reason: :missing_evidence } unless research.current_sources?
 
               input = request.fetch(:input)
@@ -137,7 +164,8 @@ module Legion
               if response[:success] && input[:stage] == 'verify' && proof.applies?(need: input[:need], artifact: input[:artifact])
                 # Evaluate the authorized passages while they are still in memory.
                 # Only the decision crosses the transaction boundary.
-                return response.merge(confirmed_details: proof.supported?(need: input[:need], artifact: input[:artifact], sources: input[:confirmed_sources]))
+                return response.merge(confirmed_details: supported && proof.supported?(need: input[:need], artifact: input[:artifact],
+                                                                                       sources: input[:confirmed_sources]))
               end
               return response unless receipts && response[:success]
 

@@ -59,10 +59,7 @@ module Legion
               def item_schema(schema:, **)
                 fields = schema.fetch(:properties)
                 return unless fields.keys.sort == %i[checks pass_conditions source_quotes title]
-                return unless fields.values_at(:checks, :pass_conditions, :source_quotes).all? do |field|
-                  field[:type] == 'array' && field[:items].is_a?(Hash) && field.dig(:items, :type) == 'string' &&
-                  field[:minItems].is_a?(Integer) && field[:maxItems].is_a?(Integer)
-                end
+                return unless fields.values_at(:checks, :pass_conditions, :source_quotes).all? { |field| text_list?(field) }
 
                 checks = fields.fetch(:checks)
                 quotes = fields.fetch(:source_quotes)
@@ -72,6 +69,13 @@ module Legion
                 items = checks.merge(items: row, maxItems: [checks.fetch(:maxItems), quotes.fetch(:maxItems)].min)
                 schema.merge(properties: { title: fields.fetch(:title), items: items }, required: %w[title items])
               end
+
+              def text_list?(field)
+                field.is_a?(Hash) && field[:type] == 'array' && field[:minItems].is_a?(Integer) && field[:maxItems].is_a?(Integer) &&
+                  field[:items].is_a?(Hash) && field.dig(:items, :type) == 'string' &&
+                  field.dig(:items, :minLength).is_a?(Integer) && field.dig(:items, :maxLength).is_a?(Integer)
+              end
+              private_class_method :text_list?
 
               def unpack_items(data:, schema:, **)
                 return unless data.is_a?(Hash) && data.size == 2 && data.key?(:title) && data.key?(:items)
@@ -95,6 +99,48 @@ module Legion
                 end
               end
               private_class_method :complete_row?
+
+              # These assessments belong to one live verification. They never
+              # change the stored verdict or become additional source material.
+              def item_review_schema(schema:, **)
+                fields = schema.fetch(:properties)
+                list = fields[:quotes]
+                return if fields.key?(:item_reviews) || !text_list?(list)
+
+                supported = { type: 'string', enum: %w[supported unsupported] }
+                implication = { type: 'string', enum: %w[none supported unsupported] }
+                proof = { source_quote: list.fetch(:items), check: supported, pass_condition: supported, implications: implication }
+                row = { type: 'object', properties: proof, required: proof.keys.map(&:to_s), additionalProperties: false }
+                reviewed = { item_reviews: list.merge(items: row) }.merge(fields)
+                schema.merge(properties: reviewed, required: reviewed.keys.map(&:to_s))
+              end
+
+              # A conflicting overall pass must never override a failed row.
+              # A malformed answer stays on the regular invalid-output path.
+              def item_support(data:, sources:, schema:, **)
+                return unless data.is_a?(Hash)
+
+                rows = data.fetch(:item_reviews, [])
+                return false if data[:passed] == false && rows == []
+
+                rule = schema.dig(:properties, :item_reviews)
+                return unless sources.is_a?(Array) && sources.size.between?(1, rule.fetch(:maxItems))
+                return unless rows.is_a?(Array) && rows.size == sources.size
+
+                shape = rule.dig(:items, :properties)
+                judgments = shape.keys - [:source_quote]
+                return unless rows.zip(sources).all? do |row, source|
+                  matches_source?(row, source, shape) && judgments.all? { |field| shape.dig(field, :enum).include?(row[field]) }
+                end
+
+                rows.none? { |row| row.values_at(*judgments).include?('unsupported') }
+              end
+
+              def matches_source?(row, source, shape)
+                row.is_a?(Hash) && row.size == shape.size && source.is_a?(Hash) &&
+                  row[:source_quote].is_a?(String) && row[:source_quote] == source[:excerpt]
+              end
+              private_class_method :matches_source?
 
               def instruction(item:, stage:, item_scope: false, **)
                 product = item.fetch(:format)

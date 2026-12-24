@@ -448,6 +448,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(requests[2][:retry_note]).to include('Keep every plan check', 'leave its value open')
         expect(Legion::JSON.dump(requests.drop(2))).not_to include(tolerance)
         expect(inputs.last[:system]).to include('320 characters across 2 criteria', 'about 160 characters')
+        expect(inputs.last[:system]).to include('applicability to this case', 'Keep examples or possible explanations')
+        expect(inputs.last[:schema][:required]).to eq(%w[passed quotes reason])
         expect(read_review).to include(attempts: 4, replans: 0)
         expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
         expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
@@ -488,11 +490,65 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(Legion::JSON.dump(revised)).not_to include(tolerance)
       end
 
+      context 'when the plan and its evidence use different languages' do
+        let(:quotes) do
+          ['Identificar variaciones de color entre lotes mediante el matiz y el brillo.',
+           'Explicar la diferencia de tamaño observada comprobando si el molde o la contracción influyeron.']
+        end
+        let(:links) do
+          [{ id: 'c1', criterion: plan[:criteria].first, quote: quotes.first, reason: 'El brillo permite comparar el color entre los lotes.' },
+           { id: 'c2', criterion: plan[:criteria].last, quote: quotes.last, reason: 'El molde y la contracción se valoran como posibles causas del tamaño.' }]
+        end
+
+        before do
+          request_correction
+          draft[:body] = "Comparar las muestras de esmalte. #{quotes.join(' ')} Confirmar qué criterio de aceptación corresponde."
+          expect(run_stage(actions: [])).to include(status: :drafted)
+          verdict.replace(passed: true, quotes: links, reason: '')
+        end
+
+        it 'binds each localized explanation and quotation to its exact original criterion through restart' do
+          expect(run_stage(actions: [])).to include(status: :ready)
+          expect(inputs.last.dig(:input, :criterion_ids)).to eq(%w[c1 c2])
+          expect(inputs.last.dig(:input, :plan)).to eq(plan)
+          expect(inputs.last.dig(:schema, :properties, :quotes, :items, :required)).to eq(%w[id criterion quote reason])
+          expect(read_review).to include(verified: true, attempts: 4, replans: 0, criteria: plan[:criteria])
+          expect(read_review.dig(:artifact, :body)).to eq(draft[:body])
+          saved = context.dig(:pursuit, :goals, 0, :review)
+          expect(saved.keys).to match_array(%i[passed quotes reason])
+          expect(saved[:quotes]).to eq(quotes)
+          expect(saved[:reason]).to include(*plan[:criteria])
+          expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+        end
+
+        %i[id criterion quote reason].each do |field|
+          it "refuses switched #{field} fields even if the reviewer marks the whole draft as passing" do
+            links.first[field], links.last[field] = links.last[field], links.first[field]
+            expect(run_stage(actions: [])).to include(status: :retry)
+            expect(read_review).not_to have_key(:artifact)
+            expect(initiative.history).not_to include(include(kind: 'check', success: true))
+          end
+        end
+
+        it 'does not promote an earlier unlinked verdict when its explanation cannot identify the original criterion' do
+          verdict.replace(passed: true, quotes: quotes, reason: links.map { |row| row[:reason] }.join(' '))
+          expect(run_stage(actions: [])).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        it 'keeps a real rejection on the ordinary replan path without generating links' do
+          verdict.replace(passed: false, quotes: [], reason: 'La regla de aceptación propuesta no tiene respaldo suficiente.')
+          expect(run_stage(actions: [])).to include(status: :replan)
+          expect(read_review).not_to have_key(:artifact)
+          expect(initiative.history.last).to include(kind: 'check', success: false)
+        end
+      end
+
       it 'asks the reviewer to check unsupported standards and extra acceptance rules across the whole product' do
         draft[:body] = draft[:body].sub(tolerance, 'Según un estándar externo sin respaldo, se deben rechazar todas las manchas.')
         verdict.replace(passed: false, quotes: [], reason: 'La norma propuesta no tiene respaldo en la solicitud.')
         expect(complete_review).to include(status: :replan)
-        expect(inputs.last[:system]).to include('Check the whole product including extra', 'Reject any specific governing reference')
+        expect(inputs.last[:system].split.join(' ')).to include('Check the whole product including extra', 'Reject any specific governing reference')
         expect(inputs.last[:system]).to include('leave it open', 'possible causes conditional')
         expect(read_review).not_to have_key(:artifact)
         expect(initiative.history.last).to include(kind: 'check', success: false)
@@ -1051,7 +1107,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
 source_quote: 'Comparar el color al cabo de 25 minutos.' }
           ] }
         end
-        let(:verdict) { super().merge(deliverable_quotes: draft[:items].map { |row| row.fetch(:pass_condition) }) }
+        let(:verdict) do
+          rows = draft[:items].map { |row| { source_quote: row[:source_quote], check: 'supported', pass_condition: 'supported', implications: 'none' } }
+          super().merge(deliverable_quotes: draft[:items].map { |row| row.fetch(:pass_condition) }, item_reviews: rows)
+        end
 
         def excerpts
           draft[:items].map { |row| row.fetch(:source_quote) }
@@ -1497,6 +1556,10 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
             end
             draft.replace(title: checklist[:title], items: rows)
             verdict[:deliverable_quotes] = checklist[:checks]
+            verdict[:item_reviews] = documents.map do |quote|
+              { source_quote: quote, check: 'supported', pass_condition: 'supported', implications: 'none' }
+            end
+            verdict[:item_reviews].last[:implications] = 'supported'
           end
 
           let(:requirement) { super().merge(scope: 'item', references: %w[Taller.md Tabla.md]) }
@@ -1508,12 +1571,45 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
             expect(inputs.last[:system]).to include('Keep the review separate from the evidence')
             expect(inputs.last[:input][:confirmed_review]).to include(assessment: 'disagreement')
             expect(run_stage(actions: [])).to include(status: :ready)
-            expect(inputs.last[:schema][:required]).to include('challenge_quotes', 'deliverable_quotes')
+            expect(inputs.last[:schema][:required]).to include('challenge_quotes', 'deliverable_quotes', 'item_reviews')
+            expect(inputs.last.dig(:schema, :properties, :item_reviews, :items)).to include(additionalProperties: false)
+            expect(Legion::JSON.dump(context)).not_to include('item_reviews', *draft[:items].map { |row| row[:source_quote] })
             expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(draft[:items].map { |row| row[:source_quote] })
             body = read_review.dig(:artifact, :body)
             expect(body.lines.grep(/\A- \[ \]/)).to match([a_string_including('Taller.md'), a_string_including('Tabla.md')])
             expect(body).to end_with('[Plexus · disagreement · same model ID]')
             expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+          end
+
+          %i[check pass_condition implications].each do |field|
+            it "vetoes an overall approval when the reviewer found an unsupported #{field}" do
+              prepare
+              draft[:items].last[:pass_condition] += ' La coincidencia autoriza el envío.' if field == :implications
+              expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+              verdict[:item_reviews].last[field] = 'unsupported'
+              expect(run_stage(actions: [])).to include(status: :replan)
+              expect(read_review).to include(verified: false, replans: 1)
+              expect(read_review).not_to have_key(:artifact)
+              expect(initiative.history.last).to include(kind: 'check', success: false)
+              expect(run_stage(actions: [])).to include(status: :planned)
+              expect(inputs.last.dig(:input, :need)).to include(deliverable_requirement: product, evidence_requirement: requirement,
+                                                                review_requirement: challenge)
+              expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+            end
+          end
+
+          it 'cannot use a real excerpt from the wrong item or a missing assessment' do
+            allow(Time).to receive(:now).and_return(Time.at(100))
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+            verdict[:item_reviews].reverse!
+            expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+            expect(read_review).not_to have_key(:artifact)
+            allow(Time).to receive(:now).and_return(Time.at(131))
+            verdict.delete(:item_reviews)
+            expect(run_stage(actions: [])).to include(status: :blocked, stage: 'verify')
+            expect(read_review).not_to have_key(:artifact)
+            expect(initiative.history).not_to include(include(kind: 'check', success: true))
           end
 
           it 'does not credit a review opinion presented as primary documentary support' do

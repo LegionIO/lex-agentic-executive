@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.19] - 2026-12-24
+
+### Fixed
+- For a requested checklist with per-item citations, require the independent reviewer to check each action, pass condition and further implication against the exact current passage for that item. An unsupported judgment overrides an overall approval. Missing or mismatched proof cannot release the checklist.
+- Ask the writer to leave unsupported consequences open and the reviewer to check assumptions beyond the planned criteria. Keep existing requirements when revising a rejected proposal. The same verification call, budget, stored verdict and owner API still apply.
+- When an ordinary checklist uses different terms from its plan, let the reviewer bind exact original criteria to ordered product excerpts and localized explanations. Refuse swapped, stale or invented evidence without changing the stored review format.
+
 ## [0.2.18] - 2026-12-24
 
 ### Fixed

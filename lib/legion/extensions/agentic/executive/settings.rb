@@ -79,7 +79,7 @@ module Legion
                 enabled: true, stages: { plan: true, work: true, verify: true },
                 tools: { knowledge: true, apollo: true, plexus: true, synapse: true },
                 max_rounds: 3, max_turns_per_goal: 36, max_items: 4,
-                question_characters: 512, max_output_tokens: 384, max_elapsed_seconds: 45, evidence_bytes: 65_536, plexus_turns: 2
+                question_characters: 512, max_output_tokens: 4_096, max_elapsed_seconds: 45, evidence_bytes: 65_536, plexus_turns: 2
               },
               prompt:                  PROMPT_CEILINGS.dup,
               stop_words:              GROUNDING_WORDS.dup

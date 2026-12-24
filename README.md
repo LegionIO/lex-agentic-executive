@@ -293,7 +293,7 @@ the following limits or disable individual tools.
 | `max_turns_per_goal` | 36 | Stop admitting research when the goal reaches this many turns across all stages and retries. The snapshot supports up to 128. |
 | `max_items` | 4 | Maximum source records per tool response. |
 | `question_characters` | 512 | Maximum characters per lookup question. |
-| `max_output_tokens` | 384 | Output budget for each choice, subject to model and route limits. |
+| `max_output_tokens` | 4,096 | Output budget for each research choice, including any reasoning charged by the model. Explicit lower settings and route limits still apply. |
 | `evidence_bytes` | 65,536 | Combined byte budget for prior check summaries and encoded sources in one attempt. Each item must fit in full. |
 | `max_elapsed_seconds` | 45 | Stop admitting research turns after this interval. Active calls keep their own timeouts. |
 | `plexus_turns` | 2 | Reviewer turns per Plexus call, with a minimum of two. |

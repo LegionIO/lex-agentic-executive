@@ -111,6 +111,8 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect(calls.map { |packet| packet[:params][:name] }).to eq([notes, apollo, review])
     expect(calls.map { |packet| packet[:params][:arguments].keys }).to eq([[:question], %i[query limit], [:question]])
     expect(requests.map { |row| row[:input][:stage] }).to eq(%w[research research research work])
+    expect(requests.take(3)).to all(include(max_tokens: 4_096))
+    expect(requests.last).not_to have_key(:max_tokens)
     expect(requests.map { |row| row[:history].length }).to eq([0, 2, 4, 6])
     expect(requests.map { |row| row[:conversation_id] }.uniq).to eq([operation_id])
     expect(requests.first[:input][:available]).to contain_exactly(notes, apollo, review)
@@ -221,6 +223,16 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     cycle.call
     expect(steps).to eq([{ success: false, reason: :timeout }])
     expect(reviews.first).to contain_exactly(include(action: 'stop', status: 'failed', provided_to: []))
+    expect(calls).to be_empty
+  end
+
+  it 'respects a tighter operator budget and records an incomplete choice without executing tools or drafting' do
+    policy[:research] = { max_output_tokens: 384 }
+    expect(ask).to receive(:call).once.with(request: hash_including(max_tokens: 384, input: hash_including(stage: 'research')))
+                                 .and_return(success: false, reason: :invalid_output)
+    cycle.call
+    expect(steps).to eq([{ success: false, reason: :invalid_output }])
+    expect(reviews.first).to contain_exactly(include(action: 'stop', round: 1, status: 'failed', sources: [], provided_to: []))
     expect(calls).to be_empty
   end
 

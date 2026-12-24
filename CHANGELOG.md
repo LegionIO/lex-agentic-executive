@@ -8,6 +8,7 @@
 - Declare only `success` and `status` as persistable outputs of `Goals.advance` for tracked relationships. Preserve the existing stage symbols and local-only invocation.
 
 ### Fixed
+- Raise the research selector's default output budget from 384 to 4,096 tokens so models that charge reasoning against the limit have room to return a tool choice. Keep explicit limits and the existing retry cap.
 - Avoid duplicate tool calls across phases and retries. Recheck current permissions before reusing a prior observation and keep previous reviewer messages out of verification.
 - Read a project's goal reviews from one validated snapshot while resolving the current approval for each plan individually.
 

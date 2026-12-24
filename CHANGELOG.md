@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.21] - 2026-12-24
+
+### Added
+- Let a trusted host show a complete, explicitly requested quotation beside each verified checklist item. Recheck the same draft, Knowledge lookup and authorized byte spans before rendering. Keep the quotation out of the stored citation record.
+
+### Fixed
+- Build a cited check from its supporting passage. Keep optional techniques separate from required outcomes and render only one empty checkbox.
+- Reject a checklist that only wraps the plan in boxes or citations. Reusing a planned action with a new, supported pass condition remains valid.
+- Verify translated plan criteria alongside item judgments, product conditions and a requested challenge in the existing review call.
+
 ## [0.2.20] - 2026-12-24
 
 ### Fixed

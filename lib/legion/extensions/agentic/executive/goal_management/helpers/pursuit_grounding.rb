@@ -20,12 +20,14 @@ module Legion
               # A plan and its product can use different languages. Ask the
               # reviewer to identify each check explicitly when a direct
               # word match cannot carry the entire verification.
-              def criterion_request(request:, **)
+              def criterion_request(request:, item_review: false, **)
                 input = request.fetch(:input)
-                return unless ordinary_checklist?(input)
+                item_review &&= input[:stage] == 'verify' && request.dig(:schema, :properties, :item_reviews) &&
+                                input.dig(:need, :evidence_requirement, :display) == 'verbatim'
+                return unless ordinary_checklist?(input) || item_review
 
                 fields = request.dig(:schema, :properties)
-                return unless ordinary_review?(fields)
+                return unless ordinary_review?(item_review ? fields.slice(:passed, :reason, :quotes) : fields)
 
                 checks = input.dig(:plan, :criteria)
                 return unless checks.is_a?(Array) && checks.size.between?(1, fields.dig(:quotes, :maxItems)) && checks.all?(String)

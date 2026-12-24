@@ -32,7 +32,9 @@ module Legion
 
               class << self
                 def valid_requirement?(requirement:, **)
-                  return false unless requirement.is_a?(Hash) && requirement.size == 3 && %w[item work].include?(requirement[:scope])
+                  return false unless requirement.is_a?(Hash) && %w[item work].include?(requirement[:scope])
+                  return false if requirement.key?(:display) && requirement.values_at(:scope, :display) != %w[item verbatim]
+                  return false unless requirement.except(:display).size == 3
                   return false unless basename?(value: requirement[:source], max: PHRASE_BYTES)
 
                   names = requirement[:references]

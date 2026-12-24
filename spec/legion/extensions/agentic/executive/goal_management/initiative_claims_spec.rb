@@ -1167,6 +1167,88 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
           first[:source_quote], second[:source_quote] = second[:source_quote], first[:source_quote]
         end
 
+        context 'when the reviewed need also requests exact displayed passages' do
+          let(:requirement) { super().merge(display: 'verbatim') }
+          let(:plan) { super().merge(criteria: ['Identify the sample.', 'Describe surface appearance.']) }
+          let(:evidence) { "Anotación privada. #{super()} Otra anotación." }
+          let(:verdict) do
+            rows = [
+              { id: 'c1', criterion: plan[:criteria].first, quote: checklist[:checks].first, reason: 'El código identifica la muestra.' },
+              { id: 'c2', criterion: plan[:criteria].last, quote: checklist[:checks].last, reason: 'El acabado describe la superficie.' }
+            ]
+            super().merge(quotes: rows, reason: '')
+          end
+
+          def ready_checklist
+            write_draft
+            expect(run_stage(actions: [])).to include(status: :ready)
+          end
+
+          it 'binds translated criteria to the same row proofs and checks the current passages without storing a second copy' do
+            ready_checklist
+            expect(inputs.last.dig(:input, :criterion_ids)).to eq(%w[c1 c2])
+            expect(inputs.last.dig(:schema, :required)).to include('deliverable_quotes', 'item_reviews')
+            expect(inputs.count { |packet| packet.dig(:input, :stage) == 'verify' }).to eq(1)
+            expect(calls.size).to eq(1)
+            before = Legion::JSON.dump(context)
+            expect(before).not_to include(excerpts.last, 'Anotación privada.', 'item_reviews', 'Otra anotación.')
+            shown = []
+            receipts = initiative.source_receipts(goal_ids: [goal_id]) do |verify:, **|
+              expect(verify.call(texts: excerpts.reverse) { raise 'reordered spans' }).to be_nil
+              expect(verify.call(texts: [evidence, excerpts.last]) { raise 'unspanned text' }).to be_nil
+              expect(verify.call(texts: excerpts) { |item| shown << item }).to be(true)
+            end
+            expect(receipts.fetch(goal_id).size).to eq(1)
+            expect(shown.size).to eq(1)
+            lines = read_review.dig(:artifact, :body).lines(chomp: true)
+            expect(shown.first[:body].lines(chomp: true)).to eq(lines.zip(excerpts).map { |line, text| "#{line} “#{text}”" })
+            expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+            expect(Legion::JSON.dump(context)).to eq(before)
+          end
+
+          it 'cannot display a citation with a changed call or missing research record' do
+            ready_checklist
+            id = goal_id
+            calls = context.dig(:goal_research, 0, :calls)
+            previous = calls.first.fetch(:id)
+            calls.first[:id] = '8' * 64
+            expect(initiative.source_receipts(goal_ids: [id]) { raise 'changed call' }).to eq(id => [])
+            calls.first[:id] = previous
+            context.dig(:pursuit, :goals, 0).delete(:research_turns)
+            expect(initiative.source_receipts(goal_ids: [id]) { raise 'legacy metadata' }).to eq(id => [])
+          end
+
+          it 'rejects a condition unsupported by its own passage even with a complete indexed approval' do
+            verdict[:item_reviews].first[:pass_condition] = 'unsupported'
+            write_draft
+            expect(run_stage(actions: [])).to include(status: :replan)
+            expect(read_review).not_to have_key(:artifact)
+          end
+
+          it 'never credits a mismatched plan criterion on the strength of valid row assessments' do
+            verdict[:quotes].reverse!
+            write_draft
+            expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+            expect(read_review).not_to have_key(:artifact)
+          end
+
+          it 'rejects a plan copy before attaching source labels and cannot grade or display it' do
+            plan[:steps] = draft[:items].flat_map { |row| row.values_at(:check, :pass_condition) }
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?']])).to include(status: :retry, stage: 'work')
+            expect(initiative.history).to be_empty
+            expect(initiative.source_receipts(goal_ids: [goal_id])).to eq(goal_id => [])
+            expect(inputs.map { |packet| packet.dig(:input, :stage) }).not_to include('verify')
+            expect(read_review).not_to have_key(:artifact)
+          end
+
+          it 'allows a planned check when the requested result adds supported pass conditions' do
+            plan[:steps] = draft[:items].map { |row| row.fetch(:check) }
+            ready_checklist
+            expect(read_review).to include(verified: true)
+          end
+        end
+
         it 'accepts details from the matching live passage without retaining an extra copy' do
           write_draft
           writer = inputs.find { |request| request.dig(:input, :stage) == 'work' }
@@ -1174,7 +1256,7 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
           expect(schema[:required]).to eq(%w[title items])
           expect(schema[:properties].keys).to match_array(%i[title items])
           shape = schema.dig(:properties, :items, :items)
-          expect(shape).to include(type: 'object', additionalProperties: false, required: %w[check pass_condition source_quote])
+          expect(shape).to include(type: 'object', additionalProperties: false, required: %w[source_quote check pass_condition])
           expect(shape[:properties].keys).to match_array(%i[check pass_condition source_quote])
           expect(writer[:system]).not_to include('equally sized arrays', 'Write source_quotes')
           expect(writer.dig(:input, :plan, :criteria)).to eq(plan[:criteria])
@@ -1216,6 +1298,7 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
           expect(captured).to contain_exactly(include(goal_id: goal_id, spans: be_an(Array)))
           verify = captured.first[:verify]
           expect(verify.call(texts: excerpts)).to be(true)
+          expect(verify.call(texts: excerpts) { raise 'label-only work cannot display passages' }).to be(true)
           expect(verify.call(texts: excerpts.reverse)).to be_nil
           expect(verify.call(texts: [])).to be_nil
           expect(verify.call(texts: nil)).to be_nil

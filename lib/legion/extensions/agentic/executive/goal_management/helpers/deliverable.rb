@@ -25,6 +25,8 @@ module Legion
                 'draft'                => 'Write the requested text in full so the person can use it directly.'
               }.freeze
 
+              EMPTY_CHECKBOX = /^[[:blank:]]*(?:[-*+][[:blank:]]+)?(?:\[[[:blank:]]+\]|☐)[[:blank:]]*/
+
               module_function
 
               def valid?(item:, **)
@@ -63,8 +65,8 @@ module Legion
 
                 checks = fields.fetch(:checks)
                 quotes = fields.fetch(:source_quotes)
-                shape = { check: checks.fetch(:items), pass_condition: fields.fetch(:pass_conditions).fetch(:items),
-                          source_quote: quotes.fetch(:items) }
+                shape = { source_quote: quotes.fetch(:items), check: checks.fetch(:items),
+                          pass_condition: fields.fetch(:pass_conditions).fetch(:items) }
                 row = { type: 'object', properties: shape, required: shape.keys.map(&:to_s), additionalProperties: false }
                 items = checks.merge(items: row, maxItems: [checks.fetch(:maxItems), quotes.fetch(:maxItems)].min)
                 schema.merge(properties: { title: fields.fetch(:title), items: items }, required: %w[title items])
@@ -87,10 +89,23 @@ module Legion
                 shape = rule.fetch(:items).fetch(:properties)
                 return unless rows.all? { |row| complete_row?(row, shape) }
 
-                { title: data[:title], checks: rows.map { |row| row.fetch(:check) },
+                checks = rows.map { |row| unmarked_check(row.fetch(:check)) }
+                return if checks.include?(nil)
+
+                { title: data[:title], checks: checks,
                   pass_conditions: rows.map { |row| row.fetch(:pass_condition) },
                   source_quotes: rows.map { |row| row.fetch(:source_quote) } }
               end
+
+              # The renderer owns the box. Never turn a claimed completion
+              # into an unchecked proposal by stripping a checked marker.
+              def unmarked_check(value)
+                return if value.match?(/\R/)
+
+                text = value.strip.sub(/\A(?:(?:[-*+][[:blank:]]+)?\[[[:blank:]]+\][[:blank:]]+)+/, '')
+                text unless text.match?(/\A(?:[-*+][[:blank:]]+)?\[[xX✓✔]\](?:[[:blank:]]|\z)/)
+              end
+              private_class_method :unmarked_check
 
               def complete_row?(row, shape)
                 row.is_a?(Hash) && row.size == shape.size && shape.all? do |key, field|
@@ -154,6 +169,9 @@ module Legion
                 if item_scope
                   text += <<~TEXT
                     Preserve each explicit product criterion and its scope throughout this task.
+                    Keep each criterion brief, testable by a distinct excerpt in this product. Until the
+                    documents have been read, plan what to establish from them and leave the answers open.
+                    Optional techniques and formatting choices cannot become new acceptance requirements.
                     Plan only checks supported by the authorized material. Each item pairs an action
                     with an observable pass condition and one verbatim supporting passage.
                     The host supplies the document label. Do not invent fields, page or line numbers,
@@ -197,6 +215,29 @@ module Legion
                 lines = rows.map { |subject, test| "#{prefix}#{subject.strip} — #{test.strip}" }
                 data.except(*pair).merge(body: lines.join("\n"))
               end
+
+              # Compare the author's rows before the host adds source labels.
+              # Reusing an action is fine when the result adds a pass condition.
+              def repeats_plan?(input:, data:, **)
+                return false unless input[:plan].is_a?(Hash) && data.is_a?(Hash) && data[:body].is_a?(String)
+
+                # A proposed approach does not constrain an untyped body. A
+                # checkbox or host-added reference can still mask a copied plan.
+                sourced = input[:need].is_a?(Hash) && input[:need][:evidence_requirement]
+                return false unless sourced || input[:approach] == 'checklist' || data[:body].match?(EMPTY_CHECKBOX)
+
+                steps = input.dig(:plan, :steps)
+                return false unless steps.is_a?(Array) && steps.any? && steps.all?(String)
+
+                checklist_content(data[:body]) == checklist_content(steps.join("\n"))
+              end
+
+              def checklist_content(text)
+                text.unicode_normalize(:nfkc).downcase(:fold)
+                    .gsub(EMPTY_CHECKBOX, '')
+                    .gsub(/[[:blank:]]+—[[:blank:]]+/, ' ').gsub(/[[:space:]]+/, ' ').strip
+              end
+              private_class_method :checklist_content
 
               def items?(values:, rule:, **)
                 return false unless values.size.between?(rule[:minItems], rule[:maxItems])

@@ -58,8 +58,12 @@ module Legion
                 id = goal[:id]
                 next unless goal_ids.include?(id) && goal[:requires_evidence]
 
+                rows[id] = []
+                next if paused?(goal: goal)
+                next unless current_passages?(goal: goal, facts: facts, binding: bindings[id])
+
                 binding = source_binding(goal_id: id, bindings: bindings)
-                rows[id] = paused?(goal: goal) ? [] : binding.fetch(:primary_sources)
+                rows[id] = binding.fetch(:primary_sources)
                 next unless block_given? && rows[id].any? && goal[:verified] && check_details?(goal)
 
                 spans = binding.fetch(:source_spans, [])
@@ -316,6 +320,30 @@ module Legion
               goal[:verified] && check_details?(goal) && same_batch?(goal, sources)
             end
 
+            # Earlier references can still support their label-only presentation.
+            # A request to show exact wording also needs the identified lookup
+            # that supplied these documents to this draft on the current attempt.
+            def current_passages?(goal:, facts:, binding:)
+              need = facts.grep(Hash).find { |fact| fact[:id] == goal[:need_id] }
+              return true unless need&.dig(:evidence_requirement, :display)
+              return false unless binding && binding[:source_spans]
+
+              saved = @context.fetch(:pursuit).fetch(:goals).find { |row| row[:id] == goal[:id] }
+              return false unless saved && saved[:research_turns]
+
+              policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
+              tools = Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools
+              review = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+              calls = review.visible(rows: saved[:research_turns], policy: policy, tools: tools).filter_map do |row|
+                next unless row[:tool] == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE && row[:provided_to].include?('work')
+                next unless row.values_at(:stage, :outcome, :status) == %w[work drafted observed] && row[:attempt_id] == binding[:attempt_id]
+
+                call = row.slice(:id, :tool, :sources)
+                call if binding[:calls].include?(call)
+              end
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.cited?(sources: binding[:primary_sources], calls: calls)
+            end
+
             # The host obtains passages through its existing source check. A
             # missing or different excerpt cannot authorize a replacement.
             def detail_check(goal:, facts:, binding:)
@@ -323,12 +351,34 @@ module Legion
               proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
               checklist = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
               maximum = Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS[:list_item_characters]
-              lambda do |texts:, **|
+              lambda do |texts:, **, &present|
                 next unless candidates.one?
 
+                need = candidates.first
                 passages = proof.passages(texts: texts, sources: binding[:primary_sources], spans: binding[:source_spans], maximum: maximum)
-                checklist.supported?(need: candidates.first, artifact: goal[:artifact], sources: passages) if passages
+                next unless passages
+                next false unless checklist.supported?(need: need, artifact: goal[:artifact], sources: passages)
+                next true unless present && need.dig(:evidence_requirement, :display) == 'verbatim'
+                next unless goal[:status] == 'ready' && goal[:verified] && !paused?(goal: goal)
+                next unless proof.covered?(requirement: need[:evidence_requirement], sources: passages)
+
+                display = presentation(goal: goal, need: need, binding: binding, passages: passages)
+                next unless display
+
+                present.call(display)
+                true
               end
+            end
+
+            def presentation(goal:, need:, binding:, passages:)
+              if need[:review_requirement]
+                saved = @context.fetch(:pursuit).fetch(:goals).find { |row| row[:id] == goal[:id] }
+                assessment = review_binding(need[:review_requirement], saved&.dig(:research_turns), binding[:calls])
+                return unless assessment
+              end
+
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              prompt.quoted_artifact(artifact: goal[:artifact], passages: passages, review: assessment)
             end
 
             def same_batch?(goal, batch)

@@ -156,6 +156,10 @@ module Legion
                 checks = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
                 return false if fact.key?(:evidence_requirement) && !proof.valid_requirement?(requirement: fact[:evidence_requirement])
                 return false if fact.key?(:review_requirement) && !checks.valid_requirement?(requirement: fact[:review_requirement])
+
+                if fact.dig(:evidence_requirement, :display) && !Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.item_work?(need: fact)
+                  return false
+                end
                 return true unless fact.key?(:deliverable_requirement)
 
                 fact[:kind] == 'need' && Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.valid?(item: fact[:deliverable_requirement])
@@ -187,6 +191,7 @@ module Legion
               def fingerprint(fact)
                 fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
                 fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]
+                fields << fact.dig(:evidence_requirement, :display) if fact.dig(:evidence_requirement, :display)
                 fields << fact[:review_requirement].values_at(:kind, :claim) if fact[:review_requirement]
                 fields << fact[:deliverable_requirement].values_at(:format, :criteria) if fact[:deliverable_requirement]
                 digest(fields)

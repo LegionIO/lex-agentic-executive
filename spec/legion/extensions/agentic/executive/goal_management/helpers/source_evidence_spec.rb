@@ -42,6 +42,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(described_class.cite(data: extra, documents: documents, requirement: requirement, limits: limits)).to be_nil
   end
 
+  it 'admits only the exact display form on an item citation' do
+    marked = requirement.merge(display: 'verbatim')
+    expect(described_class.valid_requirement?(requirement: marked)).to be(true)
+    [marked.merge(scope: 'work'), marked.merge(display: true), marked.merge(display: nil), marked.merge(read: true)].each do |invalid|
+      expect(described_class.valid_requirement?(requirement: invalid)).to be(false)
+    end
+  end
+
   it 'limits the marker to the current bounded label contract' do
     expect(described_class.valid_requirement?(requirement: requirement)).to be(true)
     expect(described_class.valid_requirement?(requirement: requirement.merge(references: []))).to be(true)

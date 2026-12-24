@@ -137,7 +137,9 @@ module Legion
               schema = stage == 'work' ? product.item_schema(schema: request[:schema]) : product.item_review_schema(schema: request[:schema])
               return [{ success: false, reason: :invalid_request }, false] unless schema
 
-              result = ask.call(request: request.merge(schema: schema))
+              item_request = request.merge(schema: schema)
+              indexed = grounding.criterion_request(request: item_request, item_review: true) if stage == 'verify'
+              result = indexed ? linked_response(request: indexed, ask: ask).first : ask.call(request: item_request)
               return [result, false] unless result.is_a?(Hash) && result[:success] == true
               return [result.merge(data: product.unpack_items(data: result[:data], schema: schema)), true] if stage == 'work'
 
@@ -173,20 +175,33 @@ module Legion
                 data: response[:data], documents: research.documents, requirement: requirement,
                 limits: Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
               )
-              cited ? response.merge(cited) : { success: false, reason: :invalid_citation }
+              return { success: false, reason: :invalid_citation } unless cited
+              return response.merge(cited) unless requirement[:display]
+
+              # Measure the complete owner presentation now. Keep the sealed body
+              # citation-only, and obtain the approved spans anew on every requested read.
+              evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+              passages = evidence.passages(texts: response[:data][:source_quotes], spans: cited[:source_spans], sources: cited[:primary_sources],
+                                           maximum: Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt][:list_item_characters])
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              display = prompt.quoted_artifact(artifact: cited[:data], passages: passages, review: input[:confirmed_review])
+              display ? response.merge(cited) : { success: false, reason: :invalid_output }
             end
             private_class_method :check_sources
 
             def self.render_product(request:, response:)
-              need = request[:input][:need]
-              return response unless need.is_a?(Hash) && need[:deliverable_requirement]
+              input = request.fetch(:input)
+              need = input[:need]
+              product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
+              data = response[:data]
+              if need.is_a?(Hash) && need[:deliverable_requirement]
+                data = product.render(item: need[:deliverable_requirement], data: data, fields: request[:schema][:properties])
+              end
 
-              data = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.render(
-                item: need[:deliverable_requirement], data: response[:data], fields: request[:schema][:properties]
-              )
-              return response.merge(data: data) if data
+              return response.merge(data: data) if data && !product.repeats_plan?(input: input, data: data)
 
-              log.warn '[executive] action=prepare_deliverable status=rejected reason=invalid_format'
+              reason = data ? :repeated_plan : :invalid_format
+              log.warn "[executive] action=prepare_deliverable status=rejected reason=#{reason}"
               { success: false, reason: :invalid_output }
             end
             private_class_method :render_product

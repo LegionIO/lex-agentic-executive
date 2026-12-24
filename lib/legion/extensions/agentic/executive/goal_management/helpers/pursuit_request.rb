@@ -184,6 +184,8 @@ module Legion
                   Address the observed Plexus challenge and explain a concrete limit or counterexample.
                   A disputed or unresolved point must stay open. Agreement does not establish that a claim
                   is true. Two reviewers may share a model. Do not infer that their models are independent.
+                  The host supplies the Plexus verdict and model information separately. Keep the title
+                  and body free of reviewer attribution or verdict labels. Explain only the practical consequence.
                 TEXT
                 system = "#{request[:system]}\n#{instructions}"
                 return request.merge(input: input, system: system) unless input[:stage] == VERIFY
@@ -197,6 +199,19 @@ module Legion
                 fields = schema.fetch(:properties)
                 fields = fields.merge(challenge_quotes: fields.fetch(:quotes).merge(maxItems: 1))
                 request.merge(input: input, system: system, schema: schema.merge(properties: fields, required: fields.keys.map(&:to_s)))
+              end
+
+              def reviewed_artifact(artifact:, review:, **)
+                reports = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+                label = reports.footer(review: review)
+                return unless label && artifact.is_a?(Hash)
+                return unless artifact.values_at(:title, :body).all? do |text|
+                  text.is_a?(String) && text.valid_encoding? && !reports.reserved_attribution?(text: text)
+                end
+
+                rendered = artifact.merge(body: "#{artifact[:body]}\n\n#{label}")
+                limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
+                rendered if deliverable?(data: rendered, limits: limits)
               end
 
               def valid_challenge_quote?(artifact:, data:, limits:, **)

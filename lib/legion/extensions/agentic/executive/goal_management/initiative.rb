@@ -156,23 +156,19 @@ module Legion
               remember(review(selection: option))
             end
 
-            def record_feedback(goal_id:, outcome:, token:, select_next: true, stale_sources: nil, **)
+            def record_feedback(goal_id:, outcome:, token:, select_next: true, stale_sources: nil, current_sources: nil, **)
               return { recorded: false, reason: :unknown_goal } unless @context[:pursuit] && GOAL_OUTCOMES.include?(outcome)
 
               goal = feedback_goal(goal_id)
               return { recorded: false, reason: :confirmation_required } if paused?(goal: goal) && outcome != 'forgotten'
+              return { recorded: false, reason: :missing_review } if goal&.dig(:review_status) == 'withheld' && %w[helpful unhelpful].include?(outcome)
 
               event = { stage: 'feedback', goal_id: goal_id, outcome: outcome, id: token }
-              stale = goal_id if outcome == 'retry' && stale_work?(goal, stale_sources)
-              result = review(event: event, stale_goal_id: stale)
+              basis = retry_basis(goal: goal, stale_sources: stale_sources, current_sources: current_sources) if outcome == 'retry'
+              result = review(event: event, stale_goal_id: (goal_id if basis))
               return { recorded: false, reason: :unknown_goal } unless result[:changed] && result[:reason].to_s == outcome
 
-              @context[:pending_removals]&.delete(goal_id)
-              @context[:suspended_removals]&.delete(goal_id)
-              remember(result)
-              select_work if select_next == true
-              revised = result[:goals].find { |entry| entry[:id] == goal_id }
-              { recorded: true, reason: result[:reason], goal: revised || { id: goal_id, status: outcome } }
+              finish_feedback(result: result, event: event, select_next: select_next, basis: basis)
             end
 
             def reserve(now:, **)
@@ -261,9 +257,30 @@ module Legion
               goals.find { |entry| entry[:id] == id } || @context[:pursuit].fetch(:graded, []).find { |entry| entry[:id] == id }
             end
 
-            # Only the owner host can report a revoked batch. Reject a stale
-            # check on any other revision or a request with no such binding.
-            def stale_work?(goal, batch)
+            def finish_feedback(result:, event:, select_next:, basis:)
+              id = event[:goal_id]
+              @context[:pending_removals]&.delete(id)
+              @context[:suspended_removals]&.delete(id)
+              remember(result)
+              select_work if select_next == true
+              revised = result[:goals].find { |entry| entry[:id] == id }
+              revised = goals.find { |entry| entry[:id] == id } if revised&.dig(:requires_review) && revised[:verified]
+              receipt = { recorded: true, reason: result[:reason], goal: revised || { id: id, status: event[:outcome] } }
+              receipt[:review_retry] = true if basis == :review
+              receipt
+            end
+
+            # An earlier, untrustworthy presentation can only be replaced
+            # under the current review policy and the same active source grant.
+            def retry_basis(goal:, stale_sources:, current_sources:)
+              return unless goal && goal[:status] == 'ready'
+              return :source if !goal[:review_status] && same_batch?(goal, stale_sources)
+              return unless goal[:requires_review] && goal[:review_status] == 'withheld' && goal[:reason] == 'invalid_review'
+
+              :review if !goal[:requires_evidence] || same_batch?(goal, current_sources)
+            end
+
+            def same_batch?(goal, batch)
               return false unless goal && goal[:status] == 'ready' && goal[:requires_evidence]
               return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.valid_batch?(sources: batch)
 
@@ -271,7 +288,7 @@ module Legion
             end
 
             def budget_outcome(response, stopped)
-              return :invalid_response if stopped == :invalid_citation
+              return :invalid_response if %i[invalid_citation invalid_review].include?(stopped)
               return :success if stopped || response[:success] == true
 
               RETRY.fetch(response[:reason], :error)
@@ -324,11 +341,19 @@ module Legion
               case claim.dig(:step, :stage)
               when 'work'
                 evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
-                return :missing_review unless evidence.confirmed(requirement: requirement, turns: claim[:research_turns], calls: response[:research])
+                assessment = evidence.confirmed(requirement: requirement, turns: claim[:research_turns], calls: response[:research])
+                draft = response[:data]
               when 'verify'
-                return :missing_review unless claim[:confirmed_review]
+                assessment = claim[:confirmed_review]
+                draft = claim.dig(:request, :input, :artifact)
+              else
+                return
               end
-              nil
+              return :missing_review unless assessment
+
+              :invalid_review unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.reviewed_artifact(
+                artifact: draft, review: assessment
+              )
             end
 
             def check_verdict(claim:, response:, review_goal:)
@@ -459,7 +484,9 @@ module Legion
 
             def review_binding(requirement, turns, calls)
               policy = Legion::Extensions::Agentic::Executive.settings[:goal_management][:research]
-              return unless policy[:enabled] && policy[:stages][:work] && policy[:tools][:plexus]
+              return unless policy[:stages][:work] && Legion::Extensions::Agentic::Executive::GoalManagement::Research.available_tools.include?(
+                Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW
+              )
 
               evidence = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
               current = Array(turns).last(policy[:max_turns_per_goal]).select do |row|
@@ -479,13 +506,30 @@ module Legion
               saved = result[:snapshot][:goals].to_h { |item| [item[:id], item[:research_turns]] }
               requirements = facts.filter_map { |fact| [fact[:id], fact[:review_requirement]] if fact.is_a?(Hash) }.to_h
               marked.each do |goal|
-                next if !paused?(goal: goal) && review_binding(requirements[goal[:need_id]], saved[goal[:id]], calls[goal[:id]])
+                assessment = review_binding(requirements[goal[:need_id]], saved[goal[:id]], calls[goal[:id]])
+                next if project_assessment(goal, assessment)
 
                 goal.delete(:artifact)
                 goal.delete(:review_basis)
                 goal.merge!(verified: false, review_status: 'withheld')
               end
               result
+            end
+
+            def project_assessment(goal, assessment)
+              return false if paused?(goal: goal) || !assessment
+              return true unless goal[:artifact]
+
+              preview = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.reviewed_artifact(
+                artifact: goal[:artifact], review: assessment
+              )
+              unless preview
+                goal.merge!(reason: 'invalid_review', next_action: 'retry') if goal[:status] == 'ready'
+                return false
+              end
+
+              goal[:artifact] = preview
+              true
             end
 
             def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, facts: @knowledge.call[:facts])

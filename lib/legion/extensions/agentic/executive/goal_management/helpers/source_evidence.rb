@@ -24,6 +24,7 @@ module Legion
               UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
               STOPS = {
                 missing_review:       'The requested Plexus challenge did not produce a usable review. Check access and the research limits before retrying.',
+                invalid_review:       'The draft could not carry an authoritative Plexus result. No verified answer was released.',
                 missing_evidence:     'No current primary source supported this request. Check the available documents before retrying.',
                 conflicting_evidence: 'A label matches multiple documents or conflicting revisions. Resolve the conflict before retrying.',
                 invalid_citation:     'The draft did not cite the required evidence. No verified answer was released.'

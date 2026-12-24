@@ -365,6 +365,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       verdict[:challenge_quotes] = [review_text]
     end
 
+    # Reproduce a pre-footer draft using the previous admission rule. Every
+    # other stage, including the bound review and persistence, stays in place.
+    def legacy_review(sources: false)
+      reports = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+      allow(reports).to receive(:reserved_attribution?).and_return(false)
+      incorrect = 'Plexus assessment is agreement.'
+      draft[:body] = draft[:body].sub(review_text, incorrect)
+      verdict[:challenge_quotes] = [incorrect]
+      run_stage(actions: [])
+      actions = [[plexus, review_query]]
+      actions.unshift([knowledge, '¿Qué se debe registrar?']) if sources
+      expect(run_stage(actions: actions)).to include(status: :drafted)
+      expect(run_stage(actions: [])).to include(status: :ready)
+      allow(reports).to receive(:reserved_attribution?).and_call_original
+      expect(read_review).to include(reason: 'invalid_review', review_status: 'withheld', verified: false, next_action: 'retry')
+      expect(read_review).not_to have_key(:artifact)
+    end
+
     context 'when the person asks for a challenge to a specific claim' do
       let(:fact) { super().merge(review_requirement: challenge) }
 
@@ -395,7 +413,10 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(inputs.last.dig(:schema, :required)).to include('challenge_quotes')
         expect(Legion::JSON.dump(inputs.last)).not_to include('Prefer a larger tray.')
         expect(Legion::JSON.dump(context)).not_to include('Use separate labels.', 'model-one', 'req-0')
-        expect(read_review.dig(:artifact, :body)).to include(review_text)
+        expected = "#{draft[:body]}\n\n[Plexus · disagreement · same model ID]"
+        expect(read_review.dig(:artifact, :body)).to eq(expected)
+        expect(initiative.goals.first.dig(:artifact, :body)).to eq(expected)
+        expect(context[:pursuit][:goals].first.dig(:draft, :body)).to eq(draft[:body])
         expect(initiative.history.map { |entry| entry[:kind] }).to eq(%w[attempt check])
       end
 
@@ -477,11 +498,86 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         end
       end
 
+      it 'declines new votes on an earlier contradictory draft and permits only a deliberate current retry' do
+        legacy_review
+        id = goal_id
+        previous = Legion::JSON.dump(context)
+        %w[helpful unhelpful].each do |outcome|
+          expect(initiative.record_feedback(goal_id: id, outcome: outcome, token: outcome)).to include(recorded: false)
+        end
+        expect(initiative.history.map { |row| row[:kind] }).not_to include('benefit')
+        feedback = { goal_id: id, outcome: 'retry', token: 'retry-untrusted' }
+        policy[:research] = { tools: { plexus: false } }
+        expect(initiative.record_feedback(**feedback)).to include(recorded: false)
+        expect(Legion::JSON.dump(context)).to eq(previous)
+        policy[:research] = {}
+        expect(initiative.record_feedback(**feedback)).to include(recorded: true, review_retry: true, reason: :retry)
+        expect(initiative.goals.first).to include(stage: 'plan', requires_review: true)
+        expect(initiative.goals.first[:id]).not_to eq(id)
+        expect(initiative.goal_review(goal_id: id)).to be_nil
+      end
+
+      it 'rejects a model attributing the opposite verdict before a positive quote can receive credit' do
+        claim = 'Plexus assessment is agreement. Verify this with a second reading.'
+        draft[:body] = draft[:body].sub(review_text, claim)
+        verdict[:challenge_quotes] = [claim]
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :invalid_review)
+        expect(initiative.goals.first).to include(verified: false, reason: 'invalid_review')
+        expect(initiative.history).to be_empty
+        expect(read_review).not_to have_key(:artifact)
+        expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[plan research work])
+      end
+
+      it 'reserves the canonical status in both title and content, even on a correctly guessed assessment' do
+        draft[:title] = '[Ｐｌｅｘｕｓ · disagreement · different model IDs]'
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :invalid_review)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'requires the independent verifier to quote the implication, never the host label' do
+        plan_and_review
+        verdict[:challenge_quotes] = ['[Plexus · disagreement · same model ID]']
+        expect(run_stage(actions: [])).to include(status: :retry)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'does not guess model identity and keeps a legitimate mention of Plexus as the subject' do
+        answers[plexus][:dispatches].last.delete(:route)
+        answers[plexus][:outcome] = 'unresolved'
+        draft[:title] = 'Plan de integración con Plexus'
+        plan_and_review
+        expect(run_stage(actions: [])).to include(status: :ready)
+        expect(read_review[:research_turns].first).not_to have_key(:same_model)
+        expect(read_review.dig(:artifact, :body)).to end_with('[Plexus · unresolved · model IDs unavailable]')
+      end
+
+      it 'withdraws a current artifact on host exclusion without losing the receipt on reactivation' do
+        plan_and_review
+        expect(run_stage(actions: [])).to include(status: :ready)
+        saved = Legion::JSON.dump(context)
+        Legion::Settings.with_overlay(extensions: { blocked: ['lex-llm-plexus'] }) do
+          expect(read_review).to include(verified: false, review_status: 'withheld', research_turns: [])
+          expect(initiative.goals.first).not_to have_key(:artifact)
+        end
+        expect(read_review.dig(:artifact, :body)).to end_with('[Plexus · disagreement · same model ID]')
+        expect(Legion::JSON.dump(context)).to eq(saved)
+      end
+
+      it 'honors the original delivery limit including the byte cost of the authoritative label' do
+        policy[:prompt] = { body_bytes: draft[:body].bytesize }
+        run_stage(actions: [])
+        expect(run_stage(actions: [[plexus, review_query]])).to include(status: :blocked, reason: :invalid_review)
+        expect(read_review).not_to have_key(:artifact)
+      end
+
       it 'shows distinct model IDs and does not repeat the required review during verification' do
         answers[plexus][:dispatches].last[:route][:model] = 'model-two'
         plan_and_review
         expect(read_review[:research_turns].first).to include(same_model: false, summary: a_string_including('different model IDs'))
         expect(run_stage(actions: [])).to include(status: :ready)
+        expect(read_review.dig(:artifact, :body)).to end_with('[Plexus · disagreement · different model IDs]')
         expect(calls.size).to eq(1)
       end
     end
@@ -805,6 +901,23 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
                                                  confirmed_sources: [include(excerpt: draft[:source_quotes].first)])
           expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
           expect(read_review).to include(requires_evidence: true, requires_review: true, verified: true)
+        end
+
+        it 'requires current primary source authorization to replace a legacy contradictory result' do
+          legacy_review(sources: true)
+          id = goal_id
+          batch = initiative.source_receipts(goal_ids: [id]).fetch(id)
+          feedback = { goal_id: id, outcome: 'retry', token: 'retry-checked' }
+          expect(initiative.record_feedback(**feedback)).to include(recorded: false)
+          expect(initiative.record_feedback(**feedback, stale_sources: batch)).to include(recorded: false)
+          different = batch.map { |row| row.merge(revision: 'a' * 64) }
+          expect(initiative.record_feedback(**feedback, current_sources: different)).to include(recorded: false)
+          context[:pending_removals] = [id]
+          expect(initiative.record_feedback(**feedback, current_sources: batch)).to include(recorded: false)
+          context.delete(:pending_removals)
+          expect(initiative.record_feedback(**feedback, current_sources: batch)).to include(recorded: true, review_retry: true)
+          expect(initiative.goals.first).to include(stage: 'plan', requires_review: true, requires_evidence: true)
+          expect(initiative.goals.first[:id]).not_to eq(id)
         end
 
         it 'never substitutes an opinion for primary evidence or expands a one-turn budget' do

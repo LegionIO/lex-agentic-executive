@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_snapshot'
+require 'legion/extensions/agentic/executive/goal_management/helpers/research_review'
 require 'legion/extensions/agentic/executive/goal_management/helpers/source_evidence'
 require 'legion/extensions/agentic/executive/settings'
 require 'legion/json/helper'
@@ -177,10 +178,11 @@ module Legion
 
                 def review_rows(result:, limits:)
                   transcript = result[:transcript]
+                  assessments = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview::ASSESSMENTS
                   return [] unless result[:status] == 'completed' && reference?(id: result[:session_id]) &&
                                    transcript.is_a?(Array) && transcript.size.between?(2, limits[:plexus_turns]) && result[:turns] == transcript.size &&
                                    transcript.all?(Hash) &&
-                                   %w[agreement disagreement unresolved].include?(result[:outcome])
+                                   assessments.include?(result[:outcome])
 
                   transcript.each_with_index.map do |turn, index|
                     turn.slice(:content, :producer).merge(id: "#{result[:session_id]}:#{index}", outcome: result[:outcome])

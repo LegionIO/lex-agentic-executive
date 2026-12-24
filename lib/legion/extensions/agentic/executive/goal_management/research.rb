@@ -102,6 +102,11 @@ module Legion
             # Bundler may define only the optional Plexus version before host discovery.
             # Require the actual nested tool control, including on backported releases.
             def self.bounded_review?
+              # Bundler can load the classes even when the host explicitly
+              # blocks registration. Standalone clients omit both host settings.
+              return false if Array(Legion::Settings.dig(:extensions, :blocked)).include?('lex-llm-plexus')
+              return false if Legion::Settings.dig(:extensions, :llm, :plexus, :enabled) == false
+
               defined?(Legion::Extensions::Llm::Plexus.default_settings) && Legion::Extensions::Llm::Plexus.default_settings.key?(:tool_choice)
             end
 

@@ -320,6 +320,10 @@ The worker first obtains any required primary passages. It then offers the regis
 
 The drafting turn can use the returned challenge. The independent verifier receives the original need, the draft, the recorded assessment and any authenticated source excerpts. A pass requires an exact excerpt from the draft showing how it addresses the challenge. A review cannot establish that an external test ran, that a system recovered or that the person benefited.
 
+The host renders the assessment and model information on a separate line such as `[Plexus · disagreement · same model ID]`. The line comes from the authorized review receipt on each read. It stays outside the verifier’s quote collection and counts toward the original delivery budget. Competing Plexus verdict labels and forged footers stop the draft with `invalid_review`. A plain reference to Plexus as the subject of the work remains valid.
+
+If an earlier ready draft contains a competing label, the owner sees `review_status: withheld` and the draft cannot earn a new vote. An explicit retry can retire that invalid presentation while its permissions are still current. A document-backed draft also requires the host to reconfirm the identical source batch. Read-only inspection never starts another attempt.
+
 Use the owner’s goal and review views to distinguish a required review from an optional one. An unavailable review stops with `missing_review`. The owner can retry after restoring the grant or budget. A later opt-out or a missing required receipt withholds the reviewed artifact. The worker keeps the current deadline, turn limit and source grant checks throughout.
 
 ### Following an Executive job

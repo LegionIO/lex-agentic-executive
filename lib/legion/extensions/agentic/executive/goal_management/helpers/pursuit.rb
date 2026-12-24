@@ -371,7 +371,7 @@ module Legion
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.key?(reason)
 
                 fact = @facts.fetch(goal[:need_id])
-                reason == :missing_review ? fact.key?(:review_requirement) : fact.key?(:evidence_requirement)
+                %i[missing_review invalid_review].include?(reason) ? fact.key?(:review_requirement) : fact.key?(:evidence_requirement)
               end
 
               def process_response(goal, event, receipt)
@@ -498,7 +498,8 @@ module Legion
               # The host still owns the spent budget. A fresh Self choice
               # must precede any further work and receives a new goal ID.
               def retry_work(goal)
-                stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && @facts.fetch(goal[:need_id])[:evidence_requirement]
+                fact = @facts.fetch(goal[:need_id])
+                stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && (fact[:evidence_requirement] || fact[:review_requirement])
                 return :stale_event unless goal[:status] == 'blocked' || stale
 
                 @state[:goals].delete(goal)
@@ -524,7 +525,7 @@ module Legion
                 result[:requires_evidence] = true if fact[:evidence_requirement]
                 result[:requires_review] = true if fact[:review_requirement]
                 if goal[:evidence_stop]
-                  result[:reason] = :missing_review if goal[:evidence_stop] == 'missing_review'
+                  result[:reason] = goal[:evidence_stop] if %w[missing_review invalid_review].include?(goal[:evidence_stop])
                   result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)
                 end
                 result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,

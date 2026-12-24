@@ -8,6 +8,8 @@
 
 ### Fixed
 - Stop once when a required reviewer is unavailable or the research limits cannot accommodate the check. Withhold reviewed work if its required receipt or permission is missing.
+- Render the verdict from the current review receipt. Reject competing Plexus labels, withhold misleading earlier drafts and honor a disabled or excluded reviewer after restart.
+- Refuse new votes on withheld reviews. Permit an owner to replace an earlier inaccurate presentation only with current authority and any required document confirmation.
 - Require independent verification to cite how the draft handles the challenge. Keep proposed checks distinct from observed outcomes when planning and reviewing a checklist.
 
 ## [0.2.11] - 2026-12-24

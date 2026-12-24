@@ -306,6 +306,8 @@ For this work, the first research choice must find a primary passage through the
 
 Alongside each citation the host retains its byte offset, length and SHA-256 digest. At verification it uses the existing `current_source:` callback to recheck the same owner, document revision and bytes. Only the cited excerpts reach that review. A match identifies the source. The independent reviewer still has to check whether it supports the claim.
 
+Knowledge can report a filename collision before ranking results. Executive also checks the document and revision identities of every returned match for a selected label, including secondary citations and results beyond the prompt budget. Multiple sections from one document can support a claim. A label mapping to distinct documents or conflicting revisions stops the attempt before the model receives those passages.
+
 If a timeout interrupts drafting or verification calls for a replacement draft, its new attempt must obtain the requested passages under a current grant. Executive allows that Knowledge lookup even when the question is unchanged. The same lookup runs at most once per attempt. Existing limits on research turns, retries and replanning still apply.
 
 Before delivering work the host rechecks `source_receipts(goal_ids:)`. An empty list on a marked goal means the sources are unavailable. An explicit owner retry can replace an older verified draft only when the host confirms that the exact source batch is stale. It cannot override a hold, revive the old draft or refund the spent budget. Unmarked work keeps the existing selection policy and may finish with no tool calls.

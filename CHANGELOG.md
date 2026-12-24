@@ -8,6 +8,7 @@
 - Let the independent verifier inspect only the authorized cited excerpts after restart. Store byte ranges and digests. An explicit retry after a confirmed source change starts a fresh decision and discards the obsolete draft.
 - Accept source requirements only on explicit work requests. Recheck the document grant after each selection so a withdrawal during inference prevents the next tool call.
 - Permit an authorized replacement draft to read the same required primary passage again. Continue suppressing duplicate lookups within each attempt and ordinary repeat searches across retries.
+- Withhold a requested document when its label identifies different sources, including a conflict outside the prompt limit or in a shared passage's other citations.
 - Expose a bounded source receipt projection for host revalidation. Leave ordinary work and earlier snapshots compatible.
 
 ## [0.2.10] - 2026-12-23

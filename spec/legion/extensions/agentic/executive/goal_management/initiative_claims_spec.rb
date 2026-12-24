@@ -522,6 +522,42 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         expect(read_review[:why]).to include('conflicting revisions')
       end
 
+      it 'stops when Knowledge has already rejected an ambiguous requested label' do
+        answers[knowledge].merge!(sources: [], metadata: { retrieval_status: 'failed', retrieval_error: 'ambiguous_source_label' })
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :conflicting_evidence)
+        expect(calls.size).to eq(1)
+        expect(seen).to be_empty
+        expect(inputs.size).to eq(2)
+      end
+
+      it 'checks document identities beyond the evidence item limit before sending any passages to a model' do
+        answers[knowledge][:sources].concat(Array.new(3) { |index| source.merge(id: index + 10, content: "Material del taller #{index}.") })
+        answers[knowledge][:sources] << source.merge(id: 44, document_id: 'a' * 64, revision: 'b' * 64)
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :conflicting_evidence)
+        expect(seen).to be_empty
+        expect(inputs.map { |request| request.dig(:input, :stage) }).to eq(%w[plan research])
+        expect(read_review[:research_turns].first).to include(status: 'rejected', sources: [])
+      end
+
+      it 'rejects a passage that cites multiple documents under a single label' do
+        answers[knowledge][:sources].first[:citations] = [source.slice(:document_id, :revision), { document_id: 'c' * 64, revision: '9' * 64 }]
+        prepare
+        expect(run_stage(actions: [[knowledge, '¿Qué debo comparar?']])).to include(status: :blocked, reason: :conflicting_evidence)
+        expect(seen).to be_empty
+        expect(read_review[:research_turns].first[:sources]).to be_empty
+      end
+
+      it 'accepts multiple sections of the same source and ignores unrelated basenames' do
+        answers[knowledge][:sources].first[:citations] = [1, 2].map { |index| source.slice(:document_id, :revision).merge(section_index: index) }
+        answers[knowledge][:sources] << source.merge(id: 92, source_label: 'Otro.md', document_id: 'c' * 64)
+        answers[knowledge][:sources] << source.merge(id: 93, source_label: 'Otro.md', document_id: 'd' * 64)
+        write_draft
+        expect(run_stage(actions: [])).to include(status: :ready)
+        expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:source_label] }).to eq(['Taller.md'])
+      end
+
       it 'refuses a source-free completion even if the selector chooses done' do
         prepare
         expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_evidence)

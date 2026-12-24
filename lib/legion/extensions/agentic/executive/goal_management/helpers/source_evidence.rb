@@ -24,7 +24,7 @@ module Legion
               UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
               STOPS = {
                 missing_evidence:     'No current primary source supported this request. Check the available documents before retrying.',
-                conflicting_evidence: 'The same source returned conflicting revisions. Resolve the conflict before retrying.',
+                conflicting_evidence: 'A label matches multiple documents or conflicting revisions. Resolve the conflict before retrying.',
                 invalid_citation:     'The draft did not cite the required evidence. No verified answer was released.'
               }.freeze
 
@@ -55,7 +55,9 @@ module Legion
                     !conflicting?(sources: sources)
                 end
 
-                def conflicting?(sources:, **)
+                def conflicting?(sources:, result: nil, **)
+                  return true if result.is_a?(Hash) && ambiguous_lookup?(result: result, sources: sources)
+
                   sources.group_by { |source| source[:id] }.any? { |_, matches| matches.map { |row| row.values_at(*FIELDS) }.uniq.size > 1 } ||
                     sources.group_by { |source| source[:source_label] }.any? do |_, matches|
                       matches.map { |row| row.values_at(:document_id, :revision) }.uniq.size > 1
@@ -112,6 +114,25 @@ module Legion
                 end
 
                 private
+
+                # Earlier Knowledge versions can place another document behind
+                # the prompt limit or in a shared passage's secondary citations.
+                # Inspect identity fields only. Never expand the evidence budget.
+                def ambiguous_lookup?(result:, sources:)
+                  metadata = result[:metadata]
+                  return true if metadata.is_a?(Hash) && metadata[:retrieval_error] == 'ambiguous_source_label'
+                  return false if sources.empty? || !result[:sources].is_a?(Array)
+
+                  labels = sources.to_h { |row| [row[:source_label], row.values_at(:document_id, :revision)] }
+                  result[:sources].any? do |row|
+                    next unless row.is_a?(Hash) && labels.key?(row[:source_label])
+
+                    expected = labels.fetch(row[:source_label])
+                    citations = row.fetch(:citations, [])
+                    row.values_at(:document_id, :revision) != expected || !citations.is_a?(Array) ||
+                      citations.any? { |ref| !ref.is_a?(Hash) || ref.values_at(:document_id, :revision) != expected }
+                  end
+                end
 
                 def valid_span?(row)
                   return false unless row.is_a?(Hash) && row.size == 4 && row.key?(:id) && row[:offset].is_a?(Integer) && row[:offset] >= 0

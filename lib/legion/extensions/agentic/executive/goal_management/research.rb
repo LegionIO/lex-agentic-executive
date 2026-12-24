@@ -473,7 +473,7 @@ module Legion
               rows = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.collect(
                 tool: tool, result: result, limits: @policy, remaining: @remaining, target: @technical_target, requirement: @requirement
               )
-              rows = collect_documents(rows) if @requirement && tool == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
+              rows = collect_documents(rows, result: result) if @requirement && tool == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
               @remaining -= rows.sum { |row| json_dump(row).bytesize }
               sources = rows.map { |row| row.slice(:id, :digest) }
               @references << { id: id, tool: tool, sources: sources } if rows.any?
@@ -487,16 +487,16 @@ module Legion
               observation
             end
 
-            def collect_documents(rows)
-              return [] if rows.empty?
-
+            def collect_documents(rows, result:)
               proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
               selected = rows.select { |row| @query_labels.empty? || @query_labels.include?(row[:source_label]) }
               merged = @documents + selected
-              if proof.conflicting?(sources: merged)
+              if proof.conflicting?(sources: merged, result: result)
                 @failure = { success: false, reason: :conflicting_evidence }
                 return []
               end
+              return [] if rows.empty?
+
               merged = merged.uniq { |source| source[:id] }.take(proof::MAX_SOURCES)
               batch = merged.map { |source| source.slice(*proof::FIELDS) }
               unless proof.valid_batch?(sources: batch) && authorized_sources?(batch)

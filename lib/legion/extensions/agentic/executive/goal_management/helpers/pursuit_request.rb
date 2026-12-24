@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
+require 'legion/extensions/agentic/executive/goal_management/helpers/deliverable'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/goal_management/helpers/research_review'
 require 'legion/extensions/agentic/executive/goal_management/helpers/source_evidence'
@@ -101,24 +102,12 @@ module Legion
                 values = Legion::Extensions::Agentic::Executive.settings[:goal_management]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: values)
                 limits = values[:prompt]
-                need = step.fetch(:need).slice(:kind, :topic, :value, :evidence_requirement, :review_requirement)
+                need = step.fetch(:need).slice(:kind, :topic, :value, :evidence_requirement, :review_requirement, :deliverable_requirement)
                 input = { stage: stage, need: need, approach: step.fetch(:approach) }
                 task = TASKS.fetch(stage)
                 task = format(task, delivery: delivery(limits: limits)) if stage == WORK
                 system = INSTRUCTIONS + task
-                if need.key?(:evidence_requirement)
-                  unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.valid_requirement?(requirement: need[:evidence_requirement])
-                    raise ArgumentError, 'invalid source requirement'
-                  end
-
-                  system += EVIDENCE
-                end
-                if need.key?(:review_requirement)
-                  review = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
-                  raise ArgumentError, 'invalid review requirement' unless review.valid_requirement?(requirement: need[:review_requirement])
-
-                  system += CHALLENGE
-                end
+                system += evidence_instructions(need: need)
                 if step[:constraints]
                   rows = safe_preferences(rows: step[:constraints]).first(limits[:max_preferences])
                   if rows.any?
@@ -137,7 +126,59 @@ module Legion
                   raise ArgumentError, 'the saved step exceeds the current prompt limits'
                 end
 
-                { system: system, input: input, schema: schema(stage: stage, limits: limits) }
+                request = { system: system, input: input, schema: schema(stage: stage, limits: limits) }
+                return request unless need.key?(:deliverable_requirement)
+
+                with_product(request: request, limits: limits, item: need[:deliverable_requirement])
+              end
+
+              def evidence_instructions(need:, **)
+                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+                review = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+                if need.key?(:evidence_requirement) && !proof.valid_requirement?(requirement: need[:evidence_requirement])
+                  raise ArgumentError, 'invalid source requirement'
+                end
+                if need.key?(:review_requirement) && !review.valid_requirement?(requirement: need[:review_requirement])
+                  raise ArgumentError, 'invalid review requirement'
+                end
+
+                [(EVIDENCE if need[:evidence_requirement]), (CHALLENGE if need[:review_requirement])].compact.join
+              end
+
+              def with_product(request:, limits:, item:, **)
+                product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
+                unless product.valid?(item: item) && product.fits?(item: item, limits: limits) && request.dig(:input, :approach) == item[:format]
+                  raise ArgumentError, 'invalid work product requirement'
+                end
+
+                stage = request.dig(:input, :stage)
+                schema = request.fetch(:schema)
+                rows = list(minimum: product.minimum(format: item[:format]), limits: limits)
+                fields = product.fields(item: item, stage: stage, fields: schema[:properties], list: rows)
+                request.merge(system: request[:system] + product.instruction(item: item, stage: stage),
+                              schema: schema.merge(properties: fields, required: fields.keys.map(&:to_s)))
+              end
+
+              def valid_deliverable_quotes?(artifact:, data:, criteria:, limits:, **)
+                return false unless data.is_a?(Hash) && data[:deliverable_quotes].is_a?(Array)
+
+                citations = data[:deliverable_quotes]
+                return citations.empty? if data[:passed] == false
+                return false unless data[:passed] == true && citations.size == criteria.size
+
+                return false unless valid_field?(value: citations, rule: list(minimum: 1, limits: limits))
+
+                # Separate conditions may share a sentence, but cannot claim
+                # the same text, reverse its order or overlap an earlier quote.
+                body = artifact.fetch(:body)
+                offset = 0
+                citations.all? do |quote|
+                  start = body.index(quote, offset)
+                  next false unless start
+
+                  offset = start + quote.length
+                  true
+                end
               end
 
               def fits_prompt?(plan:, artifact:, note:, limits:, **)

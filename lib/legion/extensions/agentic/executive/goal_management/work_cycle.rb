@@ -2,6 +2,7 @@
 
 require 'legion/logging'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
+require 'legion/extensions/agentic/executive/goal_management/helpers/deliverable'
 require 'legion/extensions/agentic/executive/goal_management/release_check'
 require 'legion/extensions/agentic/executive/goal_management/research'
 
@@ -115,6 +116,7 @@ module Legion
               elapsed_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
               receipts = research if request[:input][:stage] == 'work'
               response = checked_response(result: result, schema: request[:schema], research: receipts, elapsed_ms: elapsed_ms)
+              response = render_product(request: request, response: response) if response[:success] && request.dig(:input, :stage) == 'work'
               return response unless requirement && research
               return { success: false, reason: :missing_evidence } unless research.current_sources?
               return response unless receipts && response[:success]
@@ -126,6 +128,20 @@ module Legion
               cited ? response.merge(cited) : { success: false, reason: :invalid_citation }
             end
             private_class_method :infer
+
+            def self.render_product(request:, response:)
+              need = request[:input][:need]
+              return response unless need.is_a?(Hash) && need[:deliverable_requirement]
+
+              data = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.render(
+                item: need[:deliverable_requirement], data: response[:data], fields: request[:schema][:properties]
+              )
+              return response.merge(data: data) if data
+
+              log.warn '[executive] action=prepare_deliverable status=rejected reason=invalid_format'
+              { success: false, reason: :invalid_output }
+            end
+            private_class_method :render_product
 
             def self.checked_response(result:, schema:, research:, elapsed_ms:)
               if result.is_a?(Hash) && result[:success] == false

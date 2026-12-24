@@ -298,6 +298,19 @@ the following limits or disable individual tools.
 | `max_elapsed_seconds` | 45 | Stop admitting research turns after this interval. Active calls keep their own timeouts. |
 | `plexus_turns` | 2 | Reviewer turns per Plexus call, with a minimum of two. |
 
+### A requested work product
+
+A reviewed explicit need can carry `deliverable_requirement` with a `format` and zero or more literal `criteria`. The requirement belongs only to that need. Self receives one eligible format for the work. An unrelated request can still choose a different approach. A changed requirement invalidates the previous attempt.
+
+| Requested format | What the worker produces |
+| --- | --- |
+| `checklist` | An unchecked action and an observable pass condition on every line |
+| `comparison` | At least two alternatives, each paired with its distinguishing feature |
+| `diagnostic_questions` | One question and the observation needed to answer it per line |
+| `draft` | The complete text of the requested draft |
+
+The model proposes the paired items. The host validates their lengths and counts, renders each pair, then adds any required source references. The existing response keeps `title` and `body`. When explicit conditions are present, a successful review must cite distinct, ordered excerpts of that body covering them. A proposed test is not evidence that anyone ran it. Document citations and an independent challenge have their own checks on the same draft.
+
 ### Requests for primary evidence
 
 A supported need or opportunity can carry an `evidence_requirement` from a reviewed human request. Its `source` describes the requested material. Its `references` list contains exact document labels when supplied. A label grants no access. The scoped host authorizes each lookup and validates the current owner and document revision.

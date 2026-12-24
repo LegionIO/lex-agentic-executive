@@ -77,6 +77,9 @@ module Legion
               end
 
               def related?(preference, need)
+                request = need[:deliverable_requirement]
+                return false if request && preference[:approach] && preference[:approach] != request[:format]
+
                 subject = canonical(need[:topic])
                 topic = canonical(preference[:topic])
                 return true if subject == topic
@@ -164,6 +167,8 @@ module Legion
               end
 
               def selection_basis(selection, events)
+                return ['supported_need', []] if @facts.fetch(selection[:need_id])[:deliverable_requirement]
+
                 ids = selection.fetch(:outcome_ids, [])
                 prior = events.select { |event| event[:kind] != 'attempt' && ids.include?(event[:id]) }
                 basis = prior_reason(selection[:reason].to_s, prior) || initial_reason(selection)
@@ -205,6 +210,7 @@ module Legion
                 context = "#{constraints} relevant #{constraints == 1 ? 'preference' : 'preferences'}"
                 prior = goal.fetch(:outcome_ids, []).filter_map { |id| outcomes[id] }
                 reason = REASONS.fetch(supported_reason(goal, prior))
+                reason = 'You requested this format for this work.' if @facts.fetch(goal[:need_id])[:deliverable_requirement]
                 explanation = { why: "#{evidence}, #{context}. #{reason}", constraint_count: constraints, constraint_ids: goal.fetch(:constraint_ids, []) }
                 explanation[:outcome_ids] = prior.map { |event| event[:id] } if prior.any?
                 explanation

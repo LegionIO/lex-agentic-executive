@@ -122,7 +122,7 @@ module Legion
               { status: :chosen, reason: :initiative, task: task, goal_id: goal[:id], focus: goal[:topic],
                 method: goal[:approach], stage: goal[:stage], evidence_ids: goal[:evidence_ids],
                 reasons: [goal[:why]], research: goal[:research], requires_evidence: goal[:requires_evidence],
-                requires_review: goal[:requires_review], review_status: goal[:review_status] }.compact
+                requires_review: goal[:requires_review], review_status: goal[:review_status], deliverable: goal[:deliverable] }.compact
             end
 
             def paused?(goal:, **)
@@ -357,6 +357,8 @@ module Legion
             end
 
             def check_verdict(claim:, response:, review_goal:)
+              criteria = claim.dig(:request, :input, :need, :deliverable_requirement, :criteria)
+              response = check_deliverable(claim: claim, response: response, criteria: criteria) if response[:success] == true && criteria&.any?
               response = independent_check(claim: claim, response: response) if review_goal && response[:success] == true
               return response unless response[:success] == true && claim[:confirmed_review]
 
@@ -368,6 +370,17 @@ module Legion
               end
 
               response.merge(data: response[:data].except(:challenge_quotes))
+            end
+
+            def check_deliverable(claim:, response:, criteria:)
+              prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+              limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
+              unless prompt.valid_deliverable_quotes?(artifact: claim.dig(:request, :input, :artifact), data: response[:data], criteria: criteria, limits: limits)
+                log.warn '[executive] action=verify_deliverable status=rejected reason=invalid_citation'
+                return { success: false, reason: :invalid_output }
+              end
+
+              response.merge(data: response[:data].except(:deliverable_quotes))
             end
 
             def observed_calls(claim)

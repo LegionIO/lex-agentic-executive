@@ -353,6 +353,143 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
     end
 
+    let(:product) { { format: 'checklist', criteria: ['Identificar las muestras', 'Comparar los colores'] } }
+    let(:checklist) do
+      { title:           'Ficha de esmaltes',
+        checks:          ['Asigna un código a la muestra.', 'Registra el color y el acabado.'],
+        pass_conditions: ['Cada pieza tiene un identificador único.', 'La ficha incluye ambas mediciones.'] }
+    end
+
+    context 'when a reviewed format applies to only this need' do
+      let(:fact) { super().merge(deliverable_requirement: product) }
+      let(:draft) { checklist }
+      let(:verdict) { super().merge(deliverable_quotes: checklist[:pass_conditions].dup) }
+
+      def prepare_checklist
+        expect(run_stage(actions: [])).to include(status: :planned)
+        expect(run_stage(actions: [])).to include(status: :drafted)
+      end
+
+      it 'offers just the requested product, assembles each pair and checks all explicit conditions after restart' do
+        expect(choices.first[:needs].first).to include(options: ['checklist'], clarifying_options: [])
+        expect(initiative.goals.first).to include(approach: 'checklist', deliverable: 'checklist', constraint_count: 0)
+        prepare_checklist
+        task = inputs.find { |row| row.dig(:input, :stage) == 'work' }
+        expect(task[:schema][:required]).to match_array(%w[title checks pass_conditions])
+        expect(run_stage(actions: [])).to include(status: :ready)
+        draft_text = read_review.dig(:artifact, :body)
+        expect(draft_text.lines(chomp: true)).to eq(checklist[:checks].zip(checklist[:pass_conditions]).map { |job, check| "- [ ] #{job} — #{check}" })
+        expect(inputs.last[:schema][:required]).to include('deliverable_quotes')
+        expect(inputs.reject { |row| row.dig(:input, :stage) == 'research' }.map do |request|
+          request.dig(:input, :need, :deliverable_requirement)
+        end).to eq([product] * 3)
+        expect(initiative.decision(task: fact[:topic], options: nil, methods: nil)).to include(deliverable: 'checklist', method: 'checklist')
+        expect(context[:preferences]).to be_empty
+        expect(Legion::JSON.dump(context[:pursuit])).not_to include(*product[:criteria])
+      end
+
+      it 'blocks a comparison essay even if it describes the same experiment' do
+        allow(Time).to receive(:now).and_return(Time.at(100))
+        draft.replace(title: 'Comparación', body: 'Compara el color y el acabado de cada muestra en dos cocciones.')
+        run_stage(actions: [])
+        expect(run_stage(actions: [])).to include(status: :retry)
+        allow(Time).to receive(:now).and_return(Time.at(131))
+        expect(run_stage(actions: [])).to include(status: :blocked)
+        expect(inputs.map { |row| row.dig(:input, :stage) }).not_to include('verify')
+        expect(initiative.history).to be_empty
+        expect(read_review).not_to have_key(:artifact)
+      end
+
+      it 'rejects a check without an observable condition' do
+        draft[:pass_conditions].pop
+        run_stage(actions: [])
+        expect(run_stage(actions: [])).to include(status: :retry)
+        expect(initiative.history).to be_empty
+      end
+
+      it 'rejects a positive assessment that omits a condition or cites wording absent from the body' do
+        allow(Time).to receive(:now).and_return(Time.at(100))
+        prepare_checklist
+        verdict[:deliverable_quotes].pop
+        expect(run_stage(actions: [])).to include(status: :retry)
+        allow(Time).to receive(:now).and_return(Time.at(131))
+        verdict[:deliverable_quotes] << 'Un color sin comprobar.'
+        expect(run_stage(actions: [])).to include(status: :blocked)
+        expect(initiative.history.map { |row| row[:kind] }).to eq(['attempt'])
+      end
+
+      it 'rejects repeated, reversed and overlapping citations but accepts two separate excerpts of the same sentence' do
+        prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+        body = 'La muestra tiene código y el registro incluye el color.'
+        first = 'La muestra tiene código'
+        second = 'el registro incluye el color'
+        [[first, first], [second, first], [first, 'tiene código y el registro']].each do |quotes|
+          expect(prompt.valid_deliverable_quotes?(artifact: { body: body }, data: { passed: true, deliverable_quotes: quotes },
+                                                  criteria: product[:criteria], limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS)).to be(false)
+        end
+        expect(prompt.valid_deliverable_quotes?(artifact: { body: body }, data: { passed: true, deliverable_quotes: [first, second] },
+                                                criteria: product[:criteria], limits: Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS)).to be(true)
+      end
+
+      it 'keeps a negative assessment eligible for one real revision' do
+        prepare_checklist
+        verdict.merge!(passed: false, quotes: [], deliverable_quotes: [], reason: 'Faltan las medidas.')
+        expect(run_stage(actions: [])).to include(status: :replan)
+        expect(initiative.goals.first).to include(stage: 'plan', verified: false, deliverable: 'checklist')
+      end
+
+      it 'retires the previous draft if an explicit criterion changes' do
+        prepare_checklist
+        product[:criteria][0] = 'Comparar cada lote por separado'
+        expect(initiative.goals).to be_empty
+        expect(initiative.history).to be_empty
+        initiative.select_work
+        expect(initiative.goals).to contain_exactly(include(stage: 'plan', deliverable: 'checklist'))
+      end
+
+      { 'comparison' => %i[alternatives differences], 'diagnostic_questions' => %i[questions observations], 'draft' => [] }.each do |format, pair|
+        context "with a requested #{format}" do
+          let(:product) { { format: format, criteria: [] } }
+          let(:draft) do
+            if pair.any?
+              { title: checklist[:title], pair.first => checklist[:checks], pair.last => checklist[:pass_conditions] }
+            else
+              { title: checklist[:title], body: checklist[:checks].join(' ') }
+            end
+          end
+
+          it 'offers one eligible method and keeps empty conditions off the verifier schema' do
+            expect(choices.first[:needs].first).to include(options: [format], clarifying_options: [format] & ['diagnostic_questions'])
+            verdict.delete(:deliverable_quotes)
+            prepare_checklist
+            expect(run_stage(actions: [])).to include(status: :ready)
+            expect(inputs.last[:schema][:required]).not_to include('deliverable_quotes')
+            expect(initiative.goals.first).to include(approach: format, deliverable: format)
+          end
+        end
+      end
+
+      context 'with a conflicting format preference' do
+        let(:facts) do
+          [fact, fact.merge(id: '7' * 64, kind: 'preference', value: 'Preferencia por comparaciones', approach: 'comparison').except(:deliverable_requirement)]
+        end
+
+        it 'does not override or mutate the preference for other needs' do
+          expect(choices.first[:needs].first).to include(options: ['checklist'])
+          expect(initiative.goals.first).to include(deliverable: 'checklist', constraint_count: 0)
+          expect(facts.last).to include(approach: 'comparison')
+        end
+      end
+
+      context 'with an inferred format' do
+        let(:fact) { super().merge(source: 'inferred', evidence_ids: ['e' * 64, '9' * 64]) }
+
+        it 'does not bind an unsupported product to the person' do
+          expect(initiative.goals).to be_empty
+        end
+      end
+    end
+
     let(:challenge) { { kind: 'independent_challenge', claim: 'el color basta para distinguir las piezas' } }
     let(:review_query) { Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.question(requirement: challenge) }
     let(:review_text) { 'Plexus plantea una objeción. Dos piezas pueden tener el mismo color.' }
@@ -557,10 +694,11 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
         plan_and_review
         expect(run_stage(actions: [])).to include(status: :ready)
         saved = Legion::JSON.dump(context)
-        Legion::Settings.with_overlay(extensions: { blocked: ['lex-llm-plexus'] }) do
-          expect(read_review).to include(verified: false, review_status: 'withheld', research_turns: [])
-          expect(initiative.goals.first).not_to have_key(:artifact)
-        end
+        previous = Legion::Extensions::Llm::Plexus
+        stub_const('Legion::Extensions::Llm::Plexus', Module.new)
+        expect(read_review).to include(verified: false, review_status: 'withheld', research_turns: [])
+        expect(initiative.goals.first).not_to have_key(:artifact)
+        stub_const('Legion::Extensions::Llm::Plexus', previous)
         expect(read_review.dig(:artifact, :body)).to end_with('[Plexus · disagreement · same model ID]')
         expect(Legion::JSON.dump(context)).to eq(saved)
       end
@@ -918,6 +1056,40 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
           expect(initiative.record_feedback(**feedback, current_sources: batch)).to include(recorded: true, review_retry: true)
           expect(initiative.goals.first).to include(stage: 'plan', requires_review: true, requires_evidence: true)
           expect(initiative.goals.first[:id]).not_to eq(id)
+        end
+
+        context 'when the approved need asks for an explicit checklist as well' do
+          let(:fact) { super().merge(deliverable_requirement: product) }
+          let(:passage) { 'Anota cada estado de la superficie.' }
+
+          before do
+            answers[knowledge][:sources] << source.merge(id: 8, source_label: 'Tabla.md', document_id: '4' * 64, content: passage)
+            checklist[:pass_conditions][-1] = "#{checklist[:pass_conditions].last} #{review_text}"
+            draft.replace(checklist.merge(source_quotes: ['Identificar cada muestra con un código.', passage]))
+            verdict[:deliverable_quotes] = checklist[:checks]
+          end
+
+          let(:requirement) { super().merge(scope: 'item', references: %w[Taller.md Tabla.md]) }
+
+          it 'assembles two cited items, independently checks their conditions and renders the real assessment' do
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+            expect(inputs.last[:schema][:required]).to match_array(%w[title checks pass_conditions source_quotes])
+            expect(run_stage(actions: [])).to include(status: :ready)
+            expect(inputs.last[:schema][:required]).to include('challenge_quotes', 'deliverable_quotes')
+            body = read_review.dig(:artifact, :body)
+            expect(body.lines.grep(/\A- \[ \]/)).to match([a_string_including('Taller.md'), a_string_including('Tabla.md')])
+            expect(body).to end_with('[Plexus · disagreement · same model ID]')
+            expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+          end
+
+          it 'cannot approve a reviewed checklist if either required document disappears' do
+            answers[knowledge][:sources].pop
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :blocked, reason: :missing_evidence)
+            expect(calls.map { |row| row[:name] }).to eq([knowledge])
+            expect(read_review).not_to have_key(:artifact)
+          end
         end
 
         it 'never substitutes an opinion for primary evidence or expands a one-turn budget' do

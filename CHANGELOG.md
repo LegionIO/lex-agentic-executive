@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.13] - 2026-12-24
+
+### Added
+- Honor the reviewed output format and explicit criteria of one need throughout selection, planning, drafting and independent verification. Other requests keep their previous options and preferences.
+- Render checklist actions with their pass conditions, comparison alternatives with their differences, and diagnostic questions with their observations. The owner receives the same title and body interface. Missing pairs and unsupported criterion quotations cannot pass.
+
+### Fixed
+- Keep document and challenge requirements on the same work item. A replacement format or changed criteria retire the old draft and its authorization.
+- Check hosted reviewer availability through the framework's registered tool and enabled path. A loaded class alone cannot expose a withheld review.
+
 ## [0.2.12] - 2026-12-24
 
 ### Added

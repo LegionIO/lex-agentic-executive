@@ -4,6 +4,7 @@ require 'digest/sha2'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
+require 'legion/extensions/agentic/executive/goal_management/helpers/deliverable'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_preferences'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_grounding'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
@@ -141,18 +142,22 @@ module Legion
                 return false unless APPROACHES.key?(fact[:kind]) && %w[standing project].include?(fact.fetch(:scope, 'standing'))
                 return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
-
-                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
-                if fact.key?(:evidence_requirement) && !(fact[:source] == 'explicit' && proof.valid_requirement?(requirement: fact[:evidence_requirement]))
-                  return false
-                end
-
-                if fact.key?(:review_requirement)
-                  checks = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
-                  return false unless fact[:source] == 'explicit' && checks.valid_requirement?(requirement: fact[:review_requirement])
-                end
+                return false unless valid_requirements?(fact)
 
                 supported?(fact, policy: Legion::Extensions::Agentic::Executive::EVIDENCE_FLOORS)
+              end
+
+              def valid_requirements?(fact)
+                return true unless fact.key?(:evidence_requirement) || fact.key?(:review_requirement) || fact.key?(:deliverable_requirement)
+                return false unless fact[:source] == 'explicit'
+
+                proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
+                checks = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
+                return false if fact.key?(:evidence_requirement) && !proof.valid_requirement?(requirement: fact[:evidence_requirement])
+                return false if fact.key?(:review_requirement) && !checks.valid_requirement?(requirement: fact[:review_requirement])
+                return true unless fact.key?(:deliverable_requirement)
+
+                fact[:kind] == 'need' && Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.valid?(item: fact[:deliverable_requirement])
               end
 
               def supported?(fact, policy: @goal_settings)
@@ -186,6 +191,7 @@ module Legion
                 fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
                 fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]
                 fields << fact[:review_requirement].values_at(:kind, :claim) if fact[:review_requirement]
+                fields << fact[:deliverable_requirement].values_at(:format, :criteria) if fact[:deliverable_requirement]
                 digest(fields)
               end
 
@@ -266,17 +272,20 @@ module Legion
                       .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
                       .uniq { |fact| fingerprint(fact) }
                       .sort_by { |fact| -fact[:confidence] }.first(@goal_settings[:candidate_limit])
-                      .map do |fact|
-                  preference = preferred_approach(fact)
-                  options = APPROACHES.fetch(fact[:kind])
-                  fact.slice(:id, :kind, :source, :confidence).merge(
-                    evidence_ids: supporting_ids(fact: fact),
-                    scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
-                    explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
-                    options: preference ? [preference] | options : options, preferred_approach: preference,
-                    clarifying_options: ['diagnostic_questions']
-                  ).compact
-                end
+                      .map { |fact| proposal(fact) }
+              end
+
+              def proposal(fact)
+                requested = fact.dig(:deliverable_requirement, :format)
+                preference = preferred_approach(fact) unless requested
+                options = requested ? [requested] : APPROACHES.fetch(fact[:kind])
+                fact.slice(:id, :kind, :source, :confidence).merge(
+                  evidence_ids: supporting_ids(fact: fact),
+                  scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
+                  explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
+                  options: preference ? [preference] | options : options, preferred_approach: preference,
+                  clarifying_options: ['diagnostic_questions'] & options
+                ).compact
               end
 
               def adopt(selection)
@@ -333,7 +342,7 @@ module Legion
 
                 fact = @facts.fetch(goal[:need_id])
                 step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
-                         need: fact.slice(:kind, :topic, :value, :evidence_requirement, :review_requirement) }
+                         need: fact.slice(:kind, :topic, :value, :evidence_requirement, :review_requirement, :deliverable_requirement) }
                 preferences = prompt_preferences(fact)
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
@@ -348,6 +357,13 @@ module Legion
               def permitted_step?(goal)
                 return false unless goal[:attempts] < @goal_settings[:attempt_limit] && supported?(@facts.fetch(goal[:need_id]))
 
+                requirement = @facts.fetch(goal[:need_id])[:deliverable_requirement]
+                if requirement
+                  return false unless goal[:approach] == requirement[:format]
+                  return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.fits?(
+                    item: requirement, limits: @goal_settings[:prompt]
+                  )
+                end
                 fits_prompt?(plan: goal[:plan], artifact: goal[:draft], note: goal[:note], limits: @goal_settings[:prompt])
               end
 
@@ -524,6 +540,7 @@ module Legion
                 result.merge!(explain(goal, outcomes))
                 result[:requires_evidence] = true if fact[:evidence_requirement]
                 result[:requires_review] = true if fact[:review_requirement]
+                result[:deliverable] = fact[:deliverable_requirement][:format] if fact[:deliverable_requirement]
                 if goal[:evidence_stop]
                   result[:reason] = goal[:evidence_stop] if %w[missing_review invalid_review].include?(goal[:evidence_stop])
                   result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)

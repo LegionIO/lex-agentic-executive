@@ -492,7 +492,7 @@ The optional shared goal cache uses `extensions.agentic.executive.goal_cache_ttl
 
 ## Actors
 
-- `Executive::ExecutiveFunction::Actor::Recovery` collects executive function statistics every 30 seconds.
+- `Executive::ExecutiveFunction::Actor::Recovery` reads executive function statistics every 30 seconds by default. Set `extensions.agentic.executive.executive_function.recovery_seconds` to a positive integer before the host starts the timer.
 - `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds by default. Set `extensions.agentic.executive.flexibility.tick_seconds` to a positive integer before the host starts the timer.
 
 ## Installation

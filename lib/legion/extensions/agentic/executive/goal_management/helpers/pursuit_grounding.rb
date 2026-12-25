@@ -22,8 +22,9 @@ module Legion
               # word match cannot carry the entire verification.
               def criterion_request(request:, item_review: false, **)
                 input = request.fetch(:input)
+                # Both citation displays verify the same authorized item passages.
                 item_review &&= input[:stage] == 'verify' && request.dig(:schema, :properties, :item_reviews) &&
-                                input.dig(:need, :evidence_requirement, :display) == 'verbatim'
+                                input.dig(:need, :evidence_requirement, :scope) == 'item'
                 return unless ordinary_checklist?(input) || item_review
 
                 fields = request.dig(:schema, :properties)

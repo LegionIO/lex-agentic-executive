@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.24] - 2026-12-24
+
+### Fixed
+- Let the reviewer link translated checklist items to their original plan criteria when citations show only document references. Each item still requires a current supporting passage. Showing the passage to the owner requires an explicit request.
+
 ## [0.2.23] - 2026-12-24
 
 ### Fixed

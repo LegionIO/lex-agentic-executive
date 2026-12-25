@@ -338,7 +338,7 @@ The reviewer sees the configured total character limit for its reason and a writ
 
 For a checklist selected by Self, the product and plan may use different languages. If a criterion has no direct word match in the body, ordinary verification can associate each plan criterion with a short local ID. The reviewer returns the ID, exact original criterion, a distinct excerpt from the body and an explanation tied to that excerpt. The host checks the order, text and explanation before it accepts the reply. The labels and explanations share the original review budget. When the labels would leave too little room to explain each check, the original verification rules apply.
 
-This association uses the same verification call. A checklist with explicitly requested verbatim passages can also use it. The verifier still has to assess each cited item, satisfy the explicit product conditions and address any independent challenge. The stored verdict retains text quotations and one reason. An earlier unlinked approval keeps its original checks.
+Checklists with per-item citations use the same verification call to link translated criteria, whether the owner asks to see the passages or only their references. The verifier still has to assess each cited item, satisfy the explicit product conditions and address any independent challenge. The stored verdict retains text quotations and one reason. An earlier unlinked approval keeps its original checks.
 
 ### Requests for primary evidence
 

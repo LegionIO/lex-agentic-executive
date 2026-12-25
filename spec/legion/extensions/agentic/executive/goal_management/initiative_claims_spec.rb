@@ -1751,6 +1751,73 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
 
           let(:requirement) { super().merge(scope: 'item', references: %w[Taller.md Tabla.md]) }
 
+          context 'when the plan and cited checks use different languages without a request to display the passages' do
+            let(:plan) { super().merge(criteria: ['Assign a code to each sample.', 'Record the finish and hue.']) }
+            let(:product) { super().merge(criteria: ['Identificar las muestras', 'Anotar el acabado y el color']) }
+            let(:checklist) { super().merge(pass_conditions: ['La muestra tiene un código.', 'Quedan anotados el color y el acabado.']) }
+            let(:excerpts) { draft[:items].map { |item| item.fetch(:source_quote) } }
+            let(:links) do
+              [
+                { id: 'c1', criterion: plan[:criteria].first, quote: checklist[:checks].first, reason: 'El código distingue la muestra.' },
+                { id: 'c2', criterion: plan[:criteria].last, quote: checklist[:checks].last, reason: 'Se registran el color y el acabado.' }
+              ]
+            end
+
+            before do
+              prepare
+              expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+              verdict.merge!(quotes: links, reason: '')
+            end
+
+            it 'links the original criteria in one review and returns only item references after restart' do
+              expect(run_stage(actions: [[apollo, '¿Qué indican las observaciones?']], need: :independent_check)).to include(status: :ready)
+              expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus, apollo])
+              expect(inputs.count { |request| request.dig(:input, :stage) == 'verify' }).to eq(1)
+              expect(inputs.last.dig(:input, :criterion_ids)).to eq(%w[c1 c2])
+              expect(inputs.last.dig(:input, :observation)).to include(tool: apollo, status: 'observed')
+              expect(inputs.last.dig(:input, :confirmed_sources).map { |row| row[:excerpt] }).to eq(excerpts)
+              expect(inputs.last.dig(:schema, :required)).to include('item_reviews', 'deliverable_quotes', 'challenge_quotes')
+              expect(read_review).to include(verified: true, stage: 'feedback', attempts: 3, replans: 0, criteria: plan[:criteria])
+              expect(read_review.dig(:artifact, :body)).to include('Taller.md', 'Tabla.md', '[Plexus · disagreement · same model ID]')
+              expect(Legion::JSON.dump([context, read_review])).not_to include(*excerpts, 'item_reviews', 'criterion_ids')
+              checked = []
+              initiative.source_receipts(goal_ids: [goal_id]) do |verify:, **|
+                checked << verify.call(texts: excerpts) { raise 'passage display was not requested' }
+              end
+              expect(checked).to eq([true])
+              expect(initiative.history.map { |row| row[:kind] }).to eq(%w[attempt check])
+            end
+
+            it 'rejects exchanged criterion IDs despite current source and challenge receipts' do
+              links.first[:id], links.last[:id] = links.last[:id], links.first[:id]
+              expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+              expect(inputs.last.dig(:input, :criterion_ids)).to eq(%w[c1 c2])
+              expect(read_review).not_to have_key(:artifact)
+              expect(initiative.history.map { |row| row[:kind] }).to eq(['attempt'])
+            end
+
+            it 'does not supply a missing link on behalf of a reviewer' do
+              verdict.merge!(quotes: links.map { |row| row[:quote] }, reason: links.map { |row| row[:reason] }.join(' '))
+              expect(run_stage(actions: [])).to include(status: :replan)
+              expect(read_review).not_to have_key(:artifact)
+              expect(initiative.history.last).to include(kind: 'check', success: false)
+            end
+
+            it 'does not send a changed passage to the reviewer' do
+              access[:returned] = [excerpts.first, excerpts.last.sub('color', 'calor')]
+              expect(run_stage(actions: [])).to include(status: :blocked, reason: :missing_evidence)
+              expect(inputs.none? { |request| request.dig(:input, :stage) == 'verify' }).to be(true)
+              expect(read_review).not_to have_key(:artifact)
+            end
+
+            it 'honors a negative item judgment even when all criterion links match' do
+              verdict[:item_reviews].last[:implications] = 'unsupported'
+              expect(run_stage(actions: [])).to include(status: :replan)
+              expect(read_review).not_to have_key(:artifact)
+              expect(initiative.history.last).to include(kind: 'check', success: false)
+            end
+          end
+
           %i[quotes deliverable_quotes challenge_quotes].each do |field|
             it "does not count the second generated citation in #{field} on an otherwise approved checklist" do
               answers[knowledge][:sources].last[:heading] = 'Acabado y color'

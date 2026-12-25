@@ -117,7 +117,59 @@ module Legion
                   { data: { title: data[:title], body: body }, primary_sources: sources, source_spans: spans }
                 end
 
+                # A reference identifies a passage, but cannot answer a review
+                # question. Keep offsets aligned so an exact quote may include
+                # a citation alongside the author's words, even across lines.
+                def authored_quotes?(body:, scope:, sources:, spans:, quotes:, ordered: [], **)
+                  return false unless body.is_a?(String) && body.valid_encoding? && quotes.is_a?(Array) && ordered.is_a?(Array)
+                  return false unless valid_spans?(spans: spans, sources: sources)
+
+                  authored = case scope
+                             when 'work' then body.rpartition("\n\n").first
+                             when 'item' then authored_items(body, sources, spans)
+                             end
+                  return false unless authored && quotes.all? { |quote| authored_position(body, authored, quote, 0) }
+
+                  # An earlier occurrence cannot rescue a product condition
+                  # whose only remaining match is inside a later reference.
+                  offset = 0
+                  ordered.all? do |quote|
+                    start = authored_position(body, authored, quote, offset)
+                    next false unless start
+
+                    offset = start + quote.length
+                  end
+                end
+
                 private
+
+                def authored_items(body, sources, spans)
+                  lines = body.lines(chomp: true)
+                  return unless lines.size == spans.size
+
+                  labels = sources.to_h { |source| source.values_at(:id, :source_label) }
+                  items = lines.zip(spans).filter_map do |line, span|
+                    id = span[:id]
+                    text, separator, = line.rpartition(" [#{labels.fetch(id)} · ")
+                    next if separator.empty? || !line.end_with?(" · #{id}]")
+
+                    text.ljust(line.length)
+                  end
+                  items.join("\n") if items.size == lines.size
+                end
+
+                def authored_position(body, authored, quote, offset)
+                  return unless quote.is_a?(String) && quote.valid_encoding? && !quote.empty?
+
+                  body.length.times do
+                    start = body.index(quote, offset)
+                    return unless start
+                    return start if authored[start, quote.length]&.match?(/[[:alnum:]]/)
+
+                    offset = start + 1
+                  end
+                  nil
+                end
 
                 # Earlier Knowledge versions can place another document behind
                 # the prompt limit or in a shared passage's secondary citations.

@@ -458,6 +458,11 @@ module Legion
             end
 
             def check_verdict(claim:, response:, review_goal:)
+              if response[:success] == true && !authored_excerpts?(claim, response[:data])
+                log.warn '[executive] action=verify_deliverable status=rejected reason=invalid_citation'
+                return { success: false, reason: :invalid_output }
+              end
+
               criteria = claim.dig(:request, :input, :need, :deliverable_requirement, :criteria)
               response = check_deliverable(claim: claim, response: response, criteria: criteria) if response[:success] == true && criteria&.any?
               response = independent_check(claim: claim, response: response) if review_goal && response[:success] == true
@@ -471,6 +476,18 @@ module Legion
               end
 
               response.merge(data: response[:data].except(:challenge_quotes))
+            end
+
+            def authored_excerpts?(claim, data)
+              input = claim.dig(:request, :input)
+              scope = input.dig(:need, :evidence_requirement, :scope)
+              return true unless scope && data.is_a?(Hash) && data[:passed] == true
+
+              quotes = data.values_at(:quotes, :challenge_quotes, :alternative_quotes).compact.flatten(1)
+              Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence.authored_quotes?(
+                body: input.dig(:artifact, :body), scope: scope, sources: claim[:primary_sources], spans: claim[:source_spans],
+                quotes: quotes, ordered: data.fetch(:deliverable_quotes, [])
+              )
             end
 
             def check_deliverable(claim:, response:, criteria:)

@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.22
+**Version**: 0.2.23
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -371,6 +371,8 @@ A reviewed, explicit need can carry `review_requirement` with `kind: 'independen
 The worker first obtains any required primary passages. It then offers the registered `legion-llm_plexus-deathmatch-request` operation for the exact claim, within the existing research limits. The host checks the current scope, the question, the complete transcript and both reviewer seats against the dispatches. The selected model IDs may be identical. The owner’s research review reports `same_model` when the dispatches supplied those IDs. A missing field means the model identities were unavailable.
 
 The drafting turn can use the returned challenge. The independent verifier receives the original need, the draft, the recorded assessment and any authenticated source excerpts. A pass requires an exact excerpt from the draft showing how it addresses the challenge. A review cannot establish that an external test ran, that a system recovered or that the person benefited.
+
+When Executive adds citations, each review quotation must include the writer’s own text. A document label, heading or entry ID by itself cannot satisfy a plan criterion, product condition, challenge or independent check. A quotation may include the reference alongside the relevant text. The reviewer still judges whether the passage supports the assertion.
 
 The host renders the assessment and model information on a separate line such as `[Plexus · disagreement · same model ID]`. The line comes from the authorized review receipt on each read. It stays outside the verifier’s quote collection and counts toward the original delivery budget. Competing Plexus verdict labels and forged footers stop the draft with `invalid_review`. A plain reference to Plexus as the subject of the work remains valid.
 

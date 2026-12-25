@@ -42,6 +42,42 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(described_class.cite(data: extra, documents: documents, requirement: requirement, limits: limits)).to be_nil
   end
 
+  describe '.authored_quotes?' do
+    def authored?(text, *excerpts, scope: 'item', bindings: spans, ordered: [])
+      described_class.authored_quotes?(body: text, scope: scope, sources: [source], spans: bindings, quotes: excerpts, ordered: ordered)
+    end
+
+    it 'excludes a complete or partial reference without stripping literal brackets, units or non-Latin text' do
+      marker = "[Taller.md · #{source[:id]}]"
+      line = "配管の圧力 [kPa] を確認する。 #{marker}"
+      expect(authored?(line, marker)).to be(false)
+      expect(authored?(line, source[:id])).to be(false)
+      expect(authored?(line, "。 #{marker}")).to be(false)
+      expect(authored?(line, "を確認する。 #{marker}", '配管の圧力 [kPa]')).to be(true)
+      expect(authored?(line, '配管の圧力 [kPa]', 'Taller.md')).to be(false)
+    end
+
+    it 'uses the span order for repeated sources and tests every occurrence of a quoted phrase' do
+      marker = "[Taller.md · Comprobar presión · #{source[:id]}]"
+      text = "Ver el manómetro. #{marker}\nComprobar presión antes de abrir. #{marker}"
+      bindings = [spans.first, spans.first]
+      expect(authored?(text, 'Comprobar presión', bindings: bindings)).to be(true)
+      expect(authored?(text, ordered: ['Ver el manómetro', 'Comprobar presión'], bindings: bindings)).to be(true)
+      expect(authored?(text, ordered: ['antes de abrir', 'Comprobar presión'], bindings: bindings)).to be(false)
+      expect(authored?(text, "#{marker}\nComprobar presión", bindings: bindings)).to be(true)
+      expect(authored?(text, "presión · #{source[:id]}]", bindings: bindings)).to be(false)
+      expect(authored?(text, 'Comprobar presión')).to be(false)
+      expect(authored?(text.sub('Taller.md', 'Otro.md'), 'Comprobar presión', bindings: bindings)).to be(false)
+    end
+
+    it 'keeps authored paragraphs apart from the final reference block' do
+      footer = "[Taller.md · #{source[:id]}]"
+      text = "Primer párrafo.\n\nComprobar presión.\n\n#{footer}"
+      expect(authored?(text, 'Taller.md', scope: 'work')).to be(false)
+      expect(authored?(text, "Comprobar presión.\n\n#{footer}", scope: 'work')).to be(true)
+    end
+  end
+
   it 'admits only the exact display form on an item citation' do
     marked = requirement.merge(display: 'verbatim')
     expect(described_class.valid_requirement?(requirement: marked)).to be(true)

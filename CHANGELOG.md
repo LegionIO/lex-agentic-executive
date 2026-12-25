@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.23] - 2026-12-24
+
+### Fixed
+- Require each successful review quotation to include text from the draft itself. A generated reference, heading or entry ID alone cannot satisfy a plan criterion, product condition, challenge or independent check. Preserve exact quotations that include both authored text and a reference.
+
 ## [0.2.22] - 2026-12-24
 
 ### Fixed

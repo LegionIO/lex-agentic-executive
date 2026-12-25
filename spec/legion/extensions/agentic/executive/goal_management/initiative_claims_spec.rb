@@ -1641,6 +1641,32 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
 
         before { install_review }
 
+        it 'does not credit a reference from the whole-work footer as a reply to the challenge' do
+          prepare
+          expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :drafted)
+          verdict[:challenge_quotes] = ['[Taller.md · Cocciones · 7]']
+          expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+          expect(read_review).not_to have_key(:artifact)
+        end
+
+        context 'with one cited item' do
+          let(:requirement) { super().merge(scope: 'item') }
+
+          it 'requires authored words even when the reviewer quotes just the heading of a current source' do
+            allow(Time).to receive(:now).and_return(Time.at(100))
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :drafted)
+            verdict[:challenge_quotes] = ['Cocciones']
+            expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+            expect(read_review).not_to have_key(:artifact)
+            expect(initiative.history.map { |row| row[:kind] }).to eq(['attempt'])
+            allow(Time).to receive(:now).and_return(Time.at(131))
+            verdict[:challenge_quotes] = [review_text]
+            expect(run_stage(actions: [])).to include(status: :ready)
+            expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+          end
+        end
+
         it 'runs the primary lookup first and verifies the same review plus fresh source passages after restart' do
           prepare
           expect(run_stage(actions: [[knowledge, '¿Qué se debe registrar?'], [plexus, review_query]])).to include(status: :drafted)
@@ -1724,6 +1750,27 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
           end
 
           let(:requirement) { super().merge(scope: 'item', references: %w[Taller.md Tabla.md]) }
+
+          %i[quotes deliverable_quotes challenge_quotes].each do |field|
+            it "does not count the second generated citation in #{field} on an otherwise approved checklist" do
+              answers[knowledge][:sources].last[:heading] = 'Acabado y color'
+              prepare
+              expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+              verdict[field][-1] = '[Tabla.md · Acabado y color · 8]'
+              expect(run_stage(actions: [])).to include(status: :retry, stage: 'verify')
+              expect(read_review).not_to have_key(:artifact)
+              expect(initiative.history.map { |row| row[:kind] }).to eq(['attempt'])
+              expect(calls.map { |row| row[:name] }).to eq([knowledge, plexus])
+            end
+          end
+
+          it 'allows the exact response to a challenge alongside its reference without changing the assessment' do
+            prepare
+            expect(run_stage(actions: [[knowledge, '¿Cómo registrar el color?'], [plexus, review_query]])).to include(status: :drafted)
+            verdict[:challenge_quotes] = ["#{review_text} [Tabla.md · Cocciones · 8]"]
+            expect(run_stage(actions: [])).to include(status: :ready)
+            expect(read_review.dig(:artifact, :body)).to end_with('[Plexus · disagreement · same model ID]')
+          end
 
           it 'assembles two cited items, independently checks their conditions and renders the real assessment' do
             prepare

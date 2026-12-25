@@ -63,6 +63,36 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     end
   end
 
+  it 'removes only leading empty boxes from cited and ordinary checks, preserving units and literal examples' do
+    action = '[mm] Compare the depth marked ☐ on the gauge.'
+    condition = 'The difference is within ±2 mm.'
+    fields = scoped.dig(:schema, :properties)
+    ['☐ ', '☐', "- [ ] ☐\uFE0F\t+ [ ] ", "　* ☐\uFE0E [ ]☐"].each do |prefix|
+      entry = row.merge(check: prefix + action, pass_condition: condition)
+      data = unpack(title: title, items: [entry])
+      expect(data).to include(checks: [action], pass_conditions: [condition], source_quotes: [row[:source_quote]])
+      ordinary = { title: title, checks: [prefix + action], pass_conditions: [condition] }
+      [data, ordinary].each do |input|
+        expect(described_class.render(item: product, data: input, fields: fields)[:body]).to eq("- [ ] #{action} — #{condition}")
+      end
+      expect(ordinary[:checks]).to eq([entry[:check]])
+    end
+  end
+
+  it 'rejects checked or crossed boxes even after empty markers, and validates the remaining action' do
+    fields = scoped.dig(:schema, :properties)
+    ['☑ ', '☒', '[x]', '- [X]', '- [ ] [✓]', "☑\uFE0F", '- [ ] ☑ ', '* ☐ [x] ', '☐ ✅ ', '+ [ ] ☒ '].each do |prefix|
+      check = prefix + row[:check]
+      expect(unpack(title: title, items: [row.merge(check: check)])).to be_nil
+      data = { title: title, checks: [check], pass_conditions: [row[:pass_condition]] }
+      expect(described_class.render(item: product, data: data, fields: fields)).to be_nil
+    end
+    [['☐ [ ] ☐ [ ]'], ['☐ [ ] Tiny'], [row[:check], "☐ #{row[:check]}"]].each do |checks|
+      data = { title: title, checks: checks, pass_conditions: [row[:pass_condition]] * checks.size }
+      expect(described_class.render(item: product, data: data, fields: fields)).to be_nil
+    end
+  end
+
   it 'refuses quotation display for a whole product, a different format, or no reviewed format' do
     explicit = need.merge(evidence_requirement: source.merge(display: 'verbatim'))
     expect(request.build(step: step.merge(need: explicit)).dig(:input, :need)).to eq(explicit)
@@ -79,11 +109,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(described_class.repeats_plan?(input: input, data: actions_only)).to be(true)
     expect(described_class.repeats_plan?(input: input, data: { body: actions.join(' — ') })).to be(true)
     expect(described_class.repeats_plan?(input: input, data: { body: "☐ #{actions.first}\n[ ] #{actions.last}" })).to be(true)
+    wrapped = { body: "- [ ] ☐ #{actions.first}\n- [ ] ☑ #{actions.last}" }
+    expect(described_class.repeats_plan?(input: input, data: wrapped)).to be(true)
     untyped = input.merge(approach: 'diagnostic_questions')
     expect(described_class.repeats_plan?(input: untyped, data: actions_only)).to be(true)
     expect(described_class.repeats_plan?(input: untyped.merge(need: { evidence_requirement: source }), data: { body: actions.join("\n") })).to be(true)
     expect(described_class.repeats_plan?(input: untyped, data: { body: actions.join("\n") })).to be(false)
     expect(described_class.repeats_plan?(input: input, data: { body: "#{actions_only[:body]} — 日付が一致している。" })).to be(false)
+    expect(described_class.repeats_plan?(input: input, data: { body: "#{wrapped[:body]} — ±2 mm" })).to be(false)
   end
 
   it 'measures the full presentation including the authentic footer and never clips a passage' do

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.22] - 2026-12-24
+
+### Fixed
+- Render one empty checkbox for ordinary and cited checklist actions, even when the writer mixes Markdown and Unicode boxes. Reject actions already marked complete or crossed out.
+- Detect copied plan steps behind repeated checkbox prefixes while retaining new pass conditions and their units.
+
 ## [0.2.21] - 2026-12-24
 
 ### Added

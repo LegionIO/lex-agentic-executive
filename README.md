@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.11
+**Version**: 0.2.22
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -320,7 +320,9 @@ The model proposes the paired items. The host validates their lengths and counts
 
 When the person requests a checklist with per-item sources, the private writer returns a title and an `items` array. Each entry starts with a `source_quote` from the admitted Knowledge lookup. The writer derives one `check` and one observable `pass_condition` from that passage. Executive validates the row and supplies one empty checkbox and its citation. The host verifies the passage again for the reviewer. A peer assessment cannot supply a missing passage.
 
-Executive compares the checklist with its planned steps before attaching citations. Adding empty boxes and separators to a copy of the plan does not supply a work product. Reusing an action with a new, supported pass condition is allowed.
+For both ordinary and cited checklists, Executive removes leading empty boxes such as `[ ]` and `☐` before checking for duplicate actions. It renders one `- [ ]` per action and rejects actions marked complete or crossed out. Symbols inside the action and units such as `[mm]` stay intact.
+
+Executive compares the checklist with its planned steps before attaching citations. Repeated boxes and separators cannot disguise a copy of the plan. Reusing an action with a new, supported pass condition is allowed.
 
 The writer and reviewer distinguish an unknown rule from an unknown value. Both should remain open when the evidence does not establish applicability. A proposed method or a possible cause stays conditional. The reviewer must check any added acceptance condition or attribution against the source. A statement about what a reviewer confirmed requires its own support. These judgments depend on the reviewer, alongside the mechanical checks on literals and excerpts.
 

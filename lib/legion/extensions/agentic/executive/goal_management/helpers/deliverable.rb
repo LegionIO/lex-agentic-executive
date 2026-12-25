@@ -25,7 +25,8 @@ module Legion
                 'draft'                => 'Write the requested text in full so the person can use it directly.'
               }.freeze
 
-              EMPTY_CHECKBOX = /^[[:blank:]]*(?:[-*+][[:blank:]]+)?(?:\[[[:blank:]]+\]|☐)[[:blank:]]*/
+              MARKED_BOX = /\[[[:blank:]]*[xX✓✔][[:blank:]]*\]|[☑☒✅✓✔]/
+              CHECKBOX_PREFIX = /^[[:blank:]]*(?:(?:[-*+][[:blank:]]+)?(?:\[[[:blank:]]+\]|☐|#{MARKED_BOX})[\uFE0E\uFE0F]?[[:blank:]]*)+/
 
               module_function
 
@@ -102,8 +103,12 @@ module Legion
               def unmarked_check(value)
                 return if value.match?(/\R/)
 
-                text = value.strip.sub(/\A(?:(?:[-*+][[:blank:]]+)?\[[[:blank:]]+\][[:blank:]]+)+/, '')
-                text unless text.match?(/\A(?:[-*+][[:blank:]]+)?\[[xX✓✔]\](?:[[:blank:]]|\z)/)
+                text = value.strip
+                prefix = text[CHECKBOX_PREFIX]
+                return text unless prefix
+                return if prefix == text || prefix.match?(MARKED_BOX)
+
+                text.delete_prefix(prefix)
               end
               private_class_method :unmarked_check
 
@@ -206,12 +211,18 @@ module Legion
                 left, right = data.values_at(*pair)
                 return unless left.is_a?(Array) && right.is_a?(Array) && left.size == right.size
                 return unless pair.all? { |key| items?(values: data.fetch(key), rule: fields.fetch(key)) }
+
+                prefix = '- '
+                if item[:format] == 'checklist'
+                  prefix = '- [ ] '
+                  left = left.map { |check| unmarked_check(check) }
+                  return unless items?(values: left, rule: fields.fetch(:checks))
+                end
                 return unless left.map(&:strip).uniq.size == left.size
 
                 rows = left.zip(right)
                 return if rows.any? { |subject, test| subject.strip == test.strip }
 
-                prefix = item[:format] == 'checklist' ? '- [ ] ' : '- '
                 lines = rows.map { |subject, test| "#{prefix}#{subject.strip} — #{test.strip}" }
                 data.except(*pair).merge(body: lines.join("\n"))
               end
@@ -224,7 +235,7 @@ module Legion
                 # A proposed approach does not constrain an untyped body. A
                 # checkbox or host-added reference can still mask a copied plan.
                 sourced = input[:need].is_a?(Hash) && input[:need][:evidence_requirement]
-                return false unless sourced || input[:approach] == 'checklist' || data[:body].match?(EMPTY_CHECKBOX)
+                return false unless sourced || input[:approach] == 'checklist' || data[:body].match?(CHECKBOX_PREFIX)
 
                 steps = input.dig(:plan, :steps)
                 return false unless steps.is_a?(Array) && steps.any? && steps.all?(String)
@@ -234,7 +245,7 @@ module Legion
 
               def checklist_content(text)
                 text.unicode_normalize(:nfkc).downcase(:fold)
-                    .gsub(EMPTY_CHECKBOX, '')
+                    .gsub(CHECKBOX_PREFIX, '')
                     .gsub(/[[:blank:]]+—[[:blank:]]+/, ' ').gsub(/[[:space:]]+/, ' ').strip
               end
               private_class_method :checklist_content

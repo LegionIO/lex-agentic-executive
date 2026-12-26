@@ -244,7 +244,7 @@ module Legion
                 # Keep the event lock free during invocation and consume the returned outcome once.
                 begin
                   input = goal.to_h
-                  input[:prior_results] = prior_results if prior_results && goal.domain == :perception
+                  input[:prior_results] = prior_results if prior_results && goal.domain&.to_sym == :perception
                   dispatch = dispatcher.dispatch_goal(goal: input)
                   record_dispatch(goal, dispatch) if dispatch[:dispatched]
                   dispatch

@@ -261,7 +261,11 @@ module Legion
               event.merge!(outcome == :success ? { result: response[:data] } : { error: true })
               event[:evidence_stop] = stopped if stopped
               confirmed_goal_id = step[:goal_id] if claim[:primary_sources] && response[:confirmed_details] == true
-              result = remember(review(event: event, review_goal: review_goal, confirmed_goal_id: confirmed_goal_id), now: now)
+              reviewed_goal_id = review_confirmation_id(claim: claim, step: step, stopped: stopped)
+              result = remember(
+                review(event: event, review_goal: review_goal, confirmed_goal_id: confirmed_goal_id, reviewed_goal_id: reviewed_goal_id),
+                now: now
+              )
               retain_research(claim: claim, outcome: result[:reason])
               if result[:reason] == :drafted && response[:research]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.retain(
@@ -666,12 +670,20 @@ module Legion
               true
             end
 
-            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, confirmed_goal_id: nil, facts: @knowledge.call[:facts], &)
+            def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, confirmed_goal_id: nil, reviewed_goal_id: nil,
+                       facts: @knowledge.call[:facts], &)
               @planner.review(
                 domain: 'general', facts: facts, snapshot: @context[:pursuit],
                 constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
-                confirmed_goal_id: confirmed_goal_id, held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals]), &
+                confirmed_goal_id: confirmed_goal_id, reviewed_goal_id: reviewed_goal_id,
+                held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals]), &
               )
+            end
+
+            def review_confirmation_id(claim:, step:, stopped:, **)
+              return unless claim.dig(:request, :input, :need, :review_requirement) && stopped.nil?
+
+              step[:goal_id]
             end
 
             def constraints

@@ -62,6 +62,50 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     run_review(current: current, event: event.merge(options))
   end
 
+  context 'with an explicit review requirement' do
+    let(:fact) { super().merge(review_requirement: { kind: 'independent_challenge', claim: 'el color basta para distinguir las piezas' }) }
+
+    it 'fails closed without a trusted Plexus receipt' do
+      result = ready
+      goal = result[:goals].first
+
+      expect(goal).to include(status: 'blocked', stage: 'closed', reason: 'missing_review')
+      expect(goal[:why]).to eq('The requested Plexus challenge did not produce a usable review. Check access and the research limits before retrying.')
+    end
+  end
+
+  context 'with a structured deliverable requirement' do
+    let(:fact) do
+      super().merge(deliverable_requirement: { format: 'checklist', criteria: ['La ficha mantiene cada criterio'] })
+    end
+    let(:plan) do
+      { objective: 'Preparar una ficha de esmaltes.', benefit: 'Evitar confundir colores y acabados.',
+        steps: ['Identificar cada pieza.', 'Registrar su superficie.'],
+        criteria: ['Cada muestra tiene un identificador.', 'Se anota el color y acabado.'] }
+    end
+    let(:structured_product) do
+      { title:           'Ficha de esmaltes',
+        checks:          ['Cada muestra tiene un identificador.', 'Se anota el color y acabado.'],
+        pass_conditions: ['La ficha de esmaltes incluye el identificador.', 'La ficha de esmaltes incluye color y acabado.'] }
+    end
+    let(:product_review) do
+      { passed: true, quotes: plan[:criteria], reason: 'La ficha mantiene los criterios solicitados.',
+        deliverable_quotes: ['Cada muestra tiene'] }
+    end
+
+    it 'renders structured work and strips ordered deliverable quotes before storing the result' do
+      drafted_product = step(current: planned, data: structured_product)
+      result = step(current: drafted_product, data: product_review)
+      saved = result[:snapshot][:goals].first
+
+      expect(result[:reason]).to eq(:ready)
+      expect(saved[:draft]).to include(title: 'Ficha de esmaltes')
+      expect(saved[:draft][:body]).to include('- [ ] Cada muestra tiene un identificador.')
+      expect(saved[:draft]).not_to have_key(:checks)
+      expect(saved[:draft]).not_to have_key(:pass_conditions)
+    end
+  end
+
   describe 'goal settings' do
     include_context 'with Executive goal settings'
 

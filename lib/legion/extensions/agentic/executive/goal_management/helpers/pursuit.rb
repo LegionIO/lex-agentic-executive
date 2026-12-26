@@ -72,6 +72,7 @@ module Legion
                 @review_goal = options[:review_goal]
                 @stale_goal_id = options[:stale_goal_id]
                 @confirmed_goal_id = options[:confirmed_goal_id]
+                @reviewed_goal_id = options[:reviewed_goal_id]
                 @facts = eligible_facts(facts)
                 prepare_preferences(facts, constraints)
                 @changed = reconcile
@@ -402,12 +403,50 @@ module Legion
                 %i[missing_review invalid_review].include?(reason) ? fact.key?(:review_requirement) : fact.key?(:evidence_requirement)
               end
 
+              def unreviewed?(goal)
+                @facts.fetch(goal[:need_id]).key?(:review_requirement) && @reviewed_goal_id != goal[:id]
+              end
+
+              def missing_review_stop(goal:)
+                return unless goal[:stage] == 'verify' && unreviewed?(goal)
+
+                :missing_review
+              end
+
+              def product_response(goal, data)
+                item = @facts.fetch(goal[:need_id])[:deliverable_requirement]
+                return data unless item
+
+                product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
+                if goal[:stage] == 'work'
+                  pair = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable::PAIRS[item[:format]]
+                  return data unless pair && data.is_a?(Hash) && pair.all? { |key| data.key?(key) }
+
+                  rows = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest.list(
+                    minimum: product.minimum(format: item[:format]), limits: @goal_settings[:prompt]
+                  )
+                  return product.render(item: item, data: data, fields: { pair.first => rows, pair.last => rows })
+                end
+
+                return data unless goal[:stage] == 'verify' && data.is_a?(Hash) && data.key?(:deliverable_quotes)
+                return data unless item[:criteria].any?
+
+                prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
+                limits = @goal_settings[:prompt]
+                return data unless prompt.valid_deliverable_quotes?(
+                  artifact: goal[:draft], data: data, criteria: item[:criteria], limits: limits
+                )
+
+                data.except(:deliverable_quotes)
+              end
+
               def process_response(goal, event, receipt)
                 acknowledge(goal, receipt)
                 goal[:attempts] += 1
                 data = event[:result]
-                if evidence_stop?(goal, event[:evidence_stop])
-                  goal[:evidence_stop] = event[:evidence_stop].to_s
+                stopped = event[:evidence_stop] || missing_review_stop(goal: goal)
+                if evidence_stop?(goal, stopped)
+                  goal[:evidence_stop] = stopped.to_s
                   goal[:failures] += 1
                   goal.delete(:independent_review)
                   return block(goal)
@@ -417,6 +456,7 @@ module Legion
 
                   data = data.except(:alternative_quotes)
                 end
+                data = product_response(goal, data)
                 invalid = event[:error] ? 'schema' : invalid_reason(stage: goal[:stage], data: data, limits: @goal_settings[:prompt])
                 return retry_or_block(goal, invalid) if invalid
                 return retry_or_block(goal, 'substance') if goal[:stage] == 'work' && revise_content?(goal, data)

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.25] - 2026-12-26
+
+### Fixed
+- Fail closed when standalone pursuit lacks the trusted Plexus receipt required by an explicit review requirement.
+- Accept structured deliverable responses and ordered deliverable quotations from the public pursuit request schema while retaining the canonical stored body.
+- Forward observations for goals whose perception domain was persisted as a String.
+
+### Documented
+- Invalid `executive_function.recovery_seconds` values are reported once during actor construction and leave the recovery timer inactive for the process lifetime; validate the setting before host startup.
+
 ## [0.2.24] - 2026-12-24
 
 ### Fixed

@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.23
+**Version**: 0.2.25
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -384,6 +384,8 @@ If an earlier ready draft contains a competing label, the owner sees `review_sta
 
 Use the owner’s goal and review views to distinguish a required review from an optional one. An unavailable review stops with `missing_review`. The owner can retry after restoring the grant or budget. A later opt-out or a missing required receipt withholds the reviewed artifact. The worker keeps the current deadline, turn limit and source grant checks throughout.
 
+Standalone `GoalManagement.pursue` has no trusted Plexus receipt boundary. A goal with an explicit `review_requirement` therefore fails closed with `missing_review` instead of releasing a text-only verification; hosted initiatives pass only the confirmation derived from their authorized receipt.
+
 ### Following an Executive job
 
 For ordinary goal decomposition, look for `action=gaia_llm_call` with
@@ -593,7 +595,7 @@ The optional shared goal cache uses `extensions.agentic.executive.goal_cache_ttl
 
 ## Actors
 
-- `Executive::ExecutiveFunction::Actor::Recovery` reads executive function statistics every 30 seconds by default. Set `extensions.agentic.executive.executive_function.recovery_seconds` to a positive integer before the host starts the timer.
+- `Executive::ExecutiveFunction::Actor::Recovery` reads executive function statistics every 30 seconds by default. Set `extensions.agentic.executive.executive_function.recovery_seconds` to a positive integer before the host starts the timer. The actor constructor reports an invalid value once at boot and remains inactive for the process lifetime, so validate this setting before starting the host.
 - `Executive::Flexibility::Actor::Tick` updates cognitive flexibility every 10 seconds by default. Set `extensions.agentic.executive.flexibility.tick_seconds` to a positive integer before the host starts the timer.
 
 ## Installation

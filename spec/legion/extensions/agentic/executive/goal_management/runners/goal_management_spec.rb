@@ -314,6 +314,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
       expect(tree).to include(status: :completed)
       expect(tree).not_to have_key(:prior_results)
     end
+    it 'passes actual perception signals when the goal stores a string domain' do
+      client.abandon_goal(goal_id: goal_id)
+      id = add_active(domain: 'perception')
+      signals = { prediction_engine: { confidence: 0.1 } }
+      detector = double('curiosity')
+      plugin = stub_const('Legion::Extensions::Agentic::Learning::Curiosity::Client', Class.new)
+      expect(plugin).to receive(:new).once.and_return(detector)
+      expect(detector).to receive(:detect_gaps).once.with(prior_results: signals).and_return(gaps_detected: 1)
+      expect(client.dispatch_leaf_goals(prior_results: signals)).to include(dispatched: 1)
+      tree = client.get_goal_tree(goal_id: id)[:tree]
+      expect(tree).to include(status: :completed)
+      expect(tree).not_to have_key(:prior_results)
+    end
 
     it 'leaves an accepted handoff open for the actual destination' do
       expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.queued', task_id: 20, result: {})

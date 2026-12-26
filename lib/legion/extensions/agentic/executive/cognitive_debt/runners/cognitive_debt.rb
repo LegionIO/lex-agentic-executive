@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,64 +9,76 @@ module Legion
         module CognitiveDebt
           module Runners
             module CognitiveDebt
+              include Legion::Logging::Helper
+
               def create_debt(label:, debt_type:, principal: Helpers::Constants::DEFAULT_PRINCIPAL,
                               domain: 'general', engine: nil, **)
                 eng = engine || default_engine
-                Legion::Logging.debug "[cognitive_debt] create debt label=#{label} type=#{debt_type} principal=#{principal}"
-                eng.create_debt(label: label, debt_type: debt_type, principal: principal, domain: domain)
+                result = eng.create_debt(label: label, debt_type: debt_type, principal: principal, domain: domain)
+                log.debug { "[cognitive_debt] action=create_debt created=#{result[:created] == true}" }
+                result
               end
 
               def repay_debt(debt_id:, amount: Helpers::Constants::REPAYMENT_RATE, engine: nil, **)
                 eng = engine || default_engine
-                Legion::Logging.debug "[cognitive_debt] repay debt_id=#{debt_id[0..7]} amount=#{amount}"
-                eng.repay_debt(debt_id: debt_id, amount: amount)
+                result = eng.repay_debt(debt_id: debt_id, amount: amount)
+                log.debug { "[cognitive_debt] action=repay_debt found=#{result[:found] == true} repaid=#{result[:repaid] == true}" }
+                result
               end
 
               def accrue_interest(engine: nil, **)
                 eng = engine || default_engine
                 result = eng.accrue_all_interest
-                Legion::Logging.debug "[cognitive_debt] accrued interest on #{result[:accrued]} debts total_debt=#{result[:total_debt]}"
+                log.debug { "[cognitive_debt] action=accrue_interest accrued=#{result[:accrued]}" } if result[:accrued].positive?
                 result
               end
 
               def total_debt(engine: nil, **)
                 eng = engine || default_engine
                 cost = eng.total_debt
-                Legion::Logging.debug "[cognitive_debt] total_debt=#{cost}"
+                log.debug { "[cognitive_debt] action=total_debt total=#{cost}" }
                 { total_debt: cost }
               end
 
               def debt_by_type(debt_type:, engine: nil, **)
                 eng = engine || default_engine
-                eng.debt_by_type(debt_type: debt_type)
+                result = eng.debt_by_type(debt_type: debt_type)
+                log.debug { "[cognitive_debt] action=debt_by_type count=#{result[:count]}" }
+                result
               end
 
               def debt_by_domain(domain:, engine: nil, **)
                 eng = engine || default_engine
-                eng.debt_by_domain(domain: domain)
+                result = eng.debt_by_domain(domain: domain)
+                log.debug { "[cognitive_debt] action=debt_by_domain count=#{result[:count]}" }
+                result
               end
 
               def most_costly(limit: 10, engine: nil, **)
                 eng = engine || default_engine
-                eng.most_costly(limit: limit)
+                result = eng.most_costly(limit: limit)
+                log.debug { "[cognitive_debt] action=most_costly count=#{result[:count]}" }
+                result
               end
 
               def oldest_debts(limit: 10, engine: nil, **)
                 eng = engine || default_engine
-                eng.oldest_debts(limit: limit)
+                result = eng.oldest_debts(limit: limit)
+                log.debug { "[cognitive_debt] action=oldest_debts count=#{result[:count]}" }
+                result
               end
 
               def debt_report(engine: nil, **)
                 eng = engine || default_engine
                 report = eng.debt_report
-                Legion::Logging.debug "[cognitive_debt] report total_debt=#{report[:total_debt]} active=#{report[:active_count]}"
+                log.debug { "[cognitive_debt] action=debt_report active=#{report[:active_count]} total=#{report[:total_debt]}" }
                 report
               end
 
               def prune_repaid(engine: nil, **)
                 eng = engine || default_engine
                 result = eng.prune_repaid
-                Legion::Logging.debug "[cognitive_debt] pruned #{result[:pruned]} repaid debts remaining=#{result[:remaining]}"
+                log.debug { "[cognitive_debt] action=prune_repaid pruned=#{result[:pruned]} remaining=#{result[:remaining]}" } if result[:pruned].positive?
                 result
               end
 

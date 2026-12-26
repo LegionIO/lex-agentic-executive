@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_persistence'
 
@@ -27,12 +28,21 @@ module Legion
               def add_goal(content:, parent_id: nil, domain: :general,
                            priority: Legion::Extensions::Agentic::Executive.settings[:goal_management][:default_priority], deadline: nil, **)
                 limits = Legion::Extensions::Agentic::Executive.settings[:goal_management]
-                return { success: false, error: 'goal limit reached' } if @goals.size >= limits[:max_goals]
+                if @goals.size >= limits[:max_goals]
+                  log.debug { '[goal_management] action=add_goal status=refused reason=goal_limit' }
+                  return { success: false, error: 'goal limit reached' }
+                end
 
                 if parent_id
                   parent = @goals[parent_id]
-                  return { success: false, error: "parent goal #{parent_id} not found" } unless parent
-                  return { success: false, error: 'max tree depth exceeded' } if depth_of(parent_id) >= limits[:max_depth]
+                  unless parent
+                    log.warn '[goal_management] action=add_goal status=rejected reason=missing_parent'
+                    return { success: false, error: "parent goal #{parent_id} not found" }
+                  end
+                  if depth_of(parent_id) >= limits[:max_depth]
+                    log.debug { '[goal_management] action=add_goal status=refused reason=depth_limit' }
+                    return { success: false, error: 'max tree depth exceeded' }
+                  end
                 end
 
                 goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.new(content: content, parent_id: parent_id, domain: domain,
@@ -46,13 +56,16 @@ module Legion
                 end
 
                 persist_goal(goal)
-                log.debug "[goal_management] add_goal id=#{goal.id} domain=#{domain} priority=#{priority.round(2)}"
+                log.debug { "[goal_management] action=add_goal count=#{@goals.size}" }
                 { success: true, goal: goal.to_h }
               end
 
               def decompose(goal_id:, sub_goals:)
                 parent = @goals[goal_id]
-                return { success: false, error: "goal #{goal_id} not found" } unless parent
+                unless parent
+                  log.warn '[goal_management] action=decompose status=rejected reason=missing_parent'
+                  return { success: false, error: "goal #{goal_id} not found" }
+                end
 
                 created = sub_goals.map do |sg|
                   content  = sg.fetch(:content, sg.fetch('content', ''))
@@ -65,7 +78,7 @@ module Legion
                 end
 
                 failures = created.reject { |r| r[:success] }
-                log.debug "[goal_management] decompose parent=#{goal_id} created=#{created.size - failures.size} failed=#{failures.size}"
+                log.debug { "[goal_management] action=decompose created=#{created.size - failures.size} failed=#{failures.size}" }
                 { success: true, parent_id: goal_id, created: created, failures: failures.size }
               end
 
@@ -75,7 +88,7 @@ module Legion
 
                 activated = goal.activate!
                 persist_goal(goal) if activated
-                log.debug "[goal_management] activate goal=#{goal_id} result=#{activated}"
+                log.debug { "[goal_management] action=activate success=#{activated}" }
                 { success: activated, goal_id: goal_id, status: goal.status }
               end
 
@@ -85,7 +98,7 @@ module Legion
 
                 completed = goal.complete!
                 persist_goal(goal) if completed
-                log.debug "[goal_management] complete goal=#{goal_id} result=#{completed}"
+                log.debug { "[goal_management] action=complete success=#{completed}" }
                 { success: completed, goal_id: goal_id, status: goal.status }
               end
 
@@ -95,7 +108,7 @@ module Legion
 
                 abandoned = goal.abandon!
                 persist_goal(goal) if abandoned
-                log.debug "[goal_management] abandon goal=#{goal_id} result=#{abandoned}"
+                log.debug { "[goal_management] action=abandon success=#{abandoned}" }
                 { success: abandoned, goal_id: goal_id, status: goal.status }
               end
 
@@ -105,7 +118,7 @@ module Legion
 
                 blocked = goal.block!
                 persist_goal(goal) if blocked
-                log.debug "[goal_management] block goal=#{goal_id} result=#{blocked}"
+                log.debug { "[goal_management] action=block success=#{blocked}" }
                 { success: blocked, goal_id: goal_id, status: goal.status }
               end
 
@@ -115,7 +128,7 @@ module Legion
 
                 unblocked = goal.unblock!
                 persist_goal(goal) if unblocked
-                log.debug "[goal_management] unblock goal=#{goal_id} result=#{unblocked}"
+                log.debug { "[goal_management] action=unblock success=#{unblocked}" }
                 { success: unblocked, goal_id: goal_id, status: goal.status }
               end
 
@@ -126,7 +139,7 @@ module Legion
                 goal.advance_progress!(amount)
                 propagate_progress_to_parent(goal_id)
                 persist_goal(goal)
-                log.debug "[goal_management] advance_progress goal=#{goal_id} progress=#{goal.progress.round(2)}"
+                log.debug { "[goal_management] action=advance_progress progress=#{goal.progress.round(2)}" }
                 { success: true, goal_id: goal_id, progress: goal.progress }
               end
 
@@ -147,7 +160,7 @@ module Legion
                 conflicts = raw.select { |c| c[:conflict_score] > 0.0 }
                                .sort_by { |c| -c[:conflict_score] }
 
-                log.debug "[goal_management] detect_conflicts goal=#{goal_id} conflicts=#{conflicts.size}"
+                log.debug { "[goal_management] action=detect_conflicts conflicts=#{conflicts.size}" }
                 { success: true, goal_id: goal_id, conflicts: conflicts, count: conflicts.size }
               end
 
@@ -199,7 +212,7 @@ module Legion
                   adjusted += 1
                 end
 
-                log.info "[goal_engine] reprioritize! domain=#{domain} boost=#{target} adjusted=#{adjusted}"
+                log.info "[goal_engine] action=reprioritize adjusted=#{adjusted}" if adjusted.positive?
                 { adjusted: adjusted, domain: domain, boost: target }
               end
 
@@ -218,7 +231,7 @@ module Legion
                 end
               end
 
-              def dispatch_leaf(goal_id:, dispatcher:, **)
+              def dispatch_leaf(goal_id:, dispatcher:, prior_results: nil, **)
                 goal = @mutex.synchronize do
                   candidate = @goals[goal_id]
                   return unless candidate&.active? && candidate.leaf? && !candidate.task_id && !@dispatching[goal_id]
@@ -230,7 +243,9 @@ module Legion
                 # Runner emits its terminal event before returning the generated task ID.
                 # Keep the event lock free during invocation and consume the returned outcome once.
                 begin
-                  dispatch = dispatcher.dispatch_goal(goal: goal.to_h)
+                  input = goal.to_h
+                  input[:prior_results] = prior_results if prior_results && goal.domain&.to_sym == :perception
+                  dispatch = dispatcher.dispatch_goal(goal: input)
                   record_dispatch(goal, dispatch) if dispatch[:dispatched]
                   dispatch
                 ensure
@@ -241,7 +256,7 @@ module Legion
               def decay_all_priorities!
                 inactive = @goals.values.reject { |g| g.status == :active }
                 inactive.each(&:decay_priority!)
-                log.debug "[goal_management] decay_all inactive=#{inactive.size}"
+                log.debug { "[goal_management] action=decay_all inactive=#{inactive.size}" } if inactive.any?
                 { decayed: inactive.size }
               end
 
@@ -291,12 +306,15 @@ module Legion
                 status = dispatch[:result][:status] if dispatch[:result].is_a?(Hash)
                 if task_id
                   assigned = assign_task_to_goal(goal_id: goal.id, task_id: task_id, runner_mapping: dispatch[:runner_mapping])
-                  return unless assigned[:success]
+                  unless assigned[:success]
+                    log.warn '[goal_management] action=assign_task status=rejected'
+                    return
+                  end
                 end
 
                 # A queued task remains active. Synchronous clients return business
                 # data without a task ID, while Runner supplies the destination status.
-                return if status && !%w[task.completed task.exception task.failed task.blocked task.expired].include?(status)
+                return if status && !Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Constants::TERMINAL_TASK_STATUSES.include?(status)
 
                 @mutex.synchronize do
                   next unless goal.task_id == task_id && goal.active?

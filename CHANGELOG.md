@@ -1,5 +1,178 @@
 # Changelog
 
+## [0.2.25] - 2026-12-26
+
+### Fixed
+- Fail closed when standalone pursuit lacks the trusted Plexus receipt required by an explicit review requirement.
+- Accept structured deliverable responses and ordered deliverable quotations from the public pursuit request schema while retaining the canonical stored body.
+- Forward observations for goals whose perception domain was persisted as a String.
+
+### Documented
+- Invalid `executive_function.recovery_seconds` values are reported once during actor construction and leave the recovery timer inactive for the process lifetime; validate the setting before host startup.
+
+## [0.2.24] - 2026-12-24
+
+### Fixed
+- Let the reviewer link translated checklist items to their original plan criteria when citations show only document references. Each item still requires a current supporting passage. Showing the passage to the owner requires an explicit request.
+
+## [0.2.23] - 2026-12-24
+
+### Fixed
+- Require each successful review quotation to include text from the draft itself. A generated reference, heading or entry ID alone cannot satisfy a plan criterion, product condition, challenge or independent check. Preserve exact quotations that include both authored text and a reference.
+
+## [0.2.22] - 2026-12-24
+
+### Fixed
+- Render one empty checkbox for ordinary and cited checklist actions, even when the writer mixes Markdown and Unicode boxes. Reject actions already marked complete or crossed out.
+- Detect copied plan steps behind repeated checkbox prefixes while retaining new pass conditions and their units.
+
+## [0.2.21] - 2026-12-24
+
+### Added
+- Let a trusted host show a complete, explicitly requested quotation beside each verified checklist item. Recheck the same draft, Knowledge lookup and authorized byte spans before rendering. Keep the quotation out of the stored citation record.
+
+### Fixed
+- Build a cited check from its supporting passage. Keep optional techniques separate from required outcomes and render only one empty checkbox.
+- Reject a checklist that only wraps the plan in boxes or citations. Reusing a planned action with a new, supported pass condition remains valid.
+- Verify translated plan criteria alongside item judgments, product conditions and a requested challenge in the existing review call.
+
+## [0.2.20] - 2026-12-24
+
+### Fixed
+- Share currently authorized document passages with both Plexus reviewers on requested source-backed challenges. Keep the claim, document grants and existing question limit. Withhold unsupported reviewer examples from the writer and distinguish a quoted passage from an unresolved opinion.
+- Accept an earlier layout review when a full-product quotation contains the ordered detail excerpts. Require distinct, ordered evidence for indexed reviews and preserve the original checks for relevance and exact text.
+
+## [0.2.19] - 2026-12-24
+
+### Fixed
+- For a requested checklist with per-item citations, require the independent reviewer to check each action, pass condition and further implication against the exact current passage for that item. An unsupported judgment overrides an overall approval. Missing or mismatched proof cannot release the checklist.
+- Ask the writer to leave unsupported consequences open and the reviewer to check assumptions beyond the planned criteria. Keep existing requirements when revising a rejected proposal. The same verification call, budget, stored verdict and owner API still apply.
+- When an ordinary checklist uses different terms from its plan, let the reviewer bind exact original criteria to ordered product excerpts and localized explanations. Refuse swapped, stale or invented evidence without changing the stored review format.
+
+## [0.2.18] - 2026-12-24
+
+### Fixed
+- For checklists with per-item citations, bind each action to its pass condition and verbatim source passage in one private model row. Verify the excerpt through the existing source checks and preserve the public title and body.
+- Keep peer assessments separate from primary evidence. Ask the writer and reviewer to leave unknown applicability open and check extra acceptance rules against the actual task.
+- Show the owner a blocked source check’s failure reason and permitted call metadata without restoring the draft, question or source details. Current access and withdrawal checks still apply.
+
+## [0.2.17] - 2026-12-24
+
+### Fixed
+- Keep the original plan, criteria and user constraints when an ordinary draft introduces an unsupported numeric limit. Use the existing charged work correction and withhold the rejected draft. A repeated invalid result blocks the goal. Source and independent reviews keep their own checks.
+- Give the reviewer its total character allowance and a writing target for each criterion. Reject missing or malformed criteria before computing the target. Preserve the existing evidence requirements and review schema.
+
+## [0.2.16] - 2026-12-24
+
+### Fixed
+- Require support for symbolic limits in free-form work, including Self-selected checklists. Keep numbered headings and ordinary sample counts. Use the existing single revision to request an applicable specification when a value is unknown.
+- Match signs, units, percentages, decimal commas and interval endpoints against the reviewed need or the relevant authorized passage. Recheck sourced limits through the existing owner callback before credit or replacement. Plain work requests no extra excerpts.
+
+## [0.2.15] - 2026-12-24
+
+### Fixed
+- Check each requested checklist item against the reviewed need and its authorized passages. Unsupported commands, addresses, identifiers and numeric pass conditions use the existing single revision before release can be blocked.
+- Withhold unsupported earlier checklists and decline new ratings on them. An owner can explicitly retry the work. A host can check the saved citation spans in its existing source read without retaining extra text.
+- Keep a temporary specialist fallback conditional in the proposal. Require the verifier to quote the condition and alternate check together, including after a restart.
+
+## [0.2.14] - 2026-12-24
+
+### Added
+- Let the owner report distinguish a full review queue from an idle agenda. `Initiative#goals` can report `:ready_queue_full` when another supported, unheld need is waiting for selection. Reading the report changes neither the returned goals nor the saved state.
+
+## [0.2.13] - 2026-12-24
+
+### Added
+- Honor the reviewed output format and explicit criteria of one need throughout selection, planning, drafting and independent verification. Other requests keep their previous options and preferences.
+- Render checklist actions with their pass conditions, comparison alternatives with their differences, and diagnostic questions with their observations. The owner receives the same title and body interface. Missing pairs and unsupported criterion quotations cannot pass.
+
+### Fixed
+- Keep document and challenge requirements on the same work item. A replacement format or changed criteria retire the old draft and its authorization.
+- Check hosted reviewer availability through the framework's registered tool and enabled path. A loaded class alone cannot expose a withheld review.
+
+## [0.2.12] - 2026-12-24
+
+### Added
+- Honor an explicit challenge to one claim on the same supported work request as any required primary sources. A current grant and a completed Plexus review of the exact claim are required before drafting.
+- Show whether the dispatches reported the same model ID. Preserve the distinction between a review, an executed check and an actual human judgment.
+
+### Fixed
+- Stop once when a required reviewer is unavailable or the research limits cannot accommodate the check. Withhold reviewed work if its required receipt or permission is missing.
+- Render the verdict from the current review receipt. Reject competing Plexus labels, withhold misleading earlier drafts and honor a disabled or excluded reviewer after restart.
+- Refuse new votes on withheld reviews. Permit an owner to replace an earlier inaccurate presentation only with current authority and any required document confirmation.
+- Require independent verification to cite how the draft handles the challenge. Keep proposed checks distinct from observed outcomes when planning and reviewing a checklist.
+
+## [0.2.11] - 2026-12-24
+
+### Fixed
+- Keep a reviewed request for primary evidence with its exact need through planning, research, drafting and verification. Ask for a permitted Knowledge lookup before treating the requested documents as support.
+- Match citations against returned passages, render the actual document labels and recheck source identity and revision through the host. An absent or conflicting source stops the attempt without publishing an unsupported answer or scheduling an identical replan.
+- Let the independent verifier inspect only the authorized cited excerpts after restart. Store byte ranges and digests. An explicit retry after a confirmed source change starts a fresh decision and discards the obsolete draft.
+- Accept source requirements only on explicit work requests. Recheck the document grant after each selection so a withdrawal during inference prevents the next tool call.
+- Permit an authorized replacement draft to read the same required primary passage again. Continue suppressing duplicate lookups within each attempt and ordinary repeat searches across retries.
+- Withhold a requested document when its label identifies different sources, including a conflict outside the prompt limit or in a shared passage's other citations.
+- Expose a bounded source receipt projection for host revalidation. Leave ordinary work and earlier snapshots compatible.
+
+## [0.2.10] - 2026-12-23
+
+### Added
+- Set the Executive Function statistics interval with `extensions.agentic.executive.executive_function.recovery_seconds`. The default remains 30 seconds. Invalid intervals raise `ArgumentError` before scheduling.
+- Let an approved reference inform planning and an unresolved assessment or independent check inform verification. Each phase has its own scoped tool conversation.
+- Expose the authorized research turns for one goal, including questions, measured findings, source references, forwarding and the stage outcome. Keep the regular goal report and earlier work receipts compatible.
+- Declare only `success` and `status` as persistable outputs of `Goals.advance` for tracked relationships. Preserve the existing stage symbols and local-only invocation.
+
+### Fixed
+- Raise the research selector's default output budget from 384 to 4,096 tokens so models that charge reasoning against the limit have room to return a tool choice. Keep explicit limits and the existing retry cap.
+- Avoid duplicate tool calls across phases and retries. Recheck current permissions before reusing a prior observation and keep previous reviewer messages out of verification.
+- Read a project's goal reviews from one validated snapshot while resolving the current approval for each plan individually.
+
+## [0.2.9] - 2026-12-23
+
+### Added
+- Give a scheduled initiative an optional research conversation before drafting. Each choice can inspect a Knowledge passage, query Apollo, ask Plexus for a bounded second opinion or stop. The host supplies the current owner's MCP session. The job checks its lease, grants and settings between turns.
+- Carry earlier choices and observations through the native structured model conversation. Keep source references with the exact accepted draft across restarts. Surface them on a verified goal and remove them with the underlying work.
+- Accept one related technical question from the host as a research lead. It carries no authority or evidence credit.
+- Retain compact scoped attempts, checks and human ratings after closed goals leave the working list. Keep the outcome IDs behind each selection, enforce withdrawal and support checks, and accept erasure by original goal ID. Configure the recall limit through `goal_management.max_prior_grades`.
+- Expose validated release observation IDs so a host can identify previously checked inputs before scheduling a comparison.
+- Let GAIA read the same scoped attempts, checks and human ratings as Self through `Initiative#history`. The read excludes held and withdrawn evidence and leaves the snapshot unchanged.
+- On a host-confirmed specialist availability risk, request an independent verification step in the draft. Require the reviewer to cite that step separately before delivery. Keep the check distinct from an executed measurement.
+
+### Fixed
+- Let Mind Growth inspect the installed extension inventory. Use its measured outcomes for safety reviews and keep the goal open when no measurements are available.
+- Pass actual tick observations to Curiosity when dispatching a perception goal. A missing observation leaves the goal open.
+- Restrict a Synapse workflow report to the current technical question’s target and confirmed outcomes. Keep pending deliveries separate from completed work.
+- Parse completed Legion LLM replies during goal decomposition, retain older direct-call forms and report the original JSON parse error. Use the heuristic when the optional LLM service has only loaded its version.
+- Return research timeouts to the existing idle budget before starting a draft request.
+- Count only Memory's qualifying support IDs for an inferred initiative and Self's selection. Preserve older evidence lists and the complete withdrawal history.
+- Record an exhausted idle budget, a stale wake or an empty preparation as `task.skipped` on tracked goal jobs. Preserve direct-call dispositions and keep actual provider failures distinct.
+- Pass the original Compass and Disengagement argument errors to the framework handler so its warning has the same message as the runner response and the original helper backtrace.
+- Run each distinct research operation once per argument set. Retain both Knowledge and Apollo receipts when a shared source ID and digest identify a single observation.
+- Preserve a direct rating when Memory refreshes the same explicit need. Withhold paused history from new choices and remove old references after correction or erasure.
+- Keep the independent review requirement on the pending draft when the peer notice expires or the host restarts. Clear it when the draft leaves review.
+
+## [0.2.8] - 2026-12-22
+
+### Fixed
+- Recheck authorization after reading the current initiative lease and before model dispatch. A stop, changed policy revision, withdrawn owner or retired job during the lookup now prevents that request.
+
+### Added
+- Mark Executive-owned goal decomposition calls with native `log.unknown` events immediately before dispatch. Report the API, prompt byte count and available goal and task IDs. Heuristic and unavailable paths stay quiet.
+- Include public queries and reports in native debug logging. Report counts, numeric summaries and lookup outcomes while keeping the full response with the caller.
+- Report direct task feedback, listener startup, changes in intention urgency, working memory lookups and task switch costs. A decay pass with no change produces no message.
+- Trace local goal handoffs, claim and permission checks, inference time, release comparisons and final outcomes with native logging. Keep idle timers and unrelated task feedback quiet.
+- Use the host logger for all Executive runners, including standalone clients. Build debug messages lazily and use counts and dispositions in place of private input text.
+- Report Compass and Disengagement argument errors through the native exception handler. Preserve the backtrace and the original caller response without logging private arguments.
+- Run an approved local release check through the existing private goal job. Compare missing fields predicted by fixture replay and contract comparison against an independently observed record.
+- Keep each check separate from model work. Return `checked` only after the host commits a fresh measurement. Keep observations, permissions and owner details out of task results.
+
+### Changed
+- Publish the local goal callback atomically and let a host revoke only its own binding. Scheduled work checks the selected project inside the existing store transaction. Standalone callers can retain their own reservation lock.
+- Resolve the active goal operation from a boot-scoped host binding after Runner admission. Each private wake selects one project and one action. Store the stage and disposition with the goal, even when the shared task store is unavailable.
+- Recheck a temporarily suspended initiative after the configured retry delay. Respect existing lease deadlines, skip withdrawn or held work and resume the same eligible step without another conversation.
+- Keep suspended withdrawals out of planning and allow confirmed removal during a pause without opening another initiative.
+- Ignore a gut signal and its arousal when the source marks it unreliable. Separately measured emotion remains available.
+- Use the published Defense, Mesh and Privatecore dependencies in pull request checks.
+
 ## [0.2.7] - 2026-12-18
 
 ### Fixed

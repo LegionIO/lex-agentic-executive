@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/executive/settings'
 
 module Legion
   module Extensions
@@ -18,7 +19,10 @@ module Legion
               end
 
               def time
-                30
+                seconds = Legion::Extensions::Agentic::Executive.settings[:executive_function][:recovery_seconds]
+                raise ArgumentError, 'executive_function.recovery_seconds must be a positive integer' unless seconds.is_a?(Integer) && seconds.positive?
+
+                seconds
               end
 
               def run_now?

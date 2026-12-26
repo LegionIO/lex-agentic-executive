@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,30 +9,28 @@ module Legion
         module Load
           module Runners
             module CognitiveLoad
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def report_intrinsic(amount:, source: :unknown, **)
                 model = load_model
                 model.add_intrinsic(amount: amount, source: source)
-                Legion::Logging.debug "[cognitive_load] intrinsic reported: amount=#{amount} source=#{source} " \
-                                      "ratio=#{model.load_ratio.round(2)} label=#{model.load_label}"
+                log.debug { "[load] action=report_intrinsic ratio=#{model.load_ratio.round(2)} label=#{model.load_label}" }
                 { success: true, load_type: :intrinsic, amount: amount, source: source, current_state: model.to_h }
               end
 
               def report_extraneous(amount:, source: :unknown, **)
                 model = load_model
                 model.add_extraneous(amount: amount, source: source)
-                Legion::Logging.debug "[cognitive_load] extraneous reported: amount=#{amount} source=#{source} " \
-                                      "ratio=#{model.load_ratio.round(2)} label=#{model.load_label}"
+                log.debug { "[load] action=report_extraneous ratio=#{model.load_ratio.round(2)} label=#{model.load_label}" }
                 { success: true, load_type: :extraneous, amount: amount, source: source, current_state: model.to_h }
               end
 
               def report_germane(amount:, source: :unknown, **)
                 model = load_model
                 model.add_germane(amount: amount, source: source)
-                Legion::Logging.debug "[cognitive_load] germane reported: amount=#{amount} source=#{source} " \
-                                      "ratio=#{model.load_ratio.round(2)} label=#{model.load_label}"
+                log.debug { "[load] action=report_germane ratio=#{model.load_ratio.round(2)} label=#{model.load_label}" }
                 { success: true, load_type: :germane, amount: amount, source: source, current_state: model.to_h }
               end
 
@@ -39,7 +39,7 @@ module Legion
                 before = model.extraneous
                 model.reduce_extraneous(amount: amount)
                 after = model.extraneous
-                Legion::Logging.debug "[cognitive_load] overhead reduced: before=#{before.round(2)} after=#{after.round(2)} delta=#{(before - after).round(2)}"
+                log.debug { "[load] action=reduce_overhead delta=#{(before - after).round(2)}" }
                 { success: true, before: before.round(4), after: after.round(4), delta: (before - after).round(4), current_state: model.to_h }
               end
 
@@ -47,7 +47,7 @@ module Legion
                 model = load_model
                 model.decay
                 snapshot = model.to_h
-                Legion::Logging.debug "[cognitive_load] tick decay: ratio=#{snapshot[:load_ratio]} label=#{snapshot[:load_label]}"
+                log.debug { "[load] action=update_cognitive_load ratio=#{snapshot[:load_ratio]} label=#{snapshot[:load_label]}" } if snapshot[:load_ratio].positive?
                 { success: true, action: :decay, current_state: snapshot }
               end
 
@@ -56,22 +56,21 @@ module Legion
                 before = model.capacity
                 model.adjust_capacity(new_capacity: new_capacity)
                 after = model.capacity
-                Legion::Logging.debug "[cognitive_load] capacity adjusted: before=#{before.round(2)} after=#{after.round(2)}"
+                log.debug { "[load] action=adjust_capacity before=#{before.round(2)} after=#{after.round(2)}" }
                 { success: true, before: before.round(4), after: after.round(4), current_state: model.to_h }
               end
 
               def load_status(**)
                 model = load_model
                 status = model.to_h
-                Legion::Logging.debug "[cognitive_load] status: label=#{status[:load_label]} " \
-                                      "overloaded=#{status[:overloaded]} underloaded=#{status[:underloaded]}"
+                log.debug { "[load] action=load_status overloaded=#{status[:overloaded]} underloaded=#{status[:underloaded]}" }
                 { success: true, status: status }
               end
 
               def load_recommendation(**)
                 model = load_model
                 rec = model.recommendation
-                Legion::Logging.debug "[cognitive_load] recommendation: #{rec}"
+                log.debug { "[load] action=load_recommendation label=#{model.load_label}" }
                 {
                   success:        true,
                   recommendation: rec,
@@ -88,7 +87,7 @@ module Legion
                 history = model.load_history
 
                 stats = compute_history_stats(history)
-                Legion::Logging.debug "[cognitive_load] stats: history_size=#{history.size} avg_ratio=#{stats[:avg_load_ratio]}"
+                log.debug { "[load] action=cognitive_load_stats history_size=#{history.size} avg_ratio=#{stats[:avg_load_ratio]}" }
                 { success: true, history_size: history.size, stats: stats, current_state: model.to_h }
               end
 

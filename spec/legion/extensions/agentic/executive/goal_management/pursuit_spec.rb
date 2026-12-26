@@ -62,8 +62,83 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     run_review(current: current, event: event.merge(options))
   end
 
+  context 'with an explicit review requirement' do
+    let(:fact) { super().merge(review_requirement: { kind: 'independent_challenge', claim: 'el color basta para distinguir las piezas' }) }
+
+    it 'fails closed without a trusted Plexus receipt' do
+      result = ready
+      goal = result[:goals].first
+
+      expect(goal).to include(status: 'blocked', stage: 'closed', reason: 'missing_review')
+      expect(goal[:why]).to eq('The requested Plexus challenge did not produce a usable review. Check access and the research limits before retrying.')
+    end
+  end
+
+  context 'with a structured deliverable requirement' do
+    let(:fact) do
+      super().merge(deliverable_requirement: { format: 'checklist', criteria: ['La ficha mantiene cada criterio'] })
+    end
+    let(:plan) do
+      { objective: 'Preparar una ficha de esmaltes.', benefit: 'Evitar confundir colores y acabados.',
+        steps: ['Identificar cada pieza.', 'Registrar su superficie.'],
+        criteria: ['Cada muestra tiene un identificador.', 'Se anota el color y acabado.'] }
+    end
+    let(:structured_product) do
+      { title:           'Ficha de esmaltes',
+        checks:          ['Cada muestra tiene un identificador.', 'Se anota el color y acabado.'],
+        pass_conditions: ['La ficha de esmaltes incluye el identificador.', 'La ficha de esmaltes incluye color y acabado.'] }
+    end
+    let(:product_review) do
+      { passed: true, quotes: plan[:criteria], reason: 'La ficha mantiene los criterios solicitados.',
+        deliverable_quotes: ['Cada muestra tiene'] }
+    end
+
+    it 'renders structured work and strips ordered deliverable quotes before storing the result' do
+      drafted_product = step(current: planned, data: structured_product)
+      result = step(current: drafted_product, data: product_review)
+      saved = result[:snapshot][:goals].first
+
+      expect(result[:reason]).to eq(:ready)
+      expect(saved[:draft]).to include(title: 'Ficha de esmaltes')
+      expect(saved[:draft][:body]).to include('- [ ] Cada muestra tiene un identificador.')
+      expect(saved[:draft]).not_to have_key(:checks)
+      expect(saved[:draft]).not_to have_key(:pass_conditions)
+    end
+  end
+
   describe 'goal settings' do
     include_context 'with Executive goal settings'
+
+    def selection_wait(records:, snapshot:, held: [])
+      context = { key: 'global', preferences: [], pursuit: snapshot, pending_removals: held }
+      saved = restart(value: context)
+      initiative = Legion::Extensions::Agentic::Executive::GoalManagement::Initiative.new(
+        owner: owner, context: context, scope: owner[:generation], knowledge: -> { { facts: records, hypotheses: [] } },
+        selector: nil, budget: nil, imprint: nil
+      )
+      waits = []
+      before = initiative.goals
+      expect(initiative.goals(on_wait: nil, projection: :owner)).to eq(before)
+      expect(initiative.goals(on_wait: ->(reason:) { waits << reason }, projection: :owner)).to eq(before)
+      expect(context).to eq(saved)
+      waits
+    end
+
+    it 'reports a full review queue only for another supported and unheld task' do
+      policy[:max_waiting] = 1
+      prior = ready[:snapshot]
+      other = fact.merge(id: '2' * 64, topic: 'Preparación de pastas')
+      expect(selection_wait(records: [fact], snapshot: prior)).to be_empty
+      expect(selection_wait(records: [fact, other], snapshot: prior)).to eq([:ready_queue_full])
+      expect(selection_wait(records: [fact, other], snapshot: prior, held: [other[:id]])).to be_empty
+
+      [other.merge(source: 'inferred'), other.merge(confidence: 0.75), other.merge(revoked: true),
+       other.merge(kind: 'preference'), other.merge(evidence_ids: []), fact.merge(id: other[:id])].each do |ignored|
+        expect(selection_wait(records: [fact, ignored], snapshot: prior)).to be_empty
+      end
+      policy[:max_waiting] = 2
+      expect(selection_wait(records: [fact, other], snapshot: prior)).to be_empty
+    end
 
     it 'limits the candidate list and paused review queue independently of the saved record count' do
       other = fact.merge(id: '2' * 64, topic: 'Preparación de pastas', confidence: 0.9)
@@ -89,6 +164,43 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(run_review(facts: [inferred.merge(confidence: 0.81)])[:needs].length).to eq(1)
     end
 
+    it 'offers only independent votes to Self while Memory keeps the full withdrawal ledger' do
+      observations = ['a' * 64, 'b' * 64, 'c' * 64]
+      need = fact.merge(source: 'inferred', confidence: 0.77, evidence_ids: observations, support_ids: observations.first(2))
+      original = restart(value: need)
+      expect(run_review(facts: [need])[:needs].first[:evidence_ids]).to eq(need[:support_ids])
+      expect(need).to eq(original)
+      expect(select_need(candidates: [need], evidence_ids: observations)).to include(reason: :stale_selection)
+      selected = select_need(candidates: [need])
+      expect(selected[:selected][:evidence_ids]).to eq(need[:support_ids])
+      policy[:min_inferred_evidence] = 3
+      expect(run_review(facts: [need])[:needs]).to be_empty
+      expect(run_review(current: selected, facts: [need])).to include(next_step: nil, snapshot: selected[:snapshot])
+      supported = need.merge(support_ids: observations)
+      expect(run_review(current: selected, facts: [supported])[:next_step]).to eq(selected[:next_step])
+      expect(run_review(current: selected, facts: [])).to include(goals: [], needs: [], next_step: nil)
+    end
+
+    it 'retains issued work and verifies earlier Memory snapshots without a separate support field' do
+      ids = ['d' * 64, 'e' * 64, 'f' * 64]
+      legacy = fact.merge(source: 'inferred', confidence: 0.86, evidence_ids: ids)
+      prior = select_need(candidates: [legacy])
+      now = legacy.merge(support_ids: ids.first(2))
+      expect(run_review(current: prior, facts: [now])).to include(snapshot: prior[:snapshot], next_step: prior[:next_step])
+      expect(run_review(current: prior, facts: [now.merge(evidence_ids: ids.first(2))])[:goals]).to be_empty
+      policy[:min_inferred_evidence] = 3
+      expect(run_review(facts: [legacy])[:needs].first[:evidence_ids]).to eq(ids)
+      expect(run_review(facts: [now])[:needs]).to be_empty
+    end
+
+    it 'does not accept fabricated or repeated support, even if the ledger is long enough' do
+      ids = ['d' * 64, 'e' * 64, 'f' * 64]
+      inferred = fact.merge(source: 'inferred', evidence_ids: ids)
+      [nil, {}, [], ['d' * 64], [ids.first, ids.first], [ids.first, 'a' * 64]].each do |support|
+        expect(run_review(facts: [inferred.merge(support_ids: support)])[:needs]).to be_empty
+      end
+    end
+
     it 'pauses a stored attempt at a lowered ceiling and resumes the same step without reissuing a receipt' do
       prior = step(current: drafted, data: negative)
       policy[:attempt_limit] = 3
@@ -104,6 +216,56 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       policy[:stop_words] = %w[CUADÉRNO muestras comparar esmaltes distintas cocciones]
       expect(step(current: drafted, data: positive)).to include(reason: :replan)
       expect(run_review(current: verified)).to include(goals: verified[:goals], changed: false)
+    end
+
+    it 'rejects malformed pending plans before calculating the review allowance' do
+      [nil, [], plan.except(:criteria), plan.merge(criteria: []), plan.merge(criteria: nil), plan.merge(criteria: [nil])].each do |bad|
+        request = drafted[:next_step].merge(plan: bad)
+        expect { described_class.pursuit_request(step: request) }.to raise_error(ArgumentError)
+        snapshot = restart(value: drafted[:snapshot])
+        snapshot[:goals].first[:plan] = bad
+        expect(valid_context?(snapshot: snapshot)).to be(false)
+      end
+      expect { described_class.pursuit_request(step: drafted[:next_step].except(:plan)) }.to raise_error(ArgumentError)
+      expect { described_class.pursuit_request(step: drafted[:next_step].except(:artifact)) }.to raise_error(ArgumentError)
+    end
+
+    it 'sizes the reasoning guidance by the current budget and actual criteria with no schema change' do
+      policy[:prompt] = { detail_characters: 160 }
+      criteria = plan[:criteria] + ['Se registra la textura de cada esmalte.', 'Se describe el brillo de cada pieza.']
+      custom = drafted[:next_step].merge(plan: plan.merge(criteria: criteria))
+      checking = described_class.pursuit_request(step: custom)
+      expect(checking[:system]).to include('160 characters across 4 criteria', 'about 40 characters', 'one brief clause per check')
+      expect(checking[:input][:plan][:criteria]).to eq(criteria)
+      expect(checking[:schema][:required]).to match_array(%w[passed quotes reason])
+      expect(checking[:schema].dig(:properties, :reason, :maxLength)).to eq(160)
+      expect(described_class.pursuit_request(step: planned[:next_step])[:system]).not_to include('one brief clause per check')
+      expect(described_class.pursuit_request(step: new_goal[:next_step])[:system]).not_to include('one brief clause per check')
+    end
+
+    it 'keeps an earlier human judgment when correcting a later draft' do
+      earlier = feedback(current: ready, outcome: 'helpful')
+      facts << fact.merge(id: '2' * 64, topic: 'Otras muestras', evidence_ids: ['3' * 64])
+      current = select_need(current: earlier)
+      pending = step(current: current, data: plan)
+      correction = step(current: pending, data: artifact.merge(body: "#{artifact[:body]} Valor: ±0,5 mm."))
+      expect(correction[:reason]).to eq(:retry)
+      expect(run_review(current: correction)[:history]).to eq(earlier[:history])
+      expect(earlier[:history].last).to include(kind: 'benefit', source: 'human', success: true)
+      expect(correction[:next_step][:plan]).to eq(plan)
+      expect(correction[:next_step][:need]).to eq(facts.last.slice(:kind, :topic, :value))
+    end
+
+    it 'keeps the work correction within the same overall attempt budget' do
+      policy[:attempt_limit] = 3
+      first = step(current: planned, data: artifact.merge(body: "#{artifact[:body]} Máximo: 15%."))
+      expect(first).to include(reason: :retry)
+      expect(first[:next_step]).to include(stage: 'work', plan: plan)
+      response = step(current: first, data: artifact)
+      expect(response[:goals].first).to include(attempts: 3, stage: 'verify', verified: false)
+      expect(response[:next_step]).to be_nil
+      expect(run_review(current: response)[:next_step]).to be_nil
+      expect(run_review(current: first, facts: [])[:goals]).to be_empty
     end
 
     it 'applies the configured schema, byte budget and retry guidance through all three stages' do
@@ -500,6 +662,24 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       end
     end
 
+    it 'keeps previous evidence and user constraints on the same authorized work correction' do
+      approved = described_class.pursuit_request(step: planned[:next_step])
+      unsafe = artifact.merge(body: "#{artifact[:body]} Tolerancia: ±0,3 mm.")
+      rejected = step(current: planned, data: unsafe)
+      restored = run_review(current: rejected)
+      expect(restored[:next_step][:attempt_id]).not_to eq(planned[:next_step][:attempt_id])
+      correction = described_class.pursuit_request(step: restored[:next_step])
+      expect(correction[:input].except(:retry_note)).to eq(approved[:input])
+      expect(correction[:input][:constraints]).to contain_exactly(preference.slice(:topic, :value), { topic: 'verbosity', value: 'concise' })
+      expect(restored[:selected][:evidence_ids]).to eq(fact[:evidence_ids])
+      expect(Legion::JSON.dump(correction)).not_to include('±0,3 mm')
+      expect(run_review(current: restored, facts: [fact])[:next_step]).to be_nil
+      expect(run_review(current: restored, event: message(current: planned, data: unsafe))[:reason]).to eq(:duplicate)
+      checked = step(current: step(current: restored, data: artifact), data: positive)
+      expect(checked[:reason]).to eq(:ready)
+      expect(checked[:history].map { |row| row[:kind] }).to eq(%w[attempt check])
+    end
+
     it 'selects a comparison for matching constraints, exposing only short labels to every private step' do
       projected = [preference.slice(:topic, :value), { topic: 'verbosity', value: 'concise' }]
       expect(new_goal[:selected]).to include(approach: 'comparison', constraint_count: 2)
@@ -675,6 +855,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
   end
 
   describe 'grounding and disclosure' do
+    it 'enforces a retained independent review in standalone requests, receipts and restored snapshots' do
+      check = 'Si falta el control habitual → compara el color con otra muestra de la misma cocción.'
+      pending = step(current: planned, data: artifact.merge(body: "#{artifact[:body]} #{check}"))
+      pending[:snapshot][:goals].first[:independent_review] = true
+      current = run_review(current: pending)
+      request = described_class.pursuit_request(step: current[:next_step])
+      expect(request[:input][:verification]).to eq('verify_alternative')
+      expect(request[:schema][:required]).to include('alternative_quotes')
+      expect(step(current: current, data: positive)[:reason]).to eq(:retry)
+      verdict = positive.merge(alternative_quotes: [check])
+      claim = { request: request, step: current[:next_step] }
+      ask = ->(request:) { { success: true, data: verdict } if request == claim[:request] }
+      expect(described_class::WorkCycle.perform(claim: claim, ask: ask)).to eq(success: true, data: verdict)
+      checked = step(current: current, data: verdict)
+      expect(checked[:reason]).to eq(:ready)
+      expect(checked[:snapshot][:goals].first).not_to have_key(:independent_review)
+      checked[:snapshot][:goals].first[:independent_review] = true
+      expect(valid_context?(snapshot: checked[:snapshot])).to be(false)
+      pending[:snapshot][:goals].first[:independent_review] = 'true'
+      expect(valid_context?(snapshot: pending[:snapshot])).to be(false)
+    end
+
     it 'rejects a truthful excerpt from an unrelated document even if its title repeats the topic' do
       garden = { title: 'Cuaderno de muestras', body: 'Water the roses at sunrise. Keep the roots shaded in hot weather. Remove weeds before planting more bulbs.' }
       wrong = step(current: planned, data: garden)
@@ -720,6 +922,211 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       expect(run_review(current: personal, facts: incoming)[:selected][:why]).to eq(personal[:selected][:why])
       expect(select_need(reason: :human_benefit)[:selected][:why]).not_to include('feedback')
       expect(select_need(reason: 'invented explanation')[:selected][:why]).not_to include('invented explanation')
+    end
+  end
+
+  describe 'learning after closed work leaves the goal list' do
+    include_context 'with Executive goal settings'
+
+    let(:rated) { feedback(current: ready, outcome: 'unhelpful') }
+    let(:grade_ids) { rated[:history].drop(1).map { |record| record[:id] } }
+    let(:filled) do
+      (2..16).reduce(rated) do |previous, number|
+        active = add_item(previous, number)
+        feedback(current: active, outcome: 'resolved', id: "resolved-#{number}", goal_id: active[:selected][:id])
+      end
+    end
+    let(:rolled) { add_item(filled, 17, approach: 'draft', reason: 'human_benefit', outcome_ids: grade_ids) }
+
+    def add_item(current, number, **choice)
+      facts << fact.merge(id: format('%064x', number), value: "#{fact[:value]} grupo #{number}", evidence_ids: [format('%064x', number + 100)])
+      select_need(current: current, **choice)
+    end
+
+    it 'preserves graded evidence and its selection references across the seventeenth adoption and restart' do
+      previous = filled[:snapshot]
+      expect(previous).not_to have_key(:graded)
+      expect(valid_context?(snapshot: previous)).to be(true)
+      restored = run_review(current: rolled)
+      expect(restored[:goals].size).to eq(16)
+      expect(restored[:goals].map { |goal| goal[:id] }).not_to include(rated[:goals].first[:id])
+      expect(restored[:history]).to eq(rated[:history])
+      expect(restored[:selected]).to include(approach: 'draft', outcome_ids: grade_ids, why: a_string_including('feedback'))
+      expect(restored[:changed]).to be(false)
+      expect(Legion::JSON.dump(restored[:snapshot][:graded])).not_to include(artifact[:body], plan[:objective], fact[:value], fact[:topic])
+      expect(Legion::JSON.dump(described_class.pursuit_request(step: restored[:next_step]))).not_to include(*grade_ids)
+      expect(previous).not_to have_key(:graded)
+    end
+
+    it 'reads an isolated history from this owner after rollover and omits held or withdrawn judgments' do
+      context = { key: 'global', preferences: [], pursuit: restart(value: rolled[:snapshot]) }
+      before = restart(value: context)
+      options = { owner: owner, context: context, knowledge: -> { { facts: facts, hypotheses: [] } }, budget: nil, selector: nil, imprint: nil }
+      current = described_class::Initiative.new(**options, scope: owner[:generation])
+      events = current.history
+      expect(events).to eq(rated[:history])
+      expect(events.map { |event| event[:kind] }).to eq(%w[attempt check benefit])
+      expect(events.last).to include(source: 'human', success: false, attempt_id: events.first[:id])
+      events.first[:id].replace('modified')
+      events.last[:success] = true
+      events.clear
+      expect(current.history).to eq(rated[:history])
+      expect(context).to eq(before)
+      foreign = described_class::Initiative.new(**options, scope: '9' * 64)
+      expect { foreign.history }.to raise_error(ArgumentError, 'invalid pursuit owner or state')
+      context[:pending_removals] = [fact[:id]]
+      expect(current.history).to be_empty
+      context.delete(:pending_removals)
+      context[:suspended_removals] = [rated[:goals].first[:id]]
+      expect(current.history).to be_empty
+      context.delete(:suspended_removals)
+      expect(current.history).to eq(rated[:history])
+      facts.delete(fact)
+      expect(current.history).to be_empty
+      expect(context).to eq(before)
+    end
+
+    it 'removes the retained grade, explanation and causal references on owner erasure without reopening the retired goal' do
+      current = rolled
+      id = rated[:goals].first[:id]
+      refused = feedback(current: current, outcome: 'forgotten', goal_id: id, source: 'model')
+      expect(refused).to include(changed: false, history: rated[:history])
+      result = feedback(current: current, outcome: 'forgotten', goal_id: id)
+      expect(result).to include(changed: true, reason: :forgotten, history: [])
+      expect(result[:selected][:why]).not_to include('feedback')
+      expect(result[:selected]).not_to have_key(:outcome_ids)
+      expect(result[:snapshot]).not_to have_key(:graded)
+      expect(Legion::JSON.dump(result)).not_to include(*grade_ids)
+      remaining = run_review(current: result)
+      expect(remaining).to include(changed: false)
+      expect(remaining[:next_step]).to eq(current[:next_step])
+    end
+
+    it 'retracts a retired lesson on source removal or correction' do
+      current = rolled
+      [facts.drop(1), [fact.merge(value: 'Changed')] + facts.drop(1), [fact.merge(revoked: true)] + facts.drop(1)].each do |replacement|
+        revised = run_review(current: current, facts: replacement)
+        expect(revised).to include(changed: true, history: [])
+        expect(revised[:snapshot]).not_to have_key(:graded)
+        expect(revised[:selected]).not_to have_key(:outcome_ids)
+        expect(valid_context?(snapshot: revised[:snapshot])).to be(true)
+      end
+    end
+
+    it 'keeps the judgment but no draft when Memory rotates the supporting observations of the same explicit need' do
+      newer = fact.merge(evidence_ids: ['8' * 64])
+      current = feedback(current: ready, outcome: 'helpful')
+      result = run_review(current: current, facts: [newer])
+      expect(result).to include(goals: [], history: current[:history], needs: [])
+      expect(Legion::JSON.dump(result)).not_to include(artifact[:body], fact[:evidence_ids].first)
+      expect(run_review(current: result, facts: [newer.merge(id: '6' * 64)])[:history]).to be_empty
+      expect(run_review(current: ready, facts: [newer])).to include(goals: [], history: [])
+      older = restart(value: current)
+      older[:snapshot][:goals].first.delete(:explicit_need)
+      expect(run_review(current: older, facts: [newer])).to include(goals: [], history: current[:history], needs: [])
+      expect(run_review(current: result, facts: [newer.merge(evidence_ids: ['7' * 64])])[:history]).to eq(current[:history])
+    end
+
+    it 'trims entire retired histories as checks and grades arrive at the wire limit' do
+      current = nil
+      (1..27).each do |number|
+        current = number == 1 ? select_need : add_item(current, number)
+        id = current[:selected][:id]
+        [plan, artifact, negative, plan, artifact, positive].each { |result| current = step(current: current, data: result) }
+        current = feedback(current: current, goal_id: id, id: "grade-#{number}", outcome: 'helpful')
+      end
+      expect(valid_context?(snapshot: current[:snapshot])).to be(true)
+      expect(current[:goals].size).to eq(16)
+      expect(current[:history].size).to eq(125)
+      expect(current[:history].each_slice(5).map { |group| group.map { |event| event[:kind] } }.uniq).to eq([%w[attempt check attempt check benefit]])
+      expect(current[:snapshot][:graded].first[:need_id]).to eq(facts[2][:id])
+      expect(run_review(current: current, facts: [])).to include(goals: [], history: [])
+    end
+
+    it 'accepts older selection references to attempts without treating them as measurements' do
+      prior = rated[:history].first.fetch(:id)
+      decision = add_item(rated, 2, reason: 'human_benefit', outcome_ids: [prior])
+      expect(decision[:reason]).to eq(:adopted)
+      expect(decision[:selected]).not_to have_key(:outcome_ids)
+      expect(decision[:selected][:why]).not_to include('feedback')
+      expect(valid_context?(snapshot: decision[:snapshot])).to be(true)
+    end
+
+    context 'when verification was blocked without a judgment' do
+      let(:rated) { step(current: step(current: drafted, data: nil), data: nil) }
+
+      it 'remembers a tried approach without fabricating a grade' do
+        next_goal = add_item(filled, 17)
+        restored = run_review(current: next_goal)
+        expect(restored[:history]).to contain_exactly(include(kind: 'attempt', approach: 'checklist'))
+        expect(restored[:selected]).not_to have_key(:outcome_ids)
+        expect(Legion::JSON.dump(restored[:snapshot][:graded])).not_to include(artifact[:body])
+      end
+    end
+
+    it 'keeps a held grade unavailable until the hold ends or the original ID is forgotten' do
+      old_id = rated[:goals].first[:id]
+      context = { key: 'global', preferences: [], pursuit: rolled[:snapshot], suspended_removals: [old_id] }
+      initiative = described_class::Initiative.new(
+        owner: owner, scope: owner[:generation], context: context, knowledge: -> { { facts: facts, hypotheses: [] } },
+        budget: nil, selector: nil, imprint: nil
+      )
+      held = initiative.reconcile!
+      expect(context[:suspended_removals]).to eq([old_id])
+      expect(held[:history]).to be_empty
+      expect(held[:selected]).not_to have_key(:outcome_ids)
+      expect(initiative.record_feedback(goal_id: old_id, outcome: 'cancelled', token: 'deny')).to include(reason: :confirmation_required)
+      context[:suspended_removals].clear
+      expect(initiative.reconcile![:history]).to eq(rated[:history])
+      context[:pending_removals] = [old_id]
+      expect(initiative.record_feedback(goal_id: old_id, outcome: 'forgotten', token: 'erase', select_next: false)).to include(recorded: true)
+      expect(context[:pending_removals]).to be_empty
+      expect(context[:pursuit]).not_to have_key(:graded)
+      expect(initiative.reconcile![:history]).to be_empty
+    end
+
+    it 'uses the learning limit independently of agenda display limits without discarding receipts' do
+      current = rolled
+      policy[:max_closed] = 1
+      policy[:max_prior_grades] = 0
+      suppressed = run_review(current: current)
+      expect(suppressed).to include(changed: false, history: [], snapshot: current[:snapshot])
+      expect(suppressed[:selected]).not_to have_key(:outcome_ids)
+      expect(suppressed[:selected][:why]).not_to include('feedback')
+      policy[:max_prior_grades] = 1
+      expect(run_review(current: suppressed)[:history]).to eq(rated[:history])
+    end
+
+    it 'checks the scope, grade links, order, typed fields and references on restore' do
+      saved = rolled[:snapshot]
+      grade = saved[:graded].first
+      expect(valid_context?(snapshot: saved)).to be(true)
+      expect(valid_context?(snapshot: saved, generation: '9' * 64)).to be(false)
+      expect(valid_context?(snapshot: saved.merge(retired: []))).to be(false)
+      expect(valid_context?(snapshot: saved.merge(graded: [grade, grade]))).to be(false)
+      [grade.merge(id: '0' * 64), grade.merge(history: []), grade.merge(history: grade[:history].reverse),
+       grade.merge(draft: artifact), grade.merge(outcome: 'helpful'), grade.merge(evidence_ids: [])].each do |invalid|
+        expect(valid_context?(snapshot: saved.merge(graded: [invalid]))).to be(false)
+      end
+      forged = restart(value: saved)
+      forged[:goals].last[:outcome_ids] = ['9' * 64]
+      expect(valid_context?(snapshot: forged)).to be(false)
+      transferred = restart(value: saved)
+      attempt, *grades = transferred[:graded].first[:history]
+      attempt[:id] = '9' * 64
+      grades.each { |entry| entry[:attempt_id] = attempt[:id] }
+      expect(valid_context?(snapshot: transferred)).to be(false)
+    end
+
+    it 'limits chronological history in whole attempts even when a later vote refers to an older attempt' do
+      history = rated[:history]
+      extra = history.first(2).map { |row| row.merge(id: "#{row[:id]}-next") }
+      extra.last[:attempt_id] = extra.first[:id]
+      combined = history.first(2) + extra + [history.last]
+      planner = described_class::Helpers::Pursuit
+      expect(planner.bounded_history(history: combined, limit: 3)).to eq(history)
+      expect(planner.bounded_history(history: combined, limit: 2)).to be_empty
+      expect(planner.bounded_history(history: combined, limit: 5)).to eq(combined)
     end
   end
 

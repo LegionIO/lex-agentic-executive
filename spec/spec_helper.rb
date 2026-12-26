@@ -35,6 +35,9 @@ module Legion
   end
 end
 
+# The standalone actor specs use the host base declared above.
+$LOADED_FEATURES << 'legion/extensions/actors/every'
+
 Legion::Settings.load
 Legion::Logging.setup(log_file: File::NULL, level: 'fatal')
 

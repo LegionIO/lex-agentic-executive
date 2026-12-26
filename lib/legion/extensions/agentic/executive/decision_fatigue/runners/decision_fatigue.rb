@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module DecisionFatigue
           module Runners
             module DecisionFatigue
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -16,16 +19,13 @@ module Legion
                   decision_type: decision_type,
                   complexity:    complexity
                 )
-                Legion::Logging.info "[decision_fatigue] decision made: label=#{label} type=#{decision_type} " \
-                                     "complexity=#{complexity.round(2)} quality=#{record.quality_at_time.round(2)} " \
-                                     "willpower=#{fatigue_engine.willpower.round(2)}"
+                log.info "[decision_fatigue] action=make_decision status=recorded quality=#{record.quality_at_time.round(2)}"
                 record.to_h
               end
 
               def fatigue_status(**)
                 report = fatigue_engine.fatigue_report
-                Legion::Logging.debug "[decision_fatigue] status: quality=#{report[:quality_label]} " \
-                                      "willpower=#{report[:willpower]} total=#{report[:total_decisions]}"
+                log.debug { "[decision_fatigue] action=fatigue_status total=#{report[:total_decisions]} quality=#{report[:quality_label]}" }
                 report
               end
 
@@ -34,7 +34,7 @@ module Legion
                 before = fatigue_engine.willpower
                 fatigue_engine.rest!(amount: amt)
                 after = fatigue_engine.willpower
-                Legion::Logging.debug "[decision_fatigue] rest: amount=#{amt} willpower #{before.round(2)}->#{after.round(2)}"
+                log.debug { "[decision_fatigue] action=rest recovered=#{(after - before).round(2)}" }
                 {
                   recovered:     (after - before).round(4),
                   willpower:     after.round(4),
@@ -46,7 +46,7 @@ module Legion
               def full_rest(**)
                 before = fatigue_engine.willpower
                 fatigue_engine.full_rest!
-                Legion::Logging.info "[decision_fatigue] full_rest: willpower #{before.round(2)}->1.0"
+                log.info "[decision_fatigue] action=full_rest recovered=#{(1.0 - before).round(2)}"
                 {
                   recovered:     (1.0 - before).round(4),
                   willpower:     1.0,
@@ -57,26 +57,26 @@ module Legion
 
               def recent_decisions(limit: 10, **)
                 decisions = fatigue_engine.recent_decisions(limit: limit)
-                Legion::Logging.debug "[decision_fatigue] recent_decisions: limit=#{limit} returned=#{decisions.size}"
+                log.debug { "[decision_fatigue] action=recent_decisions count=#{decisions.size}" }
                 { decisions: decisions.map(&:to_h), count: decisions.size }
               end
 
               def decisions_by_type(decision_type:, **)
                 decisions = fatigue_engine.decisions_by_type(decision_type: decision_type)
-                Legion::Logging.debug "[decision_fatigue] decisions_by_type: type=#{decision_type} count=#{decisions.size}"
+                log.debug { "[decision_fatigue] action=decisions_by_type count=#{decisions.size}" }
                 { decisions: decisions.map(&:to_h), count: decisions.size, decision_type: decision_type }
               end
 
               def quality_trend(window: 10, **)
                 trend = fatigue_engine.quality_trend(window: window)
                 label = Helpers::Constants.quality_label_for(trend)
-                Legion::Logging.debug "[decision_fatigue] quality_trend: window=#{window} trend=#{trend.round(2)} label=#{label}"
+                log.debug { "[decision_fatigue] action=quality_trend trend=#{trend.round(2)} label=#{label}" }
                 { trend: trend.round(4), label: label, window: window }
               end
 
               def should_rest(**)
                 result = fatigue_engine.should_rest?
-                Legion::Logging.debug "[decision_fatigue] should_rest: #{result}"
+                log.debug { "[decision_fatigue] action=should_rest recommended=#{result}" }
                 { should_rest: result, willpower: fatigue_engine.willpower.round(4) }
               end
 

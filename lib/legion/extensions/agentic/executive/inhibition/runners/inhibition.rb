@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Inhibition
           module Runners
             module Inhibition
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -15,9 +18,11 @@ module Legion
                 inhibition_store.recover
 
                 summary = inhibition_store.stats
-                Legion::Logging.debug "[inhibition] willpower=#{summary[:willpower]} " \
-                                      "status=#{summary[:willpower_status]} " \
-                                      "success_rate=#{summary[:success_rate]}"
+                if tick_results.any?
+                  log.debug do
+                    "[inhibition] action=update_inhibition status=#{summary[:willpower_status]} success_rate=#{summary[:success_rate]}"
+                  end
+                end
 
                 summary
               end
@@ -25,7 +30,7 @@ module Legion
               def evaluate_impulse(action:, type: :reactive, strength: :moderate, source: nil, context: {}, **)
                 type = type.to_sym
                 unless Helpers::Constants::IMPULSE_TYPES.include?(type)
-                  Legion::Logging.warn "[inhibition] unknown impulse type: #{type}"
+                  log.warn '[inhibition] action=evaluate_impulse status=rejected reason=unknown_type'
                   return { success: false, error: "unknown impulse type: #{type}" }
                 end
 
@@ -39,8 +44,7 @@ module Legion
 
                 result = inhibition_store.evaluate_and_apply(impulse)
 
-                Legion::Logging.info "[inhibition] impulse evaluated: action=#{action} " \
-                                     "type=#{type} strategy=#{result[:strategy]}"
+                log.info "[inhibition] action=evaluate_impulse type=#{type} strategy=#{result[:strategy]}"
 
                 {
                   success:    true,
@@ -58,8 +62,7 @@ module Legion
                 present_value = inhibition_store.model.delay_discount(reward.to_f, delay.to_i)
                 worth_waiting = present_value >= (reward.to_f * 0.7)
 
-                Legion::Logging.debug "[inhibition] delay_gratification: reward=#{reward} delay=#{delay} " \
-                                      "present_value=#{present_value.round(4)} worth_waiting=#{worth_waiting}"
+                log.debug { "[inhibition] action=delay_gratification worth_waiting=#{worth_waiting}" }
 
                 {
                   reward:        reward,
@@ -73,7 +76,7 @@ module Legion
               def check_stroop(automatic:, controlled:, **)
                 conflict = inhibition_store.model.stroop_conflict?(automatic, controlled)
 
-                Legion::Logging.debug "[inhibition] stroop check: conflict=#{conflict}"
+                log.debug { "[inhibition] action=check_stroop conflict=#{conflict}" }
 
                 {
                   automatic:  automatic,
@@ -85,7 +88,7 @@ module Legion
 
               def willpower_status(**)
                 model = inhibition_store.model
-                Legion::Logging.debug "[inhibition] willpower=#{model.willpower.round(4)} status=#{model.willpower_status}"
+                log.debug { "[inhibition] action=willpower_status status=#{model.willpower_status}" }
 
                 {
                   willpower:    model.willpower.round(4),
@@ -96,14 +99,15 @@ module Legion
               end
 
               def inhibition_history(**)
-                log = inhibition_store.recent_log
-                Legion::Logging.debug "[inhibition] history: #{log.size} entries"
-                { log: log, total: inhibition_store.model.inhibition_log.size }
+                history = inhibition_store.recent_log
+                log.debug { "[inhibition] action=inhibition_history count=#{history.size}" }
+                { log: history, total: inhibition_store.model.inhibition_log.size }
               end
 
               def inhibition_stats(**)
-                Legion::Logging.debug '[inhibition] stats requested'
-                inhibition_store.stats
+                stats = inhibition_store.stats
+                log.debug { "[inhibition] action=inhibition_stats impulses=#{stats[:total_impulses]} suppressed=#{stats[:suppressed]}" }
+                stats
               end
 
               private
@@ -125,7 +129,7 @@ module Legion
                 strength = arousal > 0.95 ? :strong : :moderate
                 inhibition_store.create_impulse(type: :emotional, action: :emotional_reaction, strength: strength)
                 result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
-                Legion::Logging.debug "[inhibition] auto-detected emotional impulse: strategy=#{result[:strategy]}"
+                log.debug { "[inhibition] action=detect_emotional_impulse strategy=#{result[:strategy]}" }
               end
 
               def detect_competitive_impulse(tick_results)
@@ -135,7 +139,7 @@ module Legion
                 strength = conflict_severity >= 4 ? :strong : :moderate
                 inhibition_store.create_impulse(type: :competitive, action: :conflict_escalation, strength: strength)
                 result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
-                Legion::Logging.debug "[inhibition] auto-detected competitive impulse: strategy=#{result[:strategy]}"
+                log.debug { "[inhibition] action=detect_competitive_impulse strategy=#{result[:strategy]}" }
               end
 
               def detect_reactive_impulse(tick_results)
@@ -144,7 +148,7 @@ module Legion
 
                 inhibition_store.create_impulse(type: :reactive, action: :reactive_correction, strength: :mild)
                 result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
-                Legion::Logging.debug "[inhibition] auto-detected reactive impulse: strategy=#{result[:strategy]}"
+                log.debug { "[inhibition] action=detect_reactive_impulse strategy=#{result[:strategy]}" }
               end
             end
           end

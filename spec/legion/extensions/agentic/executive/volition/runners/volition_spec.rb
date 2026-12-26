@@ -5,7 +5,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
 
   it 'returns the current goal to its caller while keeping private details out of activity logs' do
     messages = []
-    allow(client.log).to receive(:debug) { |message| messages << message }
+    allow(client.log).to receive(:debug) { |&message| messages << message.call }
     allow(client.log).to receive(:info) { |message| messages << message }
 
     question = 'private-sample-question'
@@ -42,6 +42,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
     end
 
     it 'handles empty inputs' do
+      expect(client.log).not_to receive(:debug)
       result = client.form_intentions(tick_results: {}, cognitive_state: {})
       expect(result[:drives]).to be_a(Hash)
       expect(result[:active_intentions]).to eq(0)

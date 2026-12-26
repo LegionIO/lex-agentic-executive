@@ -53,6 +53,19 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Flexibility::Runners::Cog
   end
 
   describe '#update_cognitive_flexibility' do
+    it 'logs a change in switching cost and stays quiet when the timer has no work' do
+      events = []
+      allow(host.log).to receive(:debug) { |&message| events << message.call }
+      host.update_cognitive_flexibility
+      expect(events).to be_empty
+      host.create_task_set(name: 'private first')
+      other = host.create_task_set(name: 'private second')
+      host.switch_set(set_id: other[:task_set][:id])
+      host.update_cognitive_flexibility
+      expect(events).to include(a_string_including('action=tick switch_cost='))
+      expect(events.join).not_to include('private')
+    end
+
     it 'ticks' do
       result = host.update_cognitive_flexibility
       expect(result[:success]).to be true

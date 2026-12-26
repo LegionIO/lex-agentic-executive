@@ -27,11 +27,82 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       end
     end
 
-    context 'with llm strategy when llm unavailable' do
+    context 'with model decomposition' do
       it 'falls back to heuristic' do
+        hide_const('Legion::LLM')
+        expect(described_class.log).not_to receive(:unknown)
         result = described_class.decompose(goal: goal_hash, strategy: :llm)
         expect(result[:success]).to be true
         expect(result[:strategy_used]).to eq(:heuristic)
+      end
+
+      it 'keeps the heuristic path when the host has loaded only the optional LLM version' do
+        plugin = stub_const('Legion::LLM', Module.new)
+        plugin.const_set(:VERSION, '0.1.0')
+        expect(described_class.log).not_to receive(:unknown)
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic)
+      end
+
+      it 'marks a single chat immediately before dispatch using the complete prompt byte count' do
+        goal = goal_hash.merge(content: '検証する', task_id: 17)
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        prompt = described_class.build_decomposition_prompt(goal)
+        expect(described_class.log).to receive(:unknown).with(
+          "action=gaia_llm_call source=lex-agentic-executive operation=decompose api=chat input_bytes=#{prompt.bytesize} goal_id=goal-001 task_id=17"
+        ).once.ordered
+        expect(llm).to receive(:chat).with(
+          message: prompt, tools: [], tool_choice: { mode: :none }, debate: false,
+          caller: { extension: 'lex-agentic-executive', operation: 'decompose',
+                    requested_by: { identity: 'gaia:executive', type: :service, credential: :internal } }
+        ).once.ordered.and_return('[{"content":"verify"}]')
+
+        expect(described_class.decompose(goal: goal, strategy: :llm)).to include(strategy_used: :llm)
+      end
+
+      it 'marks the additional ask only when a session actually receives the prompt' do
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        session = double('chat session')
+        prompt = described_class.build_decomposition_prompt(goal_hash)
+        event = 'action=gaia_llm_call source=lex-agentic-executive operation=decompose'
+        expect(described_class.log).to receive(:unknown).with("#{event} api=chat input_bytes=#{prompt.bytesize} goal_id=goal-001").once.ordered
+        expect(llm).to receive(:chat).once.ordered.and_return(session)
+        expect(described_class.log).to receive(:unknown).with("#{event} api=ask input_bytes=#{prompt.bytesize} goal_id=goal-001").once.ordered
+        expect(session).to receive(:ask).with(prompt).once.ordered.and_return('[{"content":"verify"}]')
+
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :llm)
+      end
+
+      it 'does not mark heuristic work when a provider is loaded' do
+        llm = Module.new
+        stub_const('Legion::LLM', llm)
+        expect(llm).not_to receive(:chat)
+        expect(described_class.log).not_to receive(:unknown)
+
+        expect(described_class.decompose(goal: goal_hash)).to include(strategy_used: :heuristic)
+      end
+
+      it 'consumes a completed canonical response directly and rejects partial replies or unresolved tool calls' do
+        llm = stub_const('Legion::LLM', Module.new)
+        type = stub_const('Legion::LLM::Inference::Response', Data.define(:message, :tools, :stop))
+        response = type.new(message: { role: :assistant, content: '[{"content":"Use the measured queue history"}]' },
+                            tools: [], stop: { reason: :end_turn })
+        expect(llm).to receive(:chat).exactly(3).times.and_return(
+          response, response.with(stop: { reason: :max_tokens }), response.with(tools: [:outstanding])
+        )
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(
+          strategy_used: :llm, sub_goals: [hash_including(content: 'Use the measured queue history')]
+        )
+        2.times { expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic) }
+      end
+
+      it 'never asks a legacy chat session a second time if the session returns itself' do
+        llm = stub_const('Legion::LLM', Module.new)
+        session = double('legacy chat session')
+        expect(llm).to receive(:chat).once.and_return(session)
+        expect(session).to receive(:ask).once.and_return(session)
+        expect(described_class.decompose(goal: goal_hash, strategy: :llm)).to include(strategy_used: :heuristic)
       end
 
       it 'parses native hash responses from Legion::LLM.chat' do
@@ -144,6 +215,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     end
 
     it 'returns nil for invalid JSON' do
+      expect(described_class).to receive(:handle_exception).with(an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :parse_sub_goals)
       expect(described_class.parse_sub_goals('not json', :general)).to be_nil
     end
 

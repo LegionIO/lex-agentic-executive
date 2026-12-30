@@ -18,6 +18,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   let(:names) { [notes, apollo, review, 'legion.run_task'] }
   let(:live) { { owner: owner, revision: 'v1', ready: true, current: true } }
   let(:server) { double('identity-bound MCP server') }
+  let(:inventory) { nil }
   let(:plan) do
     { objective: 'Plan a release verification', benefit: 'Validate the actual release', steps: ['Inspect release notes'], criteria: ['Name one rollback check'] }
   end
@@ -65,7 +66,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
   let(:cycle) do
     described_class.new(
       mind: mind, ready: -> { live[:ready] }, owner: ->(owner:) { owner == live[:owner] },
-      revision: -> { live[:revision] }, ask: ask, research: grant, operation: operation
+      revision: -> { live[:revision] }, ask: ask, research: grant, operation: operation, inventory: inventory
     )
   end
 
@@ -517,5 +518,80 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
     expect { cycle.call }.to raise_error(ArgumentError, /tools/)
     expect(calls).to be_empty
     expect(requests).to be_empty
+  end
+
+  context 'with the optional inventory reader' do
+    let(:snapshot) do
+      { version: 1, generation: 4, catalog_revision: 'catalog-four', complete: true, reasons: [], unavailable: [],
+        operations: [{ description: 'Archive rollback queue events', inputs: {}, outputs: {}, limitations: [], scope: 'local',
+                       source: { gem: 'example', version: '1', revision: nil, digest: 'a' * 64 } }],
+        offers: [{ description: 'Compare rollback fields', inputs: {}, outputs: {}, limitations: [], scope: 'local',
+                   source: { gem: 'example', version: '1', revision: nil, digest: 'b' * 64 } }],
+        workflows: [{ description: 'Release rollback workflow', inputs: {}, outputs: {}, limitations: [], scope: 'local', id: 12 }] }
+    end
+    let(:inventory) do
+      lambda do |current:, operation_id:|
+        raise 'wrong operation' unless current.call && operation_id == self.operation_id
+
+        snapshot
+      end
+    end
+
+    before { claim[:technical_question] = 'Which rollback operations can be reused?' }
+
+    it 'considers whole unannotated operations, offers and existing workflows without another model request' do
+      cycle.call
+      selected = requests.first.dig(:input, :inventory)
+      expect(selected).to include(total_records: 3, positive_matches: 3, selected_count: 3, unexamined_count: 0, complete: true)
+      expect(selected[:operations]).to eq(snapshot[:operations])
+      expect(selected[:offers]).to eq(snapshot[:offers])
+      expect(selected[:workflows]).to eq(snapshot[:workflows])
+      expect(requests.map { |row| row.dig(:input, :stage) }).to eq(%w[research research research work])
+      expect(requests.last.dig(:input, :inventory)).to eq(selected)
+      expect(calls.size).to eq(3)
+    end
+
+    it 'preserves native free-text screening rather than smuggling a manifest through draft prose' do
+      definition = { name: 'release-observation', version: 1, description: 'Compare release fields without executing the proposal',
+                     requires: [], settings: {}, relationships: [
+                       { name: 'compare-release', trigger: { extension: 'example', runner: 'records', function: 'observe' },
+                         action: { extension: 'example', runner: 'fields', function: 'compare' },
+                         transformation: { fields: '$.results.fields' }, delay: 0, allow_new_chains: false }
+                     ] }
+      request[:input][:approach] = 'draft'
+      plan[:criteria] = ['Propose a native manifest only; incompatible field units disqualify the pairing.']
+      draft[:body] = Legion::JSON.dump(definition)
+      cycle.call
+      expect(steps.first).to eq(success: false, reason: :invalid_output)
+      expect(calls.size).to eq(3)
+    end
+
+    it 'discards a changed catalog after the existing decision without a tool or replacement paid request' do
+      allow(next_choice).to receive(:call) do
+        snapshot[:catalog_revision] = 'catalog-five'
+        choices.shift
+      end
+      expect(cycle.call).to eq({})
+      expect(requests.size).to eq(1)
+      expect(calls).to be_empty
+      expect(steps).to be_empty
+    end
+  end
+
+  it 'retains supplied source identity and refuses a mismatching exact content digest' do
+    payloads[apollo][:entries] = [{ id: 'éditeur-é:1', content: 'Replay the old consumer first.', source_agent: 'éditeur-é', revision: 'rév-2' }]
+    cycle.call
+    receipt = steps.first[:research].find { |row| row[:tool] == apollo }[:sources].first
+    expect(receipt).to include(id: 'éditeur-é:1', source_agent: 'éditeur-é', revision: 'rév-2', digest: Digest::SHA256.hexdigest('Replay the old consumer first.'))
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.reference_valid?(source: receipt)).to be true
+    rows = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.collect(
+      tool: apollo, result: { success: true, entries: [payloads[apollo][:entries].first.merge(digest: 'f' * 64)] },
+      limits: { max_items: 4 }, remaining: 4096
+    )
+    expect(rows).to eq([])
+    invalid = payloads[apollo][:entries].first.merge(id: "\xFF".b)
+    expect(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.collect(
+             tool: apollo, result: { success: true, entries: [invalid] }, limits: { max_items: 4 }, remaining: 4096
+           )).to eq([])
   end
 end

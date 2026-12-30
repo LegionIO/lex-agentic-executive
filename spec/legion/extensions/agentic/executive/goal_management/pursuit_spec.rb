@@ -1226,4 +1226,73 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
       end
     end
   end
+
+  context 'with current system question subjects' do
+    let(:facts) { [] }
+    let(:subject) { { kind: 'wonder', wonder_id: '11111111-1111-4111-8111-111111111111', domain: 'release', source_trace_ids: ['trace-one'] } }
+    let(:subjects) { [{ subject: subject, question: 'Which release fields differ?', priority: 0.7 }] }
+
+    def choose_question(subjects: self.subjects)
+      proposal = run_review(subjects: subjects)[:needs].first
+      selection = proposal.slice(:scope, :domain, :focus, :evidence_ids, :subject).merge(
+        status: 'chosen', need_id: proposal[:id], approach: proposal[:options].first
+      )
+      run_review(subjects: subjects, selection: selection)
+    end
+
+    it 'preserves the original root outside facts and v2 while its reader is unavailable' do
+      adopted = choose_question
+      expect(adopted[:reason]).to eq(:adopted)
+      expect(adopted[:snapshot][:version]).to eq(2)
+      expect(adopted[:selected]).to include(subject: subject, origin: 'system', evidence_ids: [])
+      expect(adopted[:selected][:why]).not_to include('0 observations')
+      expect(adopted.dig(:next_step, :need)).to eq(kind: 'question', topic: 'release', value: subjects.first[:question])
+      expect(adopted[:next_step][:subject]).to eq(subject)
+      expect(described_class.pursuit_request(step: adopted[:next_step])[:system]).to include('system-originated inquiry')
+      expect(valid_context?(snapshot: restart(value: adopted[:snapshot]))).to be true
+      expect(run_review(current: adopted)).to eq(changed: false, reason: :subject_reader_unavailable, snapshot: adopted[:snapshot],
+                                                 goals: [], needs: [], selected: nil, next_step: nil, history: [])
+      paused = run_review(current: adopted, subjects: [subjects.first.merge(priority: 0)])
+      expect(paused[:selected][:id]).to eq(adopted[:selected][:id])
+      expect(paused[:next_step]).to be_nil
+      expect(run_review(current: adopted, subjects: [])[:goals]).to eq([])
+      replacement = subjects.first.merge(subject: subject.merge(source_trace_ids: ['trace-two']))
+      expect(run_review(current: adopted, subjects: [replacement])[:goals]).to eq([])
+      forged = restart(value: adopted[:snapshot])
+      forged[:goals].first[:evidence_ids] = ['a' * 64]
+      expect(valid_context?(snapshot: forged)).to be false
+      forged = restart(value: adopted[:snapshot])
+      forged[:goals].first[:focus] = 'f' * 64
+      expect(valid_context?(snapshot: forged)).to be false
+    end
+
+    it 'retains stage grounding and requires a real human judgment for benefit' do
+      local = [{ subject: subject.merge(domain: 'muestras'), question: 'Comparar esmaltes entre distintas cocciones', priority: 0.8 }]
+      current = choose_question(subjects: local)
+      [plan, artifact, positive].each do |data|
+        current = run_review(current: current, subjects: local, event: message(current: current, data: data))
+      end
+      expect(current[:reason]).to eq(:ready)
+      expect(current[:history].none? { |row| row[:kind] == 'benefit' }).to be true
+      expect(valid_context?(snapshot: restart(value: current[:snapshot]))).to be true
+      event = { id: 'human-feedback', goal_id: current[:selected] ? current[:selected][:id] : current[:goals].first[:id],
+                stage: 'feedback', outcome: 'helpful', source: 'system' }
+      expect(run_review(current: current, subjects: local, event: event)[:reason]).to eq(:invalid_event)
+      graded = run_review(current: current, subjects: local, event: event.merge(source: 'human'))
+      expect(graded[:reason]).to eq(:helpful)
+      expect(valid_context?(snapshot: restart(value: graded[:snapshot]))).to be true
+      expect(run_review(current: graded, subjects: [])[:history]).to eq([])
+    end
+
+    it 'rejects conflicting roots before mutation and keeps equal wording with distinct roots' do
+      adopted = choose_question
+      before = restart(value: adopted[:snapshot])
+      expect { run_review(current: adopted, subjects: subjects * 2) }.to raise_error(ArgumentError, /duplicate/)
+      expect(adopted[:snapshot]).to eq(before)
+      second = subjects.first.merge(subject: subject.merge(wonder_id: '22222222-2222-4222-8222-222222222222'))
+      expect(run_review(subjects: subjects + [second])[:needs].map { |row| row[:id] }.uniq.size).to eq(2)
+      expect(run_review(subjects: [subjects.first.merge(priority: 0)])[:needs]).to eq([])
+      expect(run_review(subjects: subjects, selection: { status: 'abstained' })[:snapshot][:version]).to eq(1)
+    end
+  end
 end

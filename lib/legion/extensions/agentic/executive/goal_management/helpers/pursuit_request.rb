@@ -205,6 +205,9 @@ module Legion
                 task = TASKS.fetch(stage)
                 task = format(task, delivery: delivery(limits: limits)) if stage == WORK
                 system = INSTRUCTIONS + task
+                if need[:kind] == 'question'
+                  system += "This is an uncertain system-originated inquiry. Attribute human requests or beliefs only through human evidence.\n"
+                end
                 system += CHECKLIST_SCOPE if input[:approach] == 'checklist' && stage != PLAN && !need[:evidence_requirement]
                 system + evidence_instructions(need: need)
               end

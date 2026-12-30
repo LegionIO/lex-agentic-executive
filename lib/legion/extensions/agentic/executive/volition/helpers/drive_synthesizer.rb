@@ -150,8 +150,9 @@ module Legion
               def build_curiosity_intention(strength, cognitive_state)
                 question = cognitive_state.dig(:curiosity, :top_question) || 'explore knowledge gaps'
                 domain = cognitive_state.dig(:curiosity, :top_domain) || :general
+                source = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.copy_source(source: cognitive_state.dig(:curiosity, :source))
                 Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
-                  drive: :curiosity, domain: domain, goal: question, salience: strength
+                  drive: :curiosity, domain: domain, goal: question, salience: strength, context: source ? { source: source } : {}
                 )
               end
 

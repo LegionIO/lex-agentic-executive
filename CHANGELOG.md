@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.26] - 2026-12-30
+
+### Added
+- Predict release field omissions from answer-free public inputs and describe the local calculations under Goals.
+- Inspect attribution for accepted active curiosity intentions without changing default public results.
+- Preserve strict version-two question subjects and optionally adopt current questions through the existing selector and lease lifecycle.
+- Discover operations and workflows within eligible research through an optional inventory reader; retain supplied source identity and validate exact content digests.
+
+### Compatibility
+- Typed admission and inventory discovery remain dormant without their host callbacks. Human pursuits and legacy release measurements retain their formats and receipts.
+
 ## [0.2.25] - 2026-12-26
 
 ### Fixed

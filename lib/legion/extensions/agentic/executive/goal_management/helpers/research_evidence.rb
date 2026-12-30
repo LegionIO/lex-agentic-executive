@@ -31,6 +31,7 @@ module Legion
                     next unless row.is_a?(Hash) && reference?(id: row[:id]) && text?(text: row[:content], bytes: remaining)
 
                     evidence = attributes(row: row, remaining: remaining)
+                    next unless evidence
                     next if requirement && !bind_document(tool: tool, row: row, evidence: evidence, requirement: requirement)
 
                     size = json_dump(evidence).bytesize
@@ -67,7 +68,7 @@ module Legion
                   return false unless valid_references?(calls: calls)
 
                   receipts = calls.select { |row| row[:tool] == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE }.flat_map { |row| row[:sources] }
-                  sources.all? { |source| receipts.include?(source.slice(:id, :digest)) }
+                  sources.all? { |source| receipts.any? { |row| row.slice(:id, :digest) == source.slice(:id, :digest) } }
                 end
 
                 def retain(context:, step:, calls:, primary_sources: nil, source_spans: nil, **)
@@ -89,6 +90,22 @@ module Legion
                   context.delete(:goal_research) if context[:goal_research].empty?
                 end
 
+                # Optional native identity fields remain absent when their owner
+                # supplied none. Legacy two-field receipts retain their meaning.
+                def reference_valid?(source:, **)
+                  return false unless source.is_a?(Hash) && (source.keys - %i[id digest source_agent revision family]).empty?
+                  return false unless reference?(id: source[:id]) && hex?(value: source[:digest])
+
+                  %i[source_agent revision family].all? { |key| !source.key?(key) || reference?(id: source[key]) }
+                end
+
+                def same_source?(left:, right:, **)
+                  return false unless left[:digest] == right[:digest]
+                  return true if left[:id] == right[:id]
+
+                  left[:source_agent] && left[:source_agent] == right[:source_agent] && left[:family] == right[:family]
+                end
+
                 private
 
                 def valid_source_binding?(row)
@@ -99,13 +116,19 @@ module Legion
                 end
 
                 def attributes(row:, remaining:)
-                  evidence = row.slice(:id, :content)
-                  %i[heading revision source_file source_agent producer outcome].each do |field|
+                  return unless row[:content].encoding == Encoding::UTF_8 || row[:content].ascii_only?
+
+                  digest = Digest::SHA256.hexdigest(row[:content])
+                  return if row.key?(:digest) && row[:digest] != digest
+                  return unless %i[source_agent revision family].all? { |key| !row.key?(key) || row[key].nil? || reference?(id: row[key]) }
+
+                  evidence = row.slice(:id, :content, :source_agent, :revision, :family).compact
+                  %i[heading source_file producer outcome].each do |field|
                     value = row[field]
                     evidence[field] = value if text?(text: value, bytes: remaining)
                   end
                   evidence[:chunk_index] = row[:chunk_index] if row[:chunk_index].is_a?(Integer)
-                  evidence[:digest] = Digest::SHA256.hexdigest(evidence[:content])
+                  evidence[:digest] = digest
                   evidence
                 end
 
@@ -171,7 +194,7 @@ module Legion
                     call.is_a?(Hash) && call.size == 3 && hex?(value: call[:id]) &&
                       Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.value?(call[:tool]) &&
                       call[:sources].is_a?(Array) && call[:sources].any? && call[:sources].all? do |row|
-                        row.is_a?(Hash) && row.size == 2 && reference?(id: row[:id]) && hex?(value: row[:digest])
+                        reference_valid?(source: row)
                       end
                   end
                 end
@@ -194,8 +217,10 @@ module Legion
                 end
 
                 def reference?(id:)
-                  (id.is_a?(Integer) && id.positive?) ||
-                    (id.is_a?(String) && id.ascii_only? && id.match?(/\A[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\z/))
+                  return id.positive? if id.is_a?(Integer)
+                  return false unless id.is_a?(String) && (id.encoding == Encoding::UTF_8 || id.ascii_only?) && id.valid_encoding?
+
+                  id.bytesize.between?(1, 128) && !id.strip.empty? && !id.match?(/\p{Cc}/)
                 end
               end
             end

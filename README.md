@@ -154,6 +154,31 @@ Each request and its response checks use the same field and byte budgets. A save
 
 ## Pursuing a private initiative
 
+An optional `subjects:` reader on `Initiative` supplies current system questions
+with their exact wonder source, wording and priority. The existing selector may
+choose or abstain; source traces supply no human evidence. Typed adoption writes
+version two only when selected. A missing reader preserves existing typed state
+and withholds work; a successful empty read reconciles removed sources.
+
+Eligible research can receive an optional host `inventory:` reader through
+`WorkCycle`. It considers whole descriptions of operations, local calculations
+and workflows within existing evidence and time limits, then checks their source
+commitments again before forwarding and commit. An unavailable reader leaves
+ordinary work available. Lexical matches suggest investigation and confer no
+execution authority. The workflow owner separately validates and installs a typed
+proposal through its native structured surface. Ordinary draft text retains its
+existing text format and screening.
+
+Volition's `form_intentions(include_sources: true)` adds a frozen
+`intention_sources` map for accepted active intention IDs. Default formatting,
+`current_intention` and `intention_history` remain unchanged. This in-memory stack
+provides no durable continuity across restart.
+
+Research receipts retain returned `source_agent` and optional revision or family
+only when supplied, alongside source ID and exact SHA-256 content digest. Missing
+publisher metadata stays unknown. Native storage may already have shortened a
+publisher identifier; these receipts cannot recover it or establish recipient benefit.
+
 `Legion::Extensions::Agentic::Executive::GoalManagement.pursue` turns a continuing need or opportunity into a private work product. For example, someone comparing glazes between firings might benefit from a reusable record sheet. Executive can plan, draft and review that sheet on successive idle ticks.
 
 ### Goal execution
@@ -423,6 +448,12 @@ a count, a numeric summary or a yes/no result. A lookup can report that it
 found a record without logging the search terms, identifiers or returned data.
 
 ### Local release checks
+
+`ReleaseCheck.predict(input:, method:)` accepts only `required`, `fixture_fields`,
+`contract_fields` and ordered active `stages`. It returns the missing fields for
+`fixture_replay` or `contract_diff` without reading observations. The optional
+version-two `prediction_inputs` decoder removes occurrence and observation references.
+Legacy `measure` documents and receipt identities retain their existing contract.
 
 For an active release review, the host can schedule one private comparison after
 it accepts a journal entry linked to the existing goal. The host needs two current

@@ -36,7 +36,7 @@ module Legion
               agent_id: agent_id, identity: identity, generation: generation
             )
             owner.review(domain: domain, snapshot: snapshot, facts: facts, constraints: commands.fetch(:constraints, []),
-                         selection: commands[:selection], event: commands[:event])
+                         selection: commands[:selection], event: commands[:event], subjects: commands[:subjects])
           end
 
           def self.pursuit_request(step:, **)

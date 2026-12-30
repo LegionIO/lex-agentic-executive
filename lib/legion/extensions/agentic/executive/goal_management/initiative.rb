@@ -21,17 +21,18 @@ module Legion
             include Legion::Logging::Helper
 
             GOAL_OUTCOMES = %w[helpful unhelpful cancelled resolved forgotten kept retry].freeze
-            LEASE_FIELDS = %i[goal_id attempt_id stage independent_review].freeze
+            LEASE_FIELDS = %i[goal_id attempt_id stage independent_review subject].freeze
             RETRY = { unavailable: :provider_missing, disabled: :provider_missing, invalid_output: :invalid_response,
                       invalid_request: :invalid_response, busy: :busy, timeout: :timeout }.freeze
 
-            def initialize(owner:, context:, scope:, knowledge:, selector:, budget:, imprint:, **)
+            def initialize(owner:, context:, scope:, knowledge:, selector:, budget:, imprint:, **options)
               @agent_id = owner.fetch(:agent_id)
               @identity = owner.fetch(:identity)
               @generation = owner.fetch(:generation)
               @context = context
               @scope = scope
               @knowledge = knowledge
+              @subjects = options[:subjects]
               @selector = selector
               @budget = budget
               @imprint = imprint
@@ -45,6 +46,8 @@ module Legion
             end
 
             def history(**) = review.fetch(:history)
+
+            def subject_projection(**) = @current_subjects
 
             # The owning host rechecks these private bindings outside the
             # snapshot read. [] means the marked goal has no usable evidence.
@@ -206,6 +209,8 @@ module Legion
                 log.debug { "[executive] action=reserve status=deferred reason=#{reason}" }
                 return
               end
+
+              return if step.key?(:subject) && review[:next_step] != step
 
               lease = SecureRandom.hex(32)
               limit = @budget.call(scope: @scope, state: @context[:budget], now: now, event: :reserve, attempt_id: lease)
@@ -673,11 +678,17 @@ module Legion
             def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, confirmed_goal_id: nil, reviewed_goal_id: nil,
                        facts: @knowledge.call[:facts], &)
               @planner.review(
-                domain: 'general', facts: facts, snapshot: @context[:pursuit],
+                domain: 'general', facts: facts, snapshot: @context[:pursuit], subjects: current_subjects,
                 constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
                 confirmed_goal_id: confirmed_goal_id, reviewed_goal_id: reviewed_goal_id,
                 held_ids: Array(@context[:pending_removals]) | Array(@context[:suspended_removals]), &
               )
+            end
+
+            # The host prepares this projection before entering its store transaction.
+            # Reading it here performs no source I/O or inference.
+            def current_subjects
+              @current_subjects = @subjects&.call
             end
 
             def review_confirmation_id(claim:, step:, stopped:, **)
@@ -711,7 +722,14 @@ module Legion
             end
 
             def prune_withdrawals(result)
+              return if result[:reason] == :subject_reader_unavailable || (@subjects && @current_subjects.nil?)
+
               ids = (@knowledge.call.values_at(:facts, :hypotheses).flatten + result[:goals] + result[:snapshot].fetch(:graded, [])).map { |row| row[:id] }
+              if @current_subjects
+                ids |= @current_subjects.map do |row|
+                  Digest::SHA256.hexdigest(json_dump([result[:snapshot][:scope], 'wonder', row[:subject][:wonder_id]]))
+                end
+              end
               @context[:pending_removals]&.select! { |id| ids.include?(id) }
               @context[:suspended_removals]&.select! { |id| ids.include?(id) }
             end

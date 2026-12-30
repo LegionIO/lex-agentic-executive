@@ -14,6 +14,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
   end
   let(:facts) { [fact] }
   let(:choices) { [] }
+  let(:subjects_reader) { nil }
   let(:debits) { [] }
   let(:selector) do
     lambda do |needs:, **inputs|
@@ -21,7 +22,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       need = needs.first
       next { status: :abstained } unless need
 
-      need.slice(:domain, :focus, :scope, :evidence_ids).merge(status: :chosen, need_id: need[:id], approach: need[:options].first)
+      need.slice(:domain, :focus, :scope, :evidence_ids, :subject).merge(status: :chosen, need_id: need[:id], approach: need[:options].first)
     end
   end
   let(:budget) do
@@ -67,7 +68,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
     Legion::Extensions::Agentic::Executive::GoalManagement::Initiative.new(
       owner: { agent_id: store.agent_id, identity: state.fetch(:owner), generation: state.fetch(:generation) },
       context: context, scope: scope, knowledge: -> { { facts: facts, hypotheses: [] } },
-      selector: selector, budget: budget, imprint: -> { { owner: state[:owner] } }
+      selector: selector, budget: budget, imprint: -> { { owner: state[:owner] } }, subjects: subjects_reader
     )
   end
 
@@ -2458,5 +2459,22 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
     expect(debits.size).to eq(1)
     expect(work.inspect).not_to include(state[:owner], fact[:topic])
     expect(initiative.inspect).not_to include(state[:owner], fact[:topic])
+  end
+
+  context 'with a prepared current question reader' do
+    let(:facts) { [] }
+    let(:source) { { kind: 'wonder', wonder_id: '11111111-1111-4111-8111-111111111111', domain: 'muestras', source_trace_ids: [] } }
+    let(:subjects) { [{ subject: source, question: 'Comparar esmaltes entre distintas cocciones', priority: 0.8 }] }
+    let(:subjects_reader) { -> { subjects } }
+
+    it 'binds the source to the lease and refuses a late reply before another budget debit' do
+      claim = start_work
+      expect(claim[:step][:subject]).to eq(source)
+      expect(initiative.subject_projection).to eq(subjects)
+      subjects.clear
+      expect(work.finish_work(claim: claim, response: { success: true, data: plan }, now: 101)).to be_nil
+      expect(debits.map { |row| row[:event] }).to eq([:reserve])
+      expect(context[:pursuit][:goals].first[:attempts]).to eq(0)
+    end
   end
 end

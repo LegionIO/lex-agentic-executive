@@ -25,7 +25,7 @@ module Legion
                 # A blocked draft is a real attempt with no grade. Keeping
                 # it prevents a later revision from calling it untried.
                 if goal[:history].any? && !withheld_details?(goal)
-                  entry = goal.slice(*Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::GRADED_KEYS)
+                  entry = goal.slice(*Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::GRADED_KEYS, :subject)
                   (@state[:graded] ||= []) << entry if reconcile_grade(entry)
                 end
                 remove(goal)
@@ -35,6 +35,8 @@ module Legion
               # out of Memory's evidence window. Only a direct rating survives
               # on the same durable need ID and fingerprint, never its draft.
               def renewed_judgment?(goal, fact)
+                return false if goal.key?(:subject)
+
                 # Older snapshots lack explicit_need. A single observation
                 # could never support an inferred goal.
                 explicit = goal[:explicit_need] || goal[:evidence_ids].one?
@@ -42,7 +44,7 @@ module Legion
               end
 
               def reconcile_grade(group)
-                fact = @facts[group[:need_id]]
+                fact = record_for(goal: group)
                 return false unless fact && group[:source] == fingerprint(fact)
 
                 if (group[:evidence_ids] - fact[:evidence_ids]).any?
@@ -97,8 +99,8 @@ module Legion
               end
 
               def visible_history?(goal)
-                fact = @facts.fetch(goal[:need_id])
-                !held?(goal) && !withheld_details?(goal) && supported?(fact) && (goal[:evidence_ids] - supporting_ids(fact: fact)).empty?
+                fact = record_for(goal: goal)
+                !held?(goal) && !withheld_details?(goal) && admitted_record?(fact) && (goal[:evidence_ids] - supporting_ids(fact: fact)).empty?
               end
 
               def history
@@ -106,7 +108,8 @@ module Legion
                 events = rows.select { |goal| visible_history?(goal) }.flat_map do |goal|
                   goal[:history].map do |event|
                     if event[:kind] == 'attempt'
-                      event.merge(scope: @scope, domain: @state[:domain], focus: goal[:focus], need_id: goal[:need_id], approach: goal[:approach])
+                      event.merge(scope: @scope, domain: goal.key?(:subject) ? goal[:subject][:domain] : @state[:domain], focus: goal[:focus],
+                                  need_id: goal[:need_id], approach: goal[:approach])
                     else
                       event.merge(scope: @scope, source: event[:kind] == 'benefit' ? 'human' : 'verified')
                     end

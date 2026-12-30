@@ -13,7 +13,7 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, **)
+              def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, include_sources: false, **)
                 drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(
                   tick_results:    tick_results,
                   cognitive_state: cognitive_state
@@ -49,6 +49,8 @@ module Legion
                   current_intention:  format_intention(current),
                   proactive_outreach: proactive
                 }
+
+                result[:intention_sources] = accepted_sources(pushed_intentions, current) if include_sources == true
 
                 if @goal_bridge
                   bridge_result = @goal_bridge.bridge_intentions(pushed_intentions)
@@ -153,6 +155,15 @@ module Legion
               end
 
               private
+
+              def accepted_sources(pushed, current)
+                (pushed + [current]).compact.uniq { |entry| entry[:intention_id] }.each_with_object({}) do |entry, sources|
+                  next unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(entry)
+
+                  source = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.copy_source(source: entry.dig(:context, :source))
+                  sources[entry[:intention_id].dup.freeze] = source if source
+                end.freeze
+              end
 
               def intention_stack
                 @intention_stack ||= Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new

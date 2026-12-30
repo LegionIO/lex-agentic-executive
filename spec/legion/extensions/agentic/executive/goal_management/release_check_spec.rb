@@ -84,4 +84,29 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::ReleaseCh
     trial[:observed][:priority] = 1
     expect(key.call).not_to eq(original)
   end
+
+  it 'predicts stages from answer-free input and decodes version two without references' do
+    input = { required: %w[id region owner], fixture_fields: %w[id owner], contract_fields: %w[id region], stages: %w[fixture contract] }
+    expect(described_class.predict(input: input, method: 'fixture_replay')).to eq(status: :predicted, method: 'fixture_replay', missing_fields: ['region'])
+    expect(described_class.predict(input: input.merge(stages: ['fixture']), method: 'contract_diff')).to include(missing_fields: ['owner'])
+    expect(described_class.predict(input: input.merge(fixture_fields: []), method: 'fixture_replay')[:missing_fields]).to eq(%w[id owner region])
+    expect(described_class.predict(input: input.merge(required: ['ID']), method: 'fixture_replay')[:missing_fields]).to eq(['ID'])
+    trial = input.merge(occurrence_ref: 'occurrence-1', observed_ref: 'observation-1')
+    document = { v: 2, task: 'release_review', focus: 'upgrade', trials: [trial] }
+    decoded = described_class.prediction_inputs(document: document, focus: 'upgrade')
+    expect(decoded).to eq([input])
+    expect(decoded.first[:required]).to be_frozen
+    expect(Legion::JSON.dump(decoded)).not_to include('occurrence', 'observation')
+    expect(described_class.prediction_inputs(document: document.merge(trials: [trial, trial]), focus: 'upgrade')).to eq([])
+    expect(described_class.measure(document: document, focus: 'upgrade')).to eq([])
+    [{ observed: {} }, { expected: ['region'] }, { 'source' => 'reference' }, { stages: [] }].each do |extra|
+      expect(described_class.predict(input: input.merge(extra), method: 'other')).to eq(status: :rejected, reason: :invalid_input)
+    end
+    expect(described_class.predict(input: input, method: :fixture_replay)).to eq(status: :rejected, reason: :invalid_method)
+    descriptors = described_class.operation_descriptors(scope: 'local')
+    expect(descriptors.map { |row| row[:provider_key] }).to eq(described_class::METHODS)
+    expect(descriptors).to all(include(effects: [], availability: :available, scope: 'local'))
+    expect(descriptors.first[:source][:digest]).to eq(Digest::SHA256.file('lib/legion/extensions/agentic/executive/goal_management/release_check.rb').hexdigest)
+    expect(descriptors.first[:inputs]).to be_frozen
+  end
 end

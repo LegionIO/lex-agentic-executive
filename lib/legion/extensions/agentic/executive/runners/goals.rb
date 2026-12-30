@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/executive/goal_management/release_check'
 require 'legion/extensions/agentic/executive/goal_management/work_cycle'
 require 'legion/extensions/agentic/executive/helpers/goal_routes'
 
@@ -19,16 +20,17 @@ module Legion
               extend Legion::Extensions::Definitions
 
               definition :advance,
-                         desc:             'Advance one due goal for the running agent after an idle tick.',
-                         remote_invocable: false,
-                         mcp_exposed:      false,
-                         inputs:           {
+                         descriptor_source: Legion::Extensions::Agentic::Executive::GoalManagement::ReleaseCheck,
+                         desc:              'Advance one due goal for the running agent after an idle tick.',
+                         remote_invocable:  false,
+                         mcp_exposed:       false,
+                         inputs:            {
                            tick:         { type: :integer, required: true, desc: 'Idle heartbeat number.' },
                            started_at:   { type: :string, required: true, desc: 'Agent startup time in ISO 8601.' },
                            operation_id: { type: :string, required: false, desc: 'Opaque reference to one local operation.' },
                            prepare_only: { type: :boolean, required: false, desc: 'Skip inference on memory audit ticks.' }
                          },
-                         outputs:          {
+                         outputs:           {
                            success: { type: :boolean, persist: true }, status: { type: :symbol, persist: true },
                            preparation: { type: :hash }, initiative: { type: :hash }, check: { type: :hash }
                          }

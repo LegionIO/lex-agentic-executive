@@ -138,7 +138,7 @@ module Legion
               end
 
               def grounded?(goal, verdict)
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 plan = goal.fetch(:plan)
                 artifact = goal.fetch(:draft)
                 # Extra stop words apply to new assessments. Sealed reviews

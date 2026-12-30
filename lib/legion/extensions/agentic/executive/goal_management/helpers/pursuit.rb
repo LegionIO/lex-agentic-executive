@@ -28,7 +28,8 @@ module Legion
 
               APPROACHES = {
                 'need'        => %w[checklist draft comparison diagnostic_questions].freeze,
-                'opportunity' => %w[draft comparison checklist diagnostic_questions].freeze
+                'opportunity' => %w[draft comparison checklist diagnostic_questions].freeze,
+                'question'    => %w[draft comparison checklist diagnostic_questions].freeze
               }.freeze
               FEEDBACK = %w[helpful unhelpful resolved cancelled forgotten retry].freeze
 
@@ -60,15 +61,22 @@ module Legion
                 history.select { |item| retained.key?(item[:attempt_id] || item[:id]) }
               end
 
-              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], held_ids: [], **options, &)
+              def review(domain:, snapshot:, facts:, selection:, event:, constraints: [], subjects: nil, **options, &)
                 raise ArgumentError, 'invalid pursuit owner or state' unless valid?(snapshot: snapshot)
                 raise ArgumentError, 'invalid pursuit domain' unless token?(domain) && (!snapshot || domain == snapshot[:domain])
                 raise ArgumentError, 'supply an adoption or an event' if selection && event
 
+                questions = question_records(subjects: subjects)
+                if subject_reader_unavailable?(subjects: subjects, snapshot: snapshot)
+                  return { changed: false, reason: :subject_reader_unavailable, snapshot: copy(snapshot), goals: [], needs: [],
+                           selected: nil, next_step: nil, history: [] }
+                end
+
+                @questions = questions
                 @goal_settings = Legion::Extensions::Agentic::Executive.settings[:goal_management]
                 Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalValidation.validate!(values: @goal_settings)
                 @state = snapshot ? copy(snapshot) : { version: 1, scope: @scope, domain: domain, sequence: 0, goals: [], retired: [] }
-                @held_ids = held_ids
+                @held_ids = options.fetch(:held_ids, [])
                 @review_goal = options[:review_goal]
                 @stale_goal_id = options[:stale_goal_id]
                 @confirmed_goal_id = options[:confirmed_goal_id]
@@ -127,6 +135,51 @@ module Legion
                 json_load(json_dump(value))
               end
 
+              def subject_reader_unavailable?(subjects:, snapshot:)
+                subjects.nil? && snapshot && (snapshot[:goals] + snapshot.fetch(:graded, [])).any? { |goal| goal.key?(:subject) }
+              end
+
+              def question_text?(value)
+                value.is_a?(String) && value.encoding == Encoding::UTF_8 && value.valid_encoding? && !value.strip.empty? &&
+                  Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe?(text: value, max_bytes: 320)
+              end
+
+              def question_record?(row)
+                return false unless row.is_a?(Hash) && row.size == 3 && (row.keys - %i[subject question priority]).empty?
+                return false unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.valid_source?(source: row[:subject])
+
+                priority = row[:priority]
+                question_text?(row[:question]) && (priority.is_a?(Integer) || priority.is_a?(Float)) && priority.finite? && priority.between?(0, 1)
+              end
+
+              def question_records(subjects:)
+                return {} if subjects.nil?
+                raise ArgumentError, 'invalid question collection' unless subjects.is_a?(Array) && subjects.size <= 32
+
+                records = subjects.map do |row|
+                  raise ArgumentError, 'invalid question record' unless question_record?(row)
+
+                  subject = copy(row[:subject])
+                  { id: digest([@scope, 'wonder', subject[:wonder_id]]), subject: subject, question: row[:question].dup,
+                    priority: row[:priority], kind: 'question', source: 'system', explicit: false, evidence_ids: [],
+                    topic: subject[:domain], value: row[:question].dup }
+                end
+                raise ArgumentError, 'duplicate question root' unless records.uniq { |row| row[:id] }.size == records.size
+
+                records.to_h { |row| [row[:id], row] }
+              end
+
+              def record_for(goal:)
+                return @facts[goal[:need_id]] unless goal.key?(:subject)
+
+                record = @questions[goal[:need_id]]
+                record if record && record[:subject] == goal[:subject]
+              end
+
+              def admitted_record?(fact)
+                fact && (fact.key?(:subject) ? fact[:priority].positive? : supported?(fact))
+              end
+
               def eligible_facts(facts)
                 unless facts.is_a?(Array) && facts.size <= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitSnapshot::MAX_FACTS
                   raise ArgumentError, 'invalid fact collection'
@@ -140,8 +193,9 @@ module Legion
 
               def eligible?(fact)
                 return false unless fact.is_a?(Hash) && owner_matches?(fact)
+                return false if fact.key?(:subject)
                 return false if fact.values_at(:replayed, :quoted, :internal, :temporary, :revoked, :resolved, :incognito, :generated).any?
-                return false unless APPROACHES.key?(fact[:kind]) && %w[standing project].include?(fact.fetch(:scope, 'standing'))
+                return false unless %w[need opportunity].include?(fact[:kind]) && %w[standing project].include?(fact.fetch(:scope, 'standing'))
                 return false unless digest?(fact[:id]) && ids?(fact[:evidence_ids], 64)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences.safe_constraint?(row: fact)
                 return false unless valid_requirements?(fact)
@@ -190,6 +244,8 @@ module Legion
               end
 
               def fingerprint(fact)
+                return digest([@scope, fact[:subject], fact[:question]]) if fact.key?(:subject)
+
                 fields = [@scope, fact[:kind], canonical(fact[:topic]), canonical(fact[:value])]
                 fields << fact[:evidence_requirement].values_at(:source, :references, :scope) if fact[:evidence_requirement]
                 fields << fact.dig(:evidence_requirement, :display) if fact.dig(:evidence_requirement, :display)
@@ -201,12 +257,12 @@ module Legion
               # Removing a source also removes its work and all derived credit. Neither
               # a late completion nor a second copy of the retired evidence reopens work.
               def reconcile
-                eligible = @facts.keys.map { |id| retirement_key(id) }
+                eligible = (@facts.keys + @questions.keys).map { |id| retirement_key(id) }
                 pruned = @state[:retired].select! { |key| eligible.include?(key) }
                 changed = !pruned.nil?
                 graded.select! { |group| reconcile_grade(group) }
                 @state[:goals].dup.each do |goal|
-                  fact = @facts[goal[:need_id]]
+                  fact = record_for(goal: goal)
                   if !fact || goal[:source] != fingerprint(fact)
                     @state[:goals].delete(goal)
                     changed = true
@@ -282,20 +338,22 @@ module Legion
 
               def candidate_facts
                 used = (@state[:goals] + graded).map { |goal| goal[:source] }
-                @facts.values.select { |fact| supported?(fact) }
-                      .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
-                      .uniq { |fact| fingerprint(fact) }
-                      .sort_by { |fact| -fact[:confidence] }.first(@goal_settings[:candidate_limit])
+                (@facts.values.select { |fact| supported?(fact) } + @questions.values.select { |fact| fact[:priority].positive? })
+                  .reject { |fact| used.include?(fingerprint(fact)) || @state[:retired].include?(retirement_key(fact[:id])) }
+                  .uniq { |fact| fingerprint(fact) }
+                  .each_with_index.sort_by { |fact, index| [-(fact.key?(:subject) ? fact[:priority] : fact[:confidence]), index] }
+                  .map(&:first).first(@goal_settings[:candidate_limit])
               end
 
               def proposal(fact)
                 requested = fact.dig(:deliverable_requirement, :format)
                 preference = preferred_approach(fact) unless requested
                 options = requested ? [requested] : APPROACHES.fetch(fact[:kind])
-                fact.slice(:id, :kind, :source, :confidence).merge(
+                fact.slice(:id, :kind, :source, :confidence, :subject).merge(
                   evidence_ids: supporting_ids(fact: fact),
-                  scope: @scope, domain: @state[:domain], focus: digest([canonical(fact[:topic])]),
-                  explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact[:confidence],
+                  scope: @scope, domain: fact.key?(:subject) ? fact[:subject][:domain] : @state[:domain],
+                  focus: fact.key?(:subject) ? digest(['wonder', fact[:subject][:wonder_id]]) : digest([canonical(fact[:topic])]),
+                  explicit: fact[:source] == 'explicit', status: 'proposed', priority: fact.key?(:subject) ? fact[:priority] : fact[:confidence],
                   options: preference ? [preference] | options : options, preferred_approach: preference,
                   clarifying_options: ['diagnostic_questions'] & options
                 ).compact
@@ -314,13 +372,17 @@ module Legion
                 @state[:sequence] += 1
                 record = {
                   id: goal_id(need[:id], @state[:sequence]), number: @state[:sequence], need_id: need[:id],
-                  focus: need[:focus], source: fingerprint(@facts.fetch(need[:id])), evidence_ids: need[:evidence_ids],
+                  focus: need[:focus], source: fingerprint(record_for(goal: need.merge(need_id: need[:id]))), evidence_ids: need[:evidence_ids],
                   approach: selection[:approach], basis: basis, status: 'active', stage: 'plan', attempts: 0, revision: 1,
                   failures: 0, replans: 0, receipts: [], history: []
                 }
+                if need.key?(:subject)
+                  record[:subject] = copy(need[:subject])
+                  @state[:version] = 2
+                end
                 record[:explicit_need] = true if need[:explicit]
                 record[:outcome_ids] = outcomes if outcomes.any?
-                bind_preferences(record, @facts.fetch(need[:id]))
+                bind_preferences(record, record_for(goal: record))
                 @state[:goals] << record
                 @changed = true
                 :adopted
@@ -328,6 +390,13 @@ module Legion
 
               def eligible_selection?(need, selection, events)
                 return false if @held_ids.include?(need[:id])
+
+                if need.key?(:subject)
+                  return false unless selection[:subject] == need[:subject] && selection[:scope] == @scope
+                  return false if selection.key?(:options) && selection[:options] != need[:options]
+                elsif selection.key?(:subject)
+                  return false
+                end
                 return false unless need[:options].include?(selection[:approach])
                 return false if selection.key?(:scope) && selection[:scope] != @scope
                 return false unless %i[domain focus evidence_ids].all? { |k| need[k] == selection[k] }
@@ -353,9 +422,10 @@ module Legion
               def next_step(goal)
                 return unless permitted_step?(goal)
 
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 step = { goal_id: goal[:id], attempt_id: attempt_id(goal), stage: goal[:stage], approach: goal[:approach],
                          need: fact.slice(:kind, :topic, :value, :evidence_requirement, :review_requirement, :deliverable_requirement) }
+                step[:subject] = copy(goal[:subject]) if goal.key?(:subject)
                 preferences = prompt_preferences(fact)
                 step[:constraints] = preferences.map { |row| row.slice(:topic, :value) } if preferences.any?
                 step[:plan] = goal[:plan] if goal[:plan]
@@ -368,9 +438,9 @@ module Legion
 
               # Pause work without inventing a failure or changing a receipt.
               def permitted_step?(goal)
-                return false unless goal[:attempts] < @goal_settings[:attempt_limit] && supported?(@facts.fetch(goal[:need_id]))
+                return false unless goal[:attempts] < @goal_settings[:attempt_limit] && admitted_record?(record_for(goal: goal))
 
-                requirement = @facts.fetch(goal[:need_id])[:deliverable_requirement]
+                requirement = record_for(goal: goal)[:deliverable_requirement]
                 if requirement
                   return false unless goal[:approach] == requirement[:format]
                   return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.fits?(
@@ -399,12 +469,12 @@ module Legion
               def evidence_stop?(goal, reason)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.key?(reason)
 
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 %i[missing_review invalid_review].include?(reason) ? fact.key?(:review_requirement) : fact.key?(:evidence_requirement)
               end
 
               def unreviewed?(goal)
-                @facts.fetch(goal[:need_id]).key?(:review_requirement) && @reviewed_goal_id != goal[:id]
+                record_for(goal: goal).key?(:review_requirement) && @reviewed_goal_id != goal[:id]
               end
 
               def missing_review_stop(goal:)
@@ -414,7 +484,7 @@ module Legion
               end
 
               def product_response(goal, data)
-                item = @facts.fetch(goal[:need_id])[:deliverable_requirement]
+                item = record_for(goal: goal)[:deliverable_requirement]
                 return data unless item
 
                 product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
@@ -506,13 +576,13 @@ module Legion
                 return false if @review_goal == goal[:id]
 
                 proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
-                correction = proof.draft_limit?(need: @facts.fetch(goal[:need_id]), plan: goal.fetch(:plan), artifact: data)
+                correction = proof.draft_limit?(need: record_for(goal: goal), plan: goal.fetch(:plan), artifact: data)
                 log.info '[executive] action=prepare_deliverable status=rejected reason=unsupported_details' if correction
                 correction
               end
 
               def echo?(goal, data)
-                need = @facts.fetch(goal[:need_id])
+                need = record_for(goal: goal)
                 body = canonical(data[:body])
                 return true if body.scan(/[[:alnum:]]/).uniq.size < 8
 
@@ -530,7 +600,7 @@ module Legion
               def unsupported_details?(goal)
                 return false unless goal[:draft]
 
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence.applies?(need: fact, artifact: goal[:draft])
                 return @confirmed_goal_id != goal[:id] if fact[:evidence_requirement]
 
@@ -540,7 +610,7 @@ module Legion
               # Do not invalidate a legacy seal or trigger another job on read.
               # A required primary receipt is checked separately by the host.
               def withheld_details?(goal)
-                goal[:seal] && !@facts.fetch(goal[:need_id])[:evidence_requirement] && unsupported_details?(goal)
+                goal[:seal] && !record_for(goal: goal)[:evidence_requirement] && unsupported_details?(goal)
               end
 
               def assessed(goal, data, receipt)
@@ -601,7 +671,7 @@ module Legion
               # The host still owns the spent budget. A fresh Self choice
               # must precede any further work and receives a new goal ID.
               def retry_work(goal)
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 replaceable = fact[:evidence_requirement] || fact[:review_requirement] || withheld_details?(goal)
                 stale = goal[:status] == 'ready' && @stale_goal_id == goal[:id] && !held?(goal) && replaceable
                 return :stale_event unless goal[:status] == 'blocked' || stale
@@ -622,9 +692,10 @@ module Legion
               end
 
               def describe(goal, outcomes)
-                fact = @facts.fetch(goal[:need_id])
+                fact = record_for(goal: goal)
                 plan = goal[:plan] || {}
                 result = goal.slice(:id, :need_id, :approach, :status, :stage, :attempts, :revision, :replans, :evidence_ids, :outcome)
+                result[:subject] = copy(goal[:subject]) if goal.key?(:subject)
                 result.merge!(explain(goal, outcomes))
                 result[:requires_evidence] = true if fact[:evidence_requirement]
                 result[:requires_review] = true if fact[:review_requirement]
@@ -633,7 +704,7 @@ module Legion
                   result[:reason] = goal[:evidence_stop] unless held?(goal)
                   result[:why] = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence::STOPS.fetch(goal[:evidence_stop].to_sym)
                 end
-                result.merge!(origin: 'self', topic: fact[:topic], verified: !goal[:seal].nil?,
+                result.merge!(origin: goal.key?(:subject) ? 'system' : 'self', topic: fact[:topic], verified: !goal[:seal].nil?,
                               objective: plan[:objective] || "Prepare a private #{goal[:approach].tr('_', ' ')} for #{fact[:topic]}.",
                               benefit: plan[:benefit] || fact[:value])
                 result.merge!(plan.slice(:steps, :criteria))

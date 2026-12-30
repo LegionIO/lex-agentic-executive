@@ -23,6 +23,7 @@ module Legion
                 |\bgit\s+(?:push|pull|clone|commit|checkout|reset|clean|merge|rebase)\b
               /ix
               REASONS = {
+                'supported_question'     => 'A current system-originated question supports this private inquiry.',
                 'supported_need'         => 'The current evidence supports a small private task.',
                 'preference_fit'         => 'A reviewed preference supports this approach.',
                 'human_benefit'          => 'Your feedback on earlier work informed the approach.',
@@ -106,10 +107,10 @@ module Legion
               def constraints_for(fact)
                 @constraints[fact[:id]] ||= begin
                   scope = fact.fetch(:scope, 'standing')
-                  direct = @direct.select { |row| !row[:scope] || row[:scope] == scope }
+                  direct = @direct.select { |row| fact.key?(:subject) || !row[:scope] || row[:scope] == scope }
                   reserved = direct.map { |row| row[:topic] }
                   matched = @preferences.select do |row|
-                    row[:scope] == scope && !reserved.include?(canonical(row[:topic])) && related?(row, fact)
+                    (fact.key?(:subject) || row[:scope] == scope) && !reserved.include?(canonical(row[:topic])) && related?(row, fact)
                   end
                   rows = (unambiguous(direct) + unambiguous(matched)).first(LIMIT)
                   rows.sort_by { |row| [row[:topic], row[:id]] }
@@ -167,7 +168,7 @@ module Legion
               end
 
               def selection_basis(selection, events)
-                return ['supported_need', []] if @facts.fetch(selection[:need_id])[:deliverable_requirement]
+                return ['supported_need', []] if record_for(goal: selection)[:deliverable_requirement]
 
                 ids = selection.fetch(:outcome_ids, [])
                 prior = events.select { |event| event[:kind] != 'attempt' && ids.include?(event[:id]) }
@@ -189,16 +190,16 @@ module Legion
 
               def initial_reason(selection)
                 return 'clarify_uncertainty' if selection[:reason].to_s == 'clarify_uncertainty' && selection[:approach] == 'diagnostic_questions'
-                return 'preference_fit' if selection[:approach] == preferred_approach(@facts.fetch(selection[:need_id]))
+                return 'preference_fit' if selection[:approach] == preferred_approach(record_for(goal: selection))
 
-                'supported_need'
+                selection.key?(:subject) ? 'supported_question' : 'supported_need'
               end
 
               def supported_reason(goal, prior)
-                basis = goal.fetch(:basis, 'supported_need')
+                basis = goal.fetch(:basis, goal.key?(:subject) ? 'supported_question' : 'supported_need')
                 return basis unless %w[human_benefit verified_competence revised_after_feedback].include?(basis)
 
-                prior_reason(basis, prior) || 'supported_need'
+                prior_reason(basis, prior) || (goal.key?(:subject) ? 'supported_question' : 'supported_need')
               end
 
               def explain(goal, outcomes)
@@ -206,11 +207,15 @@ module Legion
 
                 count = goal[:evidence_ids].size
                 constraints = goal.fetch(:constraint_marks, []).size
-                evidence = "#{count} #{count == 1 ? 'observation' : 'observations'}"
+                evidence = if goal.key?(:subject)
+                             'A current system question'
+                           else
+                             "#{count} #{count == 1 ? 'observation' : 'observations'}"
+                           end
                 context = "#{constraints} relevant #{constraints == 1 ? 'preference' : 'preferences'}"
                 prior = goal.fetch(:outcome_ids, []).filter_map { |id| outcomes[id] }
                 reason = REASONS.fetch(supported_reason(goal, prior))
-                reason = 'You requested this format for this work.' if @facts.fetch(goal[:need_id])[:deliverable_requirement]
+                reason = 'You requested this format for this work.' if record_for(goal: goal)[:deliverable_requirement]
                 explanation = { why: "#{evidence}, #{context}. #{reason}", constraint_count: constraints, constraint_ids: goal.fetch(:constraint_ids, []) }
                 explanation[:outcome_ids] = prior.map { |event| event[:id] } if prior.any?
                 explanation

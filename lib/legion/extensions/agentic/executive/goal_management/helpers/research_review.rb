@@ -178,8 +178,11 @@ module Legion
                 def visible(rows:, policy:, tools:, reference_revision: nil, **)
                   seen = []
                   permitted_rows(rows: rows, policy: policy, tools: tools, reference_revision: reference_revision).map do |row|
-                    match = row[:sources].intersect?(seen)
-                    seen |= row[:sources]
+                    sources = row[:sources]
+                    match = sources.any? do |source|
+                      seen.any? { |prior| Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.same_source?(left: source, right: prior) }
+                    end
+                    seen |= sources
                     row.merge(summary: summary(row: row, match: match))
                   end
                 end
@@ -248,7 +251,7 @@ module Legion
                 end
 
                 def source?(source)
-                  source.is_a?(Hash) && source.size == 2 && reference?(id: source[:id]) && hex?(source[:digest])
+                  Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.reference_valid?(source: source)
                 end
 
                 def hex?(value)

@@ -36,6 +36,7 @@ module Legion
               @ask = ask
               @research = context[:research]
               @current_source = context[:current_source]
+              @inventory = context[:inventory]
               @release_check = release_check
             end
 
@@ -56,7 +57,7 @@ module Legion
 
               research = research_for(claim: claim)
               response = self.class.perform(claim: claim, ask: @ask, research: research)
-              return {} if research && !research.current?
+              return {} if research && (!research.current? || !research.current_inventory?)
 
               # Keep the audit trail on the live lease, never in the runner
               # response or the model's application data.
@@ -89,8 +90,15 @@ module Legion
 
               request = research.draft(request: request) if research
               request = review_request(request: request, claim: claim, research: research, sourced: sourced, challenged: challenged)
+              return { success: false, reason: :stale } unless research_sources_current?(research: research)
+
               infer(request: request, research: research, requirement: requirement, ask: ask)
             end
+
+            def self.research_sources_current?(research:)
+              !research || (research.current_inventory? && research.current_publications?)
+            end
+            private_class_method :research_sources_current?
 
             def self.review_request(request:, claim:, research:, sourced:, challenged:)
               prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
@@ -370,7 +378,7 @@ module Legion
               # immediately preceding a model decision or an MCP invocation.
               current = -> { current?(claim) && permitted?(claim) }
               Legion::Extensions::Agentic::Executive::GoalManagement::Research.new(
-                grant: @research, ask: @ask, current: current, operation_id: claim.fetch(:operation_id), current_source: @current_source
+                grant: @research, ask: @ask, current: current, operation_id: claim.fetch(:operation_id), current_source: @current_source, inventory: @inventory
               )
             end
 

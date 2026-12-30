@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/extensions/agentic/executive/volition/helpers/intention'
 require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_request'
 require 'legion/extensions/agentic/executive/goal_management/helpers/research_review'
 
@@ -38,9 +39,10 @@ module Legion
               private
 
               def valid_context?(snapshot)
-                return false unless snapshot.is_a?(Hash) && snapshot.except(:graded).size == 6 && snapshot[:scope] == @scope && snapshot[:version] == 1
+                return false unless snapshot.is_a?(Hash) && snapshot.except(:graded).size == 6 && snapshot[:scope] == @scope && [1, 2].include?(snapshot[:version])
                 return false unless token?(snapshot[:domain]) && integer?(snapshot[:sequence], 0, (1 << 63) - 1)
 
+                @snapshot_version = snapshot[:version]
                 ids?(snapshot[:retired], MAX_FACTS)
               end
 
@@ -78,7 +80,7 @@ module Legion
               end
 
               def valid_grade_group?(row, sequence)
-                return false unless row.is_a?(Hash) && (row.keys - GRADED_KEYS).empty? && valid_origin?(row, sequence)
+                return false unless row.is_a?(Hash) && (row.keys - (GRADED_KEYS + (@snapshot_version == 2 ? [:subject] : []))).empty? && valid_origin?(row, sequence)
                 return false unless ids?(row[:receipts], MAX_ATTEMPTS + 1) && valid_history?(row, sequence)
 
                 events = row[:history]
@@ -162,7 +164,7 @@ module Legion
               end
 
               def valid_goal?(goal, sequence)
-                return false unless goal.is_a?(Hash) && (goal.keys - KEYS).empty?
+                return false unless goal.is_a?(Hash) && (goal.keys - (KEYS + (@snapshot_version == 2 ? [:subject] : []))).empty?
                 return false if goal.key?(:independent_review) && !(goal[:independent_review] == true && goal[:stage] == 'verify')
                 return false unless valid_origin?(goal, sequence)
 
@@ -189,17 +191,34 @@ module Legion
               def valid_origin?(goal, sequence)
                 return false unless integer?(goal[:number], 1, sequence) && %i[need_id focus source].all? { |k| digest?(goal[k]) }
                 return false unless goal[:id] == goal_id(goal[:need_id], goal[:number])
-                return false if goal.key?(:explicit_need) && goal[:explicit_need] != true
+
+                if goal.key?(:subject)
+                  return false unless valid_question_origin?(goal)
+                elsif goal.key?(:explicit_need) && goal[:explicit_need] != true
+                  return false
+                end
 
                 choices = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Pursuit::APPROACHES.values
                 return false unless choices.any? { |options| options.include?(goal[:approach]) }
 
-                ids?(goal[:evidence_ids], 64) && goal[:evidence_ids].any?
+                ids?(goal[:evidence_ids], 64) && (goal.key?(:subject) || goal[:evidence_ids].any?)
+              end
+
+              def valid_question_origin?(goal)
+                subject = goal[:subject]
+                @snapshot_version == 2 && Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.valid_source?(source: subject) &&
+                  !goal.key?(:explicit_need) && goal[:need_id] == digest([@scope, 'wonder', subject[:wonder_id]]) &&
+                  goal[:focus] == digest(['wonder', subject[:wonder_id]]) && goal[:evidence_ids] == []
+              end
+
+              def valid_basis_reason?(goal)
+                basis = goal.fetch(:basis, goal.key?(:subject) ? 'supported_question' : 'supported_need')
+                Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences::REASONS.key?(basis) &&
+                  (basis != 'supported_question' || goal.key?(:subject))
               end
 
               def valid_basis?(goal)
-                basis = goal.fetch(:basis, 'supported_need')
-                return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitPreferences::REASONS.key?(basis)
+                return false unless valid_basis_reason?(goal)
                 return false if goal.key?(:constraint_signature) && !digest?(goal[:constraint_signature])
 
                 refs = goal.fetch(:constraint_ids, [])

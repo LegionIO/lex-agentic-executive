@@ -22,7 +22,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(persistence.save_goal({ id: 'g-ttl' })).to be_truthy
     end
     expect(persistence.cache_default_ttl).to eq(86_400)
-    allow(persistence).to receive(:cache_set).and_return(false)
+    allow(persistence).to receive(:cache_cas).and_return(false)
     expect(persistence.save_goal({ id: 'g-failed' })).to be(false)
     expect(persistence.load_all.keys).to eq(['g-ttl'])
   end
@@ -51,6 +51,101 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       expect(Marshal.dump(error)).not_to include('private-example')
     end
     expect(persistence.load_goal('invalid')).to be_nil
+  end
+
+  it 'refuses a malformed-index write through the single existing safe decoder without clearing the bytes' do
+    original = 'invalid index bytes'
+    persistence.cache_set('test_goals:index', original)
+    expect(persistence).to receive(:handle_exception).once.and_call_original
+    expect(persistence.save_goal(id: 'new-goal', content: 'new')).to be(false)
+    expect(persistence.cache_get('test_goals:index')).to eq(original)
+  end
+
+  it 'preserves the recoverable goal and malformed index when deletion cannot safely update that index' do
+    persistence.save_goal(id: 'retained', content: 'recoverable')
+    original = 'invalid index bytes'
+    persistence.cache_set('test_goals:index', original)
+    expect(persistence).to receive(:handle_exception).once.and_call_original
+
+    expect(persistence.delete_goal('retained')).to be(false)
+    expect(persistence.cache_get('test_goals:index')).to eq(original)
+    expect(persistence.load_goal('retained')).to include(content: 'recoverable')
+  end
+
+  it 'retains both admissions when another writer changes the index before the atomic update' do
+    interleaved = false
+    %i[set cas].each do |operation|
+      allow(Legion::Cache).to receive(operation).and_wrap_original do |original, key, *args, **kwargs, &block|
+        if key.end_with?('test_goals:index') && !interleaved
+          interleaved = true
+          expect(persistence.save_goal(id: 'second', content: 'second')).to be_truthy
+        end
+        original.call(key, *args, **kwargs, &block)
+      end
+    end
+
+    expect(persistence.save_goal(id: 'first', content: 'first')).to be_truthy
+    expect(interleaved).to be(true)
+    expect(persistence.load_all.keys).to contain_exactly('first', 'second')
+  end
+
+  it 'reports an index CAS failure without claiming the goal is durably indexed' do
+    allow(persistence).to receive(:cache_cas).and_wrap_original do |original, key, **kwargs, &block|
+      key.end_with?(':index') ? false : original.call(key, **kwargs, &block)
+    end
+
+    expect(persistence.save_goal(id: 'unindexed', content: 'pending')).to be(false)
+    expect(persistence.load_all).to be_empty
+  end
+
+  it 'preserves unexpected callback failures without replacing them or committing the goal' do
+    failure = IOError.new('unexpected owner failure')
+    expect do
+      persistence.save_goal(id: 'not-committed') { raise failure }
+    end.to(raise_error { |error| expect(error).to equal(failure) })
+    expect(persistence.load_goal('not-committed')).to be_nil
+  end
+
+  it 'bounds proven nonwrite retries and retains the competing index bytes' do
+    attempts = 0
+    allow(persistence).to receive(:cache_cas).and_wrap_original do |original, key, **kwargs, &block|
+      if key.end_with?(':index')
+        attempts += 1
+        persistence.cache_set('test_goals:index', persistence.json_dump(["winner-#{attempts}"]))
+      end
+      original.call(key, **kwargs, &block)
+    end
+
+    expect(persistence.save_goal(id: 'contended', content: 'pending')).to be(false)
+    expect(attempts).to eq(2)
+    expect(persistence.cache_get('test_goals:index')).to eq(persistence.json_dump(['winner-2']))
+  end
+
+  it 'decodes and diagnoses only outside native atomic callbacks' do
+    inside_callback = false
+    allow(Legion::Cache).to receive(:cas).and_wrap_original do |original, *args, **kwargs, &block|
+      original.call(*args, **kwargs) do |current|
+        inside_callback = true
+        begin
+          block.call(current)
+        ensure
+          inside_callback = false
+        end
+      end
+    end
+    allow(persistence).to receive(:json_load).and_wrap_original do |original, *args|
+      expect(inside_callback).to be(false)
+      original.call(*args)
+    end
+    allow(persistence).to receive(:handle_exception).and_wrap_original do |original, *args, **kwargs|
+      expect(inside_callback).to be(false)
+      original.call(*args, **kwargs)
+    end
+
+    expect(persistence.save_goal(id: 'first')).to be_truthy
+    expect(persistence.save_goal(id: 'second')).to be_truthy
+    persistence.cache_set('test_goals:index', 'invalid index bytes')
+    expect(persistence.save_goal(id: 'third')).to be(false)
   end
 
   describe '#save_goal / #load_goal' do

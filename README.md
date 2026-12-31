@@ -38,6 +38,17 @@ Domain consolidation gem for executive function, goal management, planning, and 
 
 ## Private goals
 
+The ordinary goal engine persists synchronously through `legion-cache >= 1.4.10`
+without holding its state mutex during cache I/O. Atomic callbacks verify the
+current goal object and accepted state; index updates compare prevalidated bytes
+and recheck once after a proven conflict. Failed or superseded persistence returns
+false. Goal records and their index remain separate writes, so a failed index
+write does not imply that its goal record was rolled back. Malformed index bytes
+remain intact and use the existing safe recovery warning outside atomic callbacks.
+The existing exception-origin/privacy standards conflict and Compass retention
+policy remain unresolved release holds. Registry-only installation requires the
+actual Cache 1.4.10 publication; PR gates pin its qualified immutable companion.
+
 Local faculty retention uses native settings under `extensions.agentic.executive`.
 `disengagement.max_goals` defaults to the existing 100-goal capacity: admission
 reclaims oldest explicitly disengaged records and refuses excess intake while

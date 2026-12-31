@@ -118,7 +118,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::TriageEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::Triage::Helpers::TriageEngine.new
               end
             end
           end

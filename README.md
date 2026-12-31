@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.25
+**Version**: 0.2.27
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules

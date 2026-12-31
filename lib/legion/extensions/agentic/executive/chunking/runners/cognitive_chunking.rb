@@ -51,13 +51,13 @@ module Legion
               def working_memory_status(engine: nil, **)
                 eng    = engine || chunking_engine
                 load   = eng.working_memory_load
-                label  = Helpers::Constants::CAPACITY_LABELS.find { |range, _| range.cover?(load) }&.last || :empty
+                label  = Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::CAPACITY_LABELS.find { |range, _| range.cover?(load) }&.last || :empty
 
                 log.debug { "[chunking] action=working_memory_status load=#{load.round(2)} label=#{label}" }
                 {
                   success:    true,
                   size:       eng.working_memory.size,
-                  capacity:   Helpers::Constants::WORKING_MEMORY_CAPACITY,
+                  capacity:   Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::WORKING_MEMORY_CAPACITY,
                   load:       load,
                   label:      label,
                   overloaded: eng.working_memory_overloaded?
@@ -104,7 +104,7 @@ module Legion
               private
 
               def chunking_engine
-                @chunking_engine ||= Helpers::ChunkingEngine.new
+                @chunking_engine ||= Legion::Extensions::Agentic::Executive::Chunking::Helpers::ChunkingEngine.new
               end
             end
           end

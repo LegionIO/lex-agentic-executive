@@ -14,7 +14,7 @@ module Legion
 
               def create_dissonance_conflict(belief_a:, belief_b:, domain: :general,
                                              tension: nil, **)
-                t = tension || Helpers::Constants::DEFAULT_TENSION
+                t = tension || Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::DEFAULT_TENSION
                 conflict = engine.create_conflict(belief_a: belief_a, belief_b: belief_b,
                                                   domain: domain, tension: t)
                 log.debug { '[dissonance_resolution] action=create_dissonance_conflict status=created' }

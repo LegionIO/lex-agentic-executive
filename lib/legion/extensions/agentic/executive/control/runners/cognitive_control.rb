@@ -10,7 +10,7 @@ module Legion
           module Runners
             module CognitiveControl
               include Legion::Logging::Helper
-              include Helpers::Constants
+              include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def set_control_goal(description:, domain: :general, priority: 0.5, **)
@@ -78,7 +78,7 @@ module Legion
               private
 
               def controller
-                @controller ||= Helpers::Controller.new
+                @controller ||= Legion::Extensions::Agentic::Executive::Control::Helpers::Controller.new
               end
             end
           end

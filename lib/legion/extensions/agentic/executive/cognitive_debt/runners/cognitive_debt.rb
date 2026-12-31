@@ -11,7 +11,7 @@ module Legion
             module CognitiveDebt
               include Legion::Logging::Helper
 
-              def create_debt(label:, debt_type:, principal: Helpers::Constants::DEFAULT_PRINCIPAL,
+              def create_debt(label:, debt_type:, principal: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEFAULT_PRINCIPAL,
                               domain: 'general', engine: nil, **)
                 eng = engine || default_engine
                 result = eng.create_debt(label: label, debt_type: debt_type, principal: principal, domain: domain)
@@ -19,7 +19,7 @@ module Legion
                 result
               end
 
-              def repay_debt(debt_id:, amount: Helpers::Constants::REPAYMENT_RATE, engine: nil, **)
+              def repay_debt(debt_id:, amount: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::REPAYMENT_RATE, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.repay_debt(debt_id: debt_id, amount: amount)
                 log.debug { "[cognitive_debt] action=repay_debt found=#{result[:found] == true} repaid=#{result[:repaid] == true}" }
@@ -87,7 +87,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::DebtEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::DebtEngine.new
               end
             end
           end

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.27] - 2026-12-31
+
+### Fixed
+- Resolve executive runner helpers through their full Legion namespaces so sibling constants cannot change their targets.
+
 ## [0.2.26] - 2026-12-30
 
 ### Added

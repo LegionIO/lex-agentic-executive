@@ -97,7 +97,7 @@ module Legion
               private
 
               def plan_store
-                @plan_store ||= Helpers::PlanStore.new
+                @plan_store ||= Legion::Extensions::Agentic::Executive::Planning::Helpers::PlanStore.new
               end
 
               def check_stale_plans

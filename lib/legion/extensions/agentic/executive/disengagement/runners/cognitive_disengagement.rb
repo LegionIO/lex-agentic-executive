@@ -86,7 +86,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::DisengagementEngine.new
+                @engine ||= Legion::Extensions::Agentic::Executive::Disengagement::Helpers::DisengagementEngine.new
               end
             end
           end

@@ -30,7 +30,7 @@ module Legion
               end
 
               def rest(amount: nil, **)
-                amt = amount || Helpers::Constants::RECOVERY_RATE
+                amt = amount || Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::RECOVERY_RATE
                 before = fatigue_engine.willpower
                 fatigue_engine.rest!(amount: amt)
                 after = fatigue_engine.willpower
@@ -69,7 +69,7 @@ module Legion
 
               def quality_trend(window: 10, **)
                 trend = fatigue_engine.quality_trend(window: window)
-                label = Helpers::Constants.quality_label_for(trend)
+                label = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants.quality_label_for(trend)
                 log.debug { "[decision_fatigue] action=quality_trend trend=#{trend.round(2)} label=#{label}" }
                 { trend: trend.round(4), label: label, window: window }
               end
@@ -83,7 +83,7 @@ module Legion
               private
 
               def fatigue_engine
-                @fatigue_engine ||= Helpers::FatigueEngine.new
+                @fatigue_engine ||= Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::FatigueEngine.new
               end
             end
           end

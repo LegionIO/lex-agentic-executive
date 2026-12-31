@@ -10,7 +10,7 @@ module Legion
           module Runners
             module CognitiveInertia
               include Legion::Logging::Helper
-              include Helpers::Constants
+              include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
@@ -77,7 +77,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::InertiaEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::Inertia::Helpers::InertiaEngine.new
               end
             end
           end

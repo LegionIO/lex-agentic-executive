@@ -94,14 +94,14 @@ module Legion
               private
 
               def load_model
-                @load_model ||= Helpers::LoadModel.new
+                @load_model ||= Legion::Extensions::Agentic::Executive::Load::Helpers::LoadModel.new
               end
 
               def compute_history_stats(history)
                 return { avg_load_ratio: 0.0, max_load_ratio: 0.0, min_load_ratio: 0.0, overload_events: 0 } if history.empty?
 
                 ratios = history.map { |s| s[:load_ratio] }
-                overload_events = history.count { |s| s[:load_ratio] >= Helpers::Constants::OVERLOAD_THRESHOLD }
+                overload_events = history.count { |s| s[:load_ratio] >= Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::OVERLOAD_THRESHOLD }
 
                 {
                   avg_load_ratio:  (ratios.sum / ratios.size).round(4),

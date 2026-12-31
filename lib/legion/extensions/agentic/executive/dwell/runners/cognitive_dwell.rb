@@ -94,7 +94,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::DwellEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::Dwell::Helpers::DwellEngine.new
               end
             end
           end

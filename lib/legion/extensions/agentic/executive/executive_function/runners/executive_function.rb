@@ -57,7 +57,7 @@ module Legion
               end
 
               def task_switch_cost(from:, to:, **)
-                cost = from.to_s == to.to_s ? 0.0 : Helpers::ExecutiveController::SWITCH_COST
+                cost = from.to_s == to.to_s ? 0.0 : Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController::SWITCH_COST
                 cap  = controller.component(:shifting)&.effective_capacity || 0.0
                 log.debug { "[executive_function] task_switch_cost=#{cost}" }
                 { success: true, from: from, to: to, switch_cost: cost, shifting_capacity: cap }
@@ -77,8 +77,8 @@ module Legion
                 return { success: false, reason: :unknown_component } unless comp
 
                 clamped = capacity.to_f.clamp(
-                  Helpers::EfComponent::CAPACITY_FLOOR,
-                  Helpers::EfComponent::CAPACITY_CEILING
+                  Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::EfComponent::CAPACITY_FLOOR,
+                  Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::EfComponent::CAPACITY_CEILING
                 )
                 comp.instance_variable_set(:@capacity, clamped)
                 log.debug { "[executive_function] action=update capacity=#{clamped}" }
@@ -94,7 +94,7 @@ module Legion
               private
 
               def controller
-                @controller ||= Helpers::ExecutiveController.new
+                @controller ||= Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController.new
               end
             end
           end

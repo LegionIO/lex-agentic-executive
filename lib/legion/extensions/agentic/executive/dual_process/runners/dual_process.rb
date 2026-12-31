@@ -83,7 +83,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::DualProcessEngine.new
+                @engine ||= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::DualProcessEngine.new
               end
             end
           end

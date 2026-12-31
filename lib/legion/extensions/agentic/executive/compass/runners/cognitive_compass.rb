@@ -78,7 +78,7 @@ module Legion
               end
 
               def default_engine
-                @default_engine ||= Helpers::CompassEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::Compass::Helpers::CompassEngine.new
               end
             end
           end

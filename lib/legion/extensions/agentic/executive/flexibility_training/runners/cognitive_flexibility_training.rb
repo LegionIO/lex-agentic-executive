@@ -17,7 +17,7 @@ module Legion
                 eng    = engine || flexibility_engine
                 result = eng.register_task(name: name, domain: domain, difficulty: difficulty)
 
-                if result.is_a?(Helpers::TrainingTask)
+                if result.is_a?(Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::TrainingTask)
                   log.debug { '[flexibility_training] action=register_task status=registered' }
                   { success: true, task: result.to_h }
                 else
@@ -30,7 +30,7 @@ module Legion
                 eng    = engine || flexibility_engine
                 result = eng.perform_switch(from_task_id: from_task_id, to_task_id: to_task_id)
 
-                if result.is_a?(Helpers::SwitchTrial)
+                if result.is_a?(Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::SwitchTrial)
                   log.debug { "[flexibility_training] action=perform_switch cost=#{result.switch_cost.round(2)} accuracy=#{result.accuracy.round(2)}" }
                   { success: true, trial: result.to_h }
                 else
@@ -62,23 +62,30 @@ module Legion
                 eng  = engine || flexibility_engine
                 cost = eng.average_switch_cost(window: window)
                 log.debug { "[flexibility_training] action=average_switch_cost cost=#{cost.round(2)}" }
-                { success: true, average_switch_cost: cost, label: Helpers::Constants.label_for(cost, Helpers::Constants::SWITCH_COST_LABELS) }
+                label = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(
+                  cost, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::SWITCH_COST_LABELS
+                )
+                { success: true, average_switch_cost: cost, label: label }
               end
 
               def switch_cost_between(from_task_id:, to_task_id:, engine: nil, **)
                 eng  = engine || flexibility_engine
                 cost = eng.switch_cost_between(from_id: from_task_id, to_id: to_task_id)
                 log.debug { "[flexibility_training] action=switch_cost_between cost=#{cost.round(2)}" }
-                { success: true, from_task_id: from_task_id, to_task_id: to_task_id,
-                  average_switch_cost: cost, label: Helpers::Constants.label_for(cost, Helpers::Constants::SWITCH_COST_LABELS) }
+                label = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(
+                  cost, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::SWITCH_COST_LABELS
+                )
+                { success: true, from_task_id: from_task_id, to_task_id: to_task_id, average_switch_cost: cost, label: label }
               end
 
               def flexibility_score(engine: nil, **)
                 eng   = engine || flexibility_engine
                 score = eng.flexibility_score
                 log.debug { "[flexibility_training] action=flexibility_score score=#{score.round(2)}" }
-                { success: true, flexibility_score: score,
-                  label: Helpers::Constants.label_for(score, Helpers::Constants::FLEXIBILITY_LABELS) }
+                label = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(
+                  score, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::FLEXIBILITY_LABELS
+                )
+                { success: true, flexibility_score: score, label: label }
               end
 
               def improvement_rate(engine: nil, **)
@@ -133,7 +140,7 @@ module Legion
               private
 
               def flexibility_engine
-                @flexibility_engine ||= Helpers::FlexibilityEngine.new
+                @flexibility_engine ||= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::FlexibilityEngine.new
               end
             end
           end

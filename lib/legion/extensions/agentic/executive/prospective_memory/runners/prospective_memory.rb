@@ -14,11 +14,11 @@ module Legion
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def create_intention(description:, trigger_type:, trigger_condition:,
-                                   urgency: Helpers::Constants::DEFAULT_URGENCY,
+                                   urgency: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::DEFAULT_URGENCY,
                                    domain: nil, expires_at: nil, **)
-                unless Helpers::Constants::TRIGGER_TYPES.include?(trigger_type)
+                unless Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::TRIGGER_TYPES.include?(trigger_type)
                   log.warn '[prospective_memory] action=create_intention status=rejected reason=invalid_trigger_type'
-                  return { success: false, error: :invalid_trigger_type, valid_types: Helpers::Constants::TRIGGER_TYPES }
+                  return { success: false, error: :invalid_trigger_type, valid_types: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::TRIGGER_TYPES }
                 end
 
                 intention = prospective_engine.create_intention(
@@ -140,7 +140,7 @@ module Legion
               private
 
               def prospective_engine
-                @prospective_engine ||= Helpers::ProspectiveEngine.new
+                @prospective_engine ||= Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::ProspectiveEngine.new
               end
             end
           end

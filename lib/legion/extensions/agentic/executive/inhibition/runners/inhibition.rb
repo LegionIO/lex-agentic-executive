@@ -29,7 +29,7 @@ module Legion
 
               def evaluate_impulse(action:, type: :reactive, strength: :moderate, source: nil, context: {}, **)
                 type = type.to_sym
-                unless Helpers::Constants::IMPULSE_TYPES.include?(type)
+                unless Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_TYPES.include?(type)
                   log.warn '[inhibition] action=evaluate_impulse status=rejected reason=unknown_type'
                   return { success: false, error: "unknown impulse type: #{type}" }
                 end
@@ -68,7 +68,7 @@ module Legion
                   reward:        reward,
                   delay:         delay,
                   present_value: present_value.round(4),
-                  discount_rate: Helpers::Constants::DELAY_DISCOUNT_RATE,
+                  discount_rate: Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::DELAY_DISCOUNT_RATE,
                   worth_waiting: worth_waiting
                 }
               end
@@ -82,7 +82,7 @@ module Legion
                   automatic:  automatic,
                   controlled: controlled,
                   conflict:   conflict,
-                  threshold:  Helpers::Constants::STROOP_CONFLICT_THRESHOLD
+                  threshold:  Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::STROOP_CONFLICT_THRESHOLD
                 }
               end
 
@@ -93,7 +93,7 @@ module Legion
                 {
                   willpower:    model.willpower.round(4),
                   status:       model.willpower_status,
-                  threshold:    Helpers::Constants::WILLPOWER_THRESHOLD,
+                  threshold:    Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::WILLPOWER_THRESHOLD,
                   success_rate: model.success_rate.round(4)
                 }
               end
@@ -113,7 +113,7 @@ module Legion
               private
 
               def inhibition_store
-                @inhibition_store ||= Helpers::InhibitionStore.new
+                @inhibition_store ||= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionStore.new
               end
 
               def detect_impulse_triggers(tick_results)

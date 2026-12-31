@@ -14,7 +14,7 @@ module Legion
 
               def register_cognitive_subsystem(name:, subsystem_type: :general,
                                                capacity: nil, **)
-                cap = capacity || Helpers::Constants::DEFAULT_CAPACITY
+                cap = capacity || Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY
                 sub = engine.register_subsystem(name: name, subsystem_type: subsystem_type,
                                                 capacity: cap)
                 log.debug { '[load_balancing] action=register_cognitive_subsystem status=registered' }

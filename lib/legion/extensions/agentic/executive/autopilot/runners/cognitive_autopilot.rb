@@ -100,7 +100,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::AutopilotEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Executive::Autopilot::Helpers::AutopilotEngine.new
               end
             end
           end

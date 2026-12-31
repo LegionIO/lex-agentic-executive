@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module FlexibilityTraining
+          # Creates state for practice tasks and measured switching trials when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def flexibility_engine
+              @flexibility_engine ||= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::FlexibilityEngine.new
+            end
+
+            # Tracks practice tasks and measured switching trials.
             class FlexibilityEngine
               attr_reader :tasks, :trials, :sessions
 
@@ -16,7 +23,7 @@ module Legion
                 @current_session = nil
               end
 
-              def register_task(name:, domain:, difficulty: 0.5)
+              def register_task(name:, domain:, difficulty: 0.5, **)
                 return { error: :max_tasks_reached } if @tasks.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TASKS
                 unless Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::TASK_DOMAINS.include?(domain)
                   return { error: :invalid_domain }
@@ -27,7 +34,7 @@ module Legion
                 task
               end
 
-              def perform_switch(from_task_id:, to_task_id:)
+              def perform_switch(from_task_id:, to_task_id:, **)
                 return { error: :max_trials_reached } if @trials.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TRIALS
 
                 from_task = @tasks[from_task_id]
@@ -70,14 +77,14 @@ module Legion
                 session
               end
 
-              def average_switch_cost(window: 50)
+              def average_switch_cost(window: 50, **)
                 recent = @trials.last(window)
                 return 0.0 if recent.empty?
 
                 (recent.sum(&:switch_cost) / recent.size).round(10)
               end
 
-              def switch_cost_between(from_id:, to_id:)
+              def switch_cost_between(from_id:, to_id:, **)
                 pair_trials = @trials.select { |t| t.from_task_id == from_id && t.to_task_id == to_id }
                 return 0.0 if pair_trials.empty?
 
@@ -101,13 +108,13 @@ module Legion
                 (1.0 - average_switch_cost).round(10)
               end
 
-              def hardest_switches(limit: 5)
+              def hardest_switches(limit: 5, **)
                 pair_averages.sort_by { |_, cost| -cost }.first(limit).map do |pair, cost|
                   { from_task_id: pair[0], to_task_id: pair[1], average_switch_cost: cost.round(10) }
                 end
               end
 
-              def easiest_switches(limit: 5)
+              def easiest_switches(limit: 5, **)
                 pair_averages.sort_by { |_, cost| cost }.first(limit).map do |pair, cost|
                   { from_task_id: pair[0], to_task_id: pair[1], average_switch_cost: cost.round(10) }
                 end
@@ -136,8 +143,6 @@ module Legion
                   report:   training_report
                 }
               end
-
-              private
 
               def compute_switch_cost(from_task, to_task)
                 domain_penalty    = from_task.domain == to_task.domain ? 0.0 : 0.2

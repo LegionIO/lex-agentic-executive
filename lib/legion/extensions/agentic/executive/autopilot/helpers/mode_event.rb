@@ -8,12 +8,13 @@ module Legion
       module Executive
         module Autopilot
           module Helpers
+            # Records a control-mode transition, trigger and resource cost.
             class ModeEvent
               include Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants
 
               attr_reader :id, :from_mode, :to_mode, :trigger, :energy_cost, :created_at
 
-              def initialize(from_mode:, to_mode:, trigger:, energy_cost: 0.0)
+              def initialize(from_mode:, to_mode:, trigger:, energy_cost: 0.0, **)
                 @id          = SecureRandom.uuid
                 @from_mode   = from_mode.to_sym
                 @to_mode     = to_mode.to_sym

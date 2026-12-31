@@ -5,21 +5,32 @@ module Legion
     module Agentic
       module Executive
         module Compass
+          # Creates state for bearings and directional calibration when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def resolve_engine(engine)
+              engine || default_engine
+            end
+
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::Compass::Helpers::CompassEngine.new
+            end
+
+            # Retains lifetime bearings and calibrates directional biases.
             class CompassEngine
               def initialize
                 @bearings = {}
                 @biases   = {}
               end
 
-              def take_bearing(direction:, context:, confidence: nil)
+              def take_bearing(direction:, context:, confidence: nil, **)
                 bearing = Legion::Extensions::Agentic::Executive::Compass::Helpers::Bearing.new(direction: direction, context: context,
                                                                                                 confidence: confidence)
                 @bearings[bearing.id] = bearing
                 bearing
               end
 
-              def register_bias(bias_type:, domain:, declination: nil, strength: nil)
+              def register_bias(bias_type:, domain:, declination: nil, strength: nil, **)
                 raise ArgumentError, 'too many biases' if @biases.size >= Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::MAX_BIASES
 
                 bias = Legion::Extensions::Agentic::Executive::Compass::Helpers::MagneticBias.new(bias_type: bias_type, domain: domain,
@@ -28,7 +39,7 @@ module Legion
                 bias
               end
 
-              def calibrate(bias_id:, amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST)
+              def calibrate(bias_id:, amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST, **)
                 fetch_bias(bias_id).correct!(amount: amount)
               end
 
@@ -50,7 +61,7 @@ module Legion
                 )
               end
 
-              def decay_biases!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY)
+              def decay_biases!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY, **)
                 @biases.each_value { |b| b.decay!(rate: rate) }
                 pruned = @biases.select { |_, b| b.negligible? && b.strength < 0.1 }.keys
                 pruned.each { |id| @biases.delete(id) }
@@ -71,7 +82,7 @@ module Legion
                 result
               end
 
-              def strongest_biases(limit: 5)
+              def strongest_biases(limit: 5, **)
                 @biases.values.sort_by { |b| -b.strength }.first(limit)
               end
 
@@ -95,8 +106,6 @@ module Legion
               def all_biases
                 @biases.values
               end
-
-              private
 
               def fetch_bias(id)
                 @biases.fetch(id) { raise ArgumentError, "bias not found: #{id}" }

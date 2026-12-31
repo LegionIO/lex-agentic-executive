@@ -8,13 +8,14 @@ module Legion
       module Executive
         module Autopilot
           module Helpers
+            # Retains a practiced pattern, familiarity and execution history.
             class Routine
               include Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants
 
               attr_reader :id, :pattern, :domain, :familiarity, :execution_count,
                           :success_count, :failure_count, :created_at, :last_executed_at
 
-              def initialize(pattern:, domain: :routine, familiarity: 0.0)
+              def initialize(pattern:, domain: :routine, familiarity: 0.0, **)
                 @id               = SecureRandom.uuid
                 @pattern          = pattern
                 @domain           = validate_domain(domain)
@@ -26,7 +27,7 @@ module Legion
                 @last_executed_at = nil
               end
 
-              def execute!(success: true)
+              def execute!(success: true, **)
                 @execution_count += 1
                 @last_executed_at = Time.now.utc
                 if success
@@ -79,8 +80,6 @@ module Legion
                   last_executed_at:  @last_executed_at
                 }
               end
-
-              private
 
               def validate_domain(domain)
                 sym = domain.to_sym

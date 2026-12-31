@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Control
           module Helpers
+            # Summarizes the demand for controlled processing.
             class ControlSignal
               include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
@@ -56,7 +57,7 @@ module Legion
                 @effort_level = [@effort_level - Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_DECAY, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_FLOOR].max
               end
 
-              def recover(amount: Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_RECOVERY)
+              def recover(amount: Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_RECOVERY, **)
                 @effort_level = [@effort_level + amount, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_CEILING].min
               end
 

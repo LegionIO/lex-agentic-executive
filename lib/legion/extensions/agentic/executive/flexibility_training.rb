@@ -12,6 +12,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for practice tasks and measured switching trials.
         module FlexibilityTraining
         end
       end

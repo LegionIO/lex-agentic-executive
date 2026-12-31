@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Control
+          # Creates state for prioritized control goals and control demand when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def controller
+              @controller ||= Legion::Extensions::Agentic::Executive::Control::Helpers::Controller.new
+            end
+
+            # Evaluates control demand and updates prioritized control goals.
             class Controller
               include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
@@ -18,7 +25,7 @@ module Legion
                 @history  = []
               end
 
-              def set_goal(description:, domain: :general, priority: 0.5)
+              def set_goal(description:, domain: :general, priority: 0.5, **)
                 return nil if @goals.size >= Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::MAX_GOALS
 
                 @counter += 1
@@ -28,35 +35,35 @@ module Legion
                 goal
               end
 
-              def advance_goal(goal_id:, amount: 0.1)
+              def advance_goal(goal_id:, amount: 0.1, **)
                 goal = @goals[goal_id]
                 return nil unless goal
 
                 goal.advance(amount: amount)
               end
 
-              def suspend_goal(goal_id:)
+              def suspend_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return nil unless goal
 
                 goal.suspend!
               end
 
-              def resume_goal(goal_id:)
+              def resume_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return nil unless goal
 
                 goal.resume!
               end
 
-              def abandon_goal(goal_id:)
+              def abandon_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return nil unless goal
 
                 goal.abandon!
               end
 
-              def evaluate_control_demand(conflict: false, error: false, novelty: false)
+              def evaluate_control_demand(conflict: false, error: false, novelty: false, **)
                 @signal.reset_detections
                 @signal.detect_conflict if conflict
                 @signal.detect_error if error
@@ -113,8 +120,6 @@ module Legion
                   history_size:  @history.size
                 }
               end
-
-              private
 
               def check_goal_conflicts
                 @signal.detect_conflict if goal_conflict?

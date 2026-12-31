@@ -2,14 +2,20 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/cognitive_debt/helpers/constants'
+require 'legion/extensions/agentic/executive/cognitive_debt/helpers/debt_item'
+require 'legion/extensions/agentic/executive/cognitive_debt/helpers/debt_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module CognitiveDebt
           module Runners
+            # Local callable operations for deferred cognitive work and repayment.
             module CognitiveDebt
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers
 
               def create_debt(label:, debt_type:, principal: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEFAULT_PRINCIPAL,
                               domain: 'general', engine: nil, **)
@@ -83,12 +89,6 @@ module Legion
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::DebtEngine.new
-              end
             end
           end
         end

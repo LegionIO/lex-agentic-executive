@@ -11,6 +11,7 @@ module Legion
     module Agentic
       module Executive
         module Planning
+          # Local receiver for plans, steps and replanning.
           class Client
             include Legion::Extensions::Agentic::Executive::Planning::Runners::Planning
 

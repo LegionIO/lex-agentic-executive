@@ -12,7 +12,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Planning::Helpers::PlanSt
     ]
   end
 
-  def create_basic_plan(goal: 'test goal', steps: basic_steps, priority: :medium)
+  def create_basic_plan(goal: 'test goal', steps: basic_steps, priority: :medium, **)
     store.create_plan(goal: goal, steps: steps, priority: priority)
   end
 

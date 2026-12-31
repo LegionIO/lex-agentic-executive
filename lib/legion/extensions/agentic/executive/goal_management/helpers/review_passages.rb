@@ -55,8 +55,6 @@ module Legion
                   end
                 end
 
-                private
-
                 def direct_quote?(evidence, answer)
                   evidence.is_a?(String) && !evidence.empty? && answer.is_a?(String) && answer.include?(evidence)
                 end

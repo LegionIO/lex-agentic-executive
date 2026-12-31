@@ -10,6 +10,7 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Saves and restores goal and bridge records through native Cache.
             class GoalPersistence
               include Legion::Cache::Helper
               include Legion::JSON::Helper
@@ -80,10 +81,18 @@ module Legion
                 goals
               end
 
-              def save_bridge_state(bridge_hash)
+              def save_bridge_state(bridge_hash, &accepted)
                 return false unless cache_connected?
 
-                cache_set(bridge_key, json_dump(bridge_hash))
+                encoded = json_dump(bridge_hash)
+                committed = cache_cas(bridge_key) do
+                  verify_accepted(accepted)
+                  encoded
+                end
+                committed == encoded && (!accepted || accepted.call)
+              rescue Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence::WriteConflict => e
+                handle_exception(e, level: :warn, operation: :save_bridge_state)
+                false
               end
 
               def load_bridge_state
@@ -93,8 +102,6 @@ module Legion
                 state = decode(raw, operation: :load_bridge_state) if raw
                 state.is_a?(Hash) ? state : {}
               end
-
-              private
 
               def goal_key(id) = "#{@namespace}:goal:#{id}"
               def index_key = "#{@namespace}:index"
@@ -150,13 +157,10 @@ module Legion
                 ids.is_a?(Array) ? ids : []
               end
 
-              def decode(raw, operation:)
+              def decode(raw, operation:, **)
                 json_load(raw)
               rescue Legion::JSON::ParseError => e
-                # ParseError retains raw input, including private goal text.
-                error = IOError.new('Invalid cached goal data')
-                error.set_backtrace(caller(0, 1))
-                handle_exception(error, level: :warn, operation: operation, error_class: e.class.name)
+                handle_exception(e, level: :warn, operation: operation)
                 nil
               end
             end

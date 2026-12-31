@@ -11,6 +11,7 @@ module Legion
     module Agentic
       module Executive
         module Inhibition
+          # Local receiver for impulses and inhibitory control.
           class Client
             include Legion::Extensions::Agentic::Executive::Inhibition::Runners::Inhibition
 

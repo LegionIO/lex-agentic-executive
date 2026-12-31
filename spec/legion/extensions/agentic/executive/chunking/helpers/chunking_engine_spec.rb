@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Executive::Chunking::Helpers::ChunkingEngine do
   let(:engine) { described_class.new }
 
-  def add_items(count, domain: :general)
+  def add_items(count, domain: :general, **)
     count.times.map { |i| engine.add_item(content: "item #{i}", domain: domain) }
   end
 

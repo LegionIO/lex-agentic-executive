@@ -5,6 +5,7 @@ module Legion
     module Agentic
       module Executive
         module DissonanceResolution
+          # Local receiver for competing beliefs and resolution strategies.
           class Client
             include Legion::Extensions::Agentic::Executive::DissonanceResolution::Runners::CognitiveDissonanceResolution
 

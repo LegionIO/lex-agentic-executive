@@ -6,12 +6,13 @@ module Legion
       module Executive
         module Compass
           module Helpers
+            # Records a direction and context with mutable confidence.
             class Bearing
               attr_reader :id, :direction, :value_axis, :context,
                           :taken_at
               attr_accessor :confidence
 
-              def initialize(direction:, context:, confidence: nil)
+              def initialize(direction:, context:, confidence: nil, **)
                 validate_direction!(direction)
                 @id         = SecureRandom.uuid
                 @direction  = direction.to_sym
@@ -53,8 +54,6 @@ module Legion
                   taken_at:       @taken_at
                 }
               end
-
-              private
 
               def resolve_axis(dir)
                 Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CARDINAL_DIRECTIONS.fetch(dir) do

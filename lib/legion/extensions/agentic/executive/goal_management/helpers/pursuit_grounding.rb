@@ -68,8 +68,6 @@ module Legion
                 data.merge(quotes: excerpts, reason: report.join("\n"))
               end
 
-              private
-
               def ordinary_checklist?(input)
                 return false unless input[:stage] == 'verify' && input[:approach] == 'checklist'
                 return false unless input[:plan].is_a?(Hash) && input[:artifact].is_a?(Hash) && input[:artifact][:body].is_a?(String)
@@ -84,7 +82,7 @@ module Legion
                   fields.dig(:reason, :maxLength).is_a?(Integer)
               end
 
-              def in_order?(quotes, body, nested: false)
+              def in_order?(quotes, body, nested: false, **)
                 offset = 0
                 quotes.all? do |quote|
                   next false unless quote.valid_encoding?
@@ -156,7 +154,7 @@ module Legion
                 criteria_supported?(plan[:criteria], verdict, words)
               end
 
-              def normalized_words(words:)
+              def normalized_words(words:, **)
                 words.map do |word|
                   canonical(word).unicode_normalize(:nfd).gsub(/\p{Mn}/, '').unicode_normalize(:nfc)
                 end

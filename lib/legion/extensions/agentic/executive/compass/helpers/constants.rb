@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Compass
           module Helpers
+            # Shared vocabulary and numeric values for bearings and directional calibration.
             module Constants
               # Cardinal directions mapped to value axes
               CARDINAL_DIRECTIONS = {

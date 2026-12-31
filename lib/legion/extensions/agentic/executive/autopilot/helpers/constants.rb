@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Autopilot
           module Helpers
+            # Shared vocabulary and numeric values for automatic routines and deliberate control.
             module Constants
               MAX_ROUTINES      = 200
               MAX_EVENTS        = 500

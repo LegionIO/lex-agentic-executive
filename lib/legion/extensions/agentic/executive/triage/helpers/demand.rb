@@ -8,13 +8,14 @@ module Legion
       module Executive
         module Triage
           module Helpers
+            # Tracks the severity, urgency and state of a demand.
             class Demand
               include Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants
 
               attr_reader :id, :description, :domain, :severity, :urgency,
                           :triage_score, :status, :created_at, :triaged_at
 
-              def initialize(description:, domain: :general, severity: :moderate, urgency: :soon)
+              def initialize(description:, domain: :general, severity: :moderate, urgency: :soon, **)
                 @id           = SecureRandom.uuid
                 @description  = description
                 @domain       = domain.to_sym
@@ -81,8 +82,6 @@ module Legion
                   triaged_at:   @triaged_at
                 }
               end
-
-              private
 
               def validate_level(level, valid_levels, default)
                 sym = level.to_sym

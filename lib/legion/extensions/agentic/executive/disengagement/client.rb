@@ -10,6 +10,7 @@ module Legion
     module Agentic
       module Executive
         module Disengagement
+          # Local receiver for goal investment, progress and disengagement.
           class Client
             include Legion::Extensions::Agentic::Executive::Disengagement::Runners::CognitiveDisengagement
 

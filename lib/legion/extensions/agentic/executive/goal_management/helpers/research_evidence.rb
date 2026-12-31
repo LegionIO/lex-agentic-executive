@@ -106,8 +106,6 @@ module Legion
                   left[:source_agent] && left[:source_agent] == right[:source_agent] && left[:family] == right[:family]
                 end
 
-                private
-
                 def valid_source_binding?(row)
                   return true unless row.key?(:primary_sources) || row.key?(:source_spans)
 
@@ -115,7 +113,7 @@ module Legion
                   proof.valid_spans?(sources: row[:primary_sources], spans: row[:source_spans]) && cited?(sources: row[:primary_sources], calls: row[:calls])
                 end
 
-                def attributes(row:, remaining:)
+                def attributes(row:, remaining:, **)
                   return unless row[:content].encoding == Encoding::UTF_8 || row[:content].ascii_only?
 
                   digest = Digest::SHA256.hexdigest(row[:content])
@@ -132,7 +130,7 @@ module Legion
                   evidence
                 end
 
-                def bind_document(tool:, row:, evidence:, requirement:)
+                def bind_document(tool:, row:, evidence:, requirement:, **)
                   evidence.delete(:source_file)
                   return true unless tool == Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
 
@@ -143,7 +141,7 @@ module Legion
                   requirement[:references].empty? || requirement[:references].include?(evidence[:source_label])
                 end
 
-                def observations(tool:, result:, limits:, target:)
+                def observations(tool:, result:, limits:, target:, **)
                   case tool
                   when Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
                     metadata = result[:metadata]
@@ -158,7 +156,7 @@ module Legion
                   end
                 end
 
-                def route_observations(result:, target:)
+                def route_observations(result:, target:, **)
                   rows = result[:workflow_outcomes_1h]
                   return [] unless rows.is_a?(Array) && target.is_a?(Hash)
 
@@ -174,7 +172,7 @@ module Legion
                   end
                 end
 
-                def current_draft?(context:, receipt:)
+                def current_draft?(context:, receipt:, **)
                   return false unless context[:pursuit].is_a?(Hash)
 
                   goals = context[:pursuit][:goals]
@@ -187,7 +185,7 @@ module Legion
                   attempt && attempt[:id] == receipt[:attempt_id]
                 end
 
-                def valid_references?(calls:)
+                def valid_references?(calls:, **)
                   return false unless calls.is_a?(Array) && calls.any?
 
                   calls.all? do |call|
@@ -199,7 +197,7 @@ module Legion
                   end
                 end
 
-                def review_rows(result:, limits:)
+                def review_rows(result:, limits:, **)
                   transcript = result[:transcript]
                   assessments = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview::ASSESSMENTS
                   return [] unless result[:status] == 'completed' && reference?(id: result[:session_id]) &&
@@ -212,11 +210,11 @@ module Legion
                   end
                 end
 
-                def hex?(value:)
+                def hex?(value:, **)
                   value.is_a?(String) && value.ascii_only? && value.match?(/\A[0-9a-f]{64}\z/)
                 end
 
-                def reference?(id:)
+                def reference?(id:, **)
                   return id.positive? if id.is_a?(Integer)
                   return false unless id.is_a?(String) && (id.encoding == Encoding::UTF_8 || id.ascii_only?) && id.valid_encoding?
 

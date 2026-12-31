@@ -2,14 +2,19 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/executive_function/helpers/ef_component'
+require 'legion/extensions/agentic/executive/executive_function/helpers/executive_controller'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module ExecutiveFunction
           module Runners
+            # Local callable operations for executive resources and control operations.
             module ExecutiveFunction
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -89,12 +94,6 @@ module Legion
                 stats = controller.to_h
                 log.debug { "[executive_function] action=executive_function_stats updates=#{stats[:update_count]} inhibitions=#{stats[:inhibition_count]}" }
                 { success: true }.merge(stats)
-              end
-
-              private
-
-              def controller
-                @controller ||= Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController.new
               end
             end
           end

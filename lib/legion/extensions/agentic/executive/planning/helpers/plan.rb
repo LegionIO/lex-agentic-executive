@@ -8,6 +8,7 @@ module Legion
       module Executive
         module Planning
           module Helpers
+            # Tracks a plan's ordered steps, contingencies and current progress.
             class Plan
               attr_reader :id, :goal, :description, :priority, :steps, :contingencies,
                           :parent_plan_id, :created_at, :replan_count
@@ -42,7 +43,7 @@ module Legion
                 @steps.select { |s| %i[completed skipped].include?(s.status) }.map(&:id)
               end
 
-              def advance!(step_id, result: nil)
+              def advance!(step_id, result: nil, **)
                 step = @steps.find { |s| s.id == step_id }
                 return nil unless step
 
@@ -52,7 +53,7 @@ module Legion
                 step
               end
 
-              def fail_step!(step_id, reason: nil)
+              def fail_step!(step_id, reason: nil, **)
                 step = @steps.find { |s| s.id == step_id }
                 return nil unless step
 

@@ -9,8 +9,9 @@ module Legion
       module Executive
         module Volition
           module Helpers
+            # Derives drives and candidate intentions from current cognitive signals.
             module DriveSynthesizer
-              module_function
+              extend self
 
               def synthesize(tick_results: {}, cognitive_state: {}, **)
                 drives = {}
@@ -41,7 +42,7 @@ module Legion
                 weighted.max_by { |_, data| data[:weighted] }&.first
               end
 
-              def generate_intentions(drives, cognitive_state: {})
+              def generate_intentions(drives, cognitive_state: {}, **)
                 intentions = []
 
                 threshold = Legion::Extensions::Agentic::Executive.settings[:volition][:drive_threshold]
@@ -128,7 +129,6 @@ module Legion
 
                 [count.fdiv(scale), 1.0].min
               end
-              private_class_method :normalized_count
 
               def extract_gut_strength(gut)
                 return 0.0 unless gut.fetch(:reliable, true) == true
@@ -179,6 +179,42 @@ module Legion
                 Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
                   drive: :social, domain: :general, goal: 'engage with peer agents', salience: strength
                 )
+              end
+
+              def evaluate_proactive_outreach(tick_results, bond_state)
+                return nil unless bond_state.is_a?(Hash) && bond_state[:partner_bond]
+
+                partner = bond_state[:partner_bond]
+                return nil if partner[:style] == :avoidant
+
+                triggers = collect_proactive_triggers(tick_results, partner)
+                return nil if triggers.empty?
+
+                order = Legion::Extensions::Agentic::Executive.settings[:volition][:priority_order]
+                best = triggers.min_by { |trigger| order[trigger[:priority]] }
+                { type: Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::PROACTIVE_INTENT_TYPE, trigger: best, all_triggers: triggers }
+              end
+
+              def collect_proactive_triggers(tick_results, partner)
+                triggers = []
+
+                threshold = Legion::Extensions::Agentic::Executive.settings[:volition][:insight_threshold]
+                insight = tick_results.dig(:dream_reflection, :insight)
+                triggers << { reason: :insight, content: insight, priority: :low } if insight.is_a?(String) && insight.length > threshold
+
+                triggers << { reason: :check_in, content: nil, priority: :normal } if partner[:absence_exceeds_pattern]
+
+                (partner[:milestones_today] || []).each do |ms|
+                  desc = ms.is_a?(Hash) ? (ms[:description] || ms['description']) : ms.to_s
+                  triggers << { reason: :milestone, content: desc, priority: :low }
+                end
+
+                agenda = tick_results.dig(:agenda_formation, :agenda) || []
+                agenda.select { |a| a[:domain] == :partner }.each do |item|
+                  triggers << { reason: :curiosity, content: item[:question], priority: :low }
+                end
+
+                triggers
               end
             end
           end

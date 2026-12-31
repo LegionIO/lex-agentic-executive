@@ -7,7 +7,14 @@ module Legion
     module Agentic
       module Executive
         module ExecutiveFunction
+          # Creates state for executive resources and control operations when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def controller
+              @controller ||= Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController.new
+            end
+
+            # Applies executive operations while tracking capacity and recovery.
             class ExecutiveController
               EF_COMPONENTS    = %i[inhibition shifting updating].freeze
               COMMON_EF_WEIGHT = 0.4
@@ -30,7 +37,7 @@ module Legion
                 @update_count    = 0
               end
 
-              def inhibit(target:, reason:)
+              def inhibit(target:, reason:, **)
                 comp = @components[:inhibition]
                 return { success: false, reason: :insufficient_capacity } unless can_inhibit?
 
@@ -43,7 +50,7 @@ module Legion
                 { success: true, target: target, remaining_capacity: comp.effective_capacity }
               end
 
-              def shift_task(from:, to:)
+              def shift_task(from:, to:, **)
                 comp = @components[:shifting]
                 return { success: false, reason: :insufficient_capacity } unless can_shift?
 
@@ -60,7 +67,7 @@ module Legion
                   remaining_capacity: comp.effective_capacity }
               end
 
-              def update_wm(slot:, old_value:, new_value:)
+              def update_wm(slot:, old_value:, new_value:, **)
                 limit = Legion::Extensions::Agentic::Executive.settings[:executive_function][:max_update_history]
                 raise ArgumentError, 'executive_function.max_update_history must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
 
@@ -115,8 +122,6 @@ module Legion
                   update_count:      @update_count
                 }
               end
-
-              private
 
               def same_task?(from, to)
                 from.to_s == to.to_s

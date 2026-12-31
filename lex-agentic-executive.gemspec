@@ -34,8 +34,4 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'legion-transport', '>= 1.3.9'
   spec.add_dependency 'lex-agentic-defense', '>= 0.1.13'
   spec.add_dependency 'lex-mesh', '>= 0.4.12'
-
-  spec.add_development_dependency 'rspec', '~> 3.13'
-  spec.add_development_dependency 'rubocop'
-  spec.add_development_dependency 'rubocop-rspec'
 end

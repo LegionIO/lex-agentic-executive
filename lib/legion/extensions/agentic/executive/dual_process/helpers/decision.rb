@@ -8,6 +8,7 @@ module Legion
       module Executive
         module DualProcess
           module Helpers
+            # Records a heuristic or deliberate processing decision and its outcome.
             class Decision
               attr_accessor :outcome
               attr_reader :id, :query, :domain, :system_used, :confidence, :complexity, :heuristic_id, :effort_cost, :processing_time_ms, :created_at

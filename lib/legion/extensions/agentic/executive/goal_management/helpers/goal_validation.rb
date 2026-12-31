@@ -22,9 +22,7 @@ module Legion
                   true
                 end
 
-                private
-
-                def validate_research(policy:)
+                def validate_research(policy:, **)
                   raise ArgumentError, 'goal_management.research.enabled must be boolean' unless policy.is_a?(Hash) && [true, false].include?(policy[:enabled])
 
                   switches!(field: :tools, values: policy[:tools], names: Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.keys)
@@ -39,13 +37,13 @@ module Legion
                   raise ArgumentError, 'goal_management.research.max_turns_per_goal exceeds the 128-event snapshot' if policy[:max_turns_per_goal] > 128
                 end
 
-                def switches!(field:, values:, names:)
+                def switches!(field:, values:, names:, **)
                   return if values.is_a?(Hash) && values.size == names.size && (values.keys - names).empty? && values.values.all? { |v| [true, false].include?(v) }
 
                   raise ArgumentError, "goal_management.research.#{field} must specify boolean grants for supported options"
                 end
 
-                def validate_priorities(values:)
+                def validate_priorities(values:, **)
                   weights = values[:base_priority]
                   unless weights.is_a?(Hash) && weights.size == 4 && (weights.keys - %i[inquiry preparation prevention skill_gap]).empty?
                     raise ArgumentError, 'goal_management.base_priority must name supported goal kinds'
@@ -58,13 +56,13 @@ module Legion
                   end
                 end
 
-                def score!(key:, value:, minimum: 0)
+                def score!(key:, value:, minimum: 0, **)
                   return if (value.is_a?(Float) || value.is_a?(Integer)) && value.finite? && value.between?(minimum, 1)
 
                   raise ArgumentError, "goal_management.#{key} must be a finite number in #{minimum}..1"
                 end
 
-                def validate_limits(values:)
+                def validate_limits(values:, **)
                   # The persisted formats allow eight supporting votes, 64 source IDs
                   # and sixteen goals. Only the operating limits can be changed.
                   limits = {
@@ -82,7 +80,7 @@ module Legion
                   raise ArgumentError, 'goal_management.min_support exceeds max_evidence'
                 end
 
-                def validate_prompt(prompt:)
+                def validate_prompt(prompt:, **)
                   ceilings = Legion::Extensions::Agentic::Executive::PROMPT_CEILINGS
                   raise ArgumentError, 'goal_management.prompt must be a hash of supported limits' unless prompt.is_a?(Hash) && (prompt.keys - ceilings.keys).empty?
 
@@ -95,7 +93,7 @@ module Legion
                   end
                 end
 
-                def validate_words(words:)
+                def validate_words(words:, **)
                   raise ArgumentError, 'goal_management.stop_words must be an array' unless words.is_a?(Array)
 
                   words.each do |word|

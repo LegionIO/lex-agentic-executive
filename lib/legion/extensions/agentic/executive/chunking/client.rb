@@ -7,6 +7,7 @@ module Legion
     module Agentic
       module Executive
         module Chunking
+          # Local receiver for grouping and retrieving related information.
           class Client
             include Legion::Extensions::Agentic::Executive::Chunking::Runners::CognitiveChunking
 

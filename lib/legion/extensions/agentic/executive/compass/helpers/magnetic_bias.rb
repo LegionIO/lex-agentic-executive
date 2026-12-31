@@ -6,11 +6,12 @@ module Legion
       module Executive
         module Compass
           module Helpers
+            # Tracks directional bias, declination and calibration strength.
             class MagneticBias
               attr_reader :id, :bias_type, :domain, :detected_at
               attr_accessor :declination, :strength
 
-              def initialize(bias_type:, domain:, declination: nil, strength: nil)
+              def initialize(bias_type:, domain:, declination: nil, strength: nil, **)
                 validate_bias!(bias_type)
                 @id           = SecureRandom.uuid
                 @bias_type    = bias_type.to_sym
@@ -20,18 +21,18 @@ module Legion
                 @detected_at  = Time.now.utc
               end
 
-              def correct!(amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST)
+              def correct!(amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST, **)
                 @declination = (@declination - amount.abs).clamp(0.0, 1.0).round(10)
                 self
               end
 
-              def intensify!(amount: 0.1)
+              def intensify!(amount: 0.1, **)
                 @strength = (@strength + amount.abs).clamp(0.0, 1.0).round(10)
                 @declination = (@declination + (amount.abs * 0.5)).clamp(0.0, 1.0).round(10)
                 self
               end
 
-              def decay!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY)
+              def decay!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY, **)
                 @strength = (@strength - rate.abs).clamp(0.0, 1.0).round(10)
                 @declination = (@declination - (rate.abs * 0.5)).clamp(0.0, 1.0).round(10)
                 self
@@ -64,8 +65,6 @@ module Legion
                   detected_at:       @detected_at
                 }
               end
-
-              private
 
               def validate_bias!(val)
                 return if Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::BIAS_TYPES.include?(val.to_sym)

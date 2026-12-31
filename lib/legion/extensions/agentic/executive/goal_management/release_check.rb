@@ -103,9 +103,7 @@ module Legion
                 results
               end
 
-              private
-
-              def prediction_document?(document:, focus:)
+              def prediction_document?(document:, focus:, **)
                 return false unless document.is_a?(Hash) && document.size == 4 && (document.keys - %i[v task focus trials]).empty? && document[:v] == 2
                 return false unless FOCI.include?(focus) && document[:focus] == focus && document[:task] == 'release_review'
 
@@ -118,7 +116,7 @@ module Legion
                   prediction_input?(trial.except(:occurrence_ref, :observed_ref))
               end
 
-              def missing_fields(required:, fields:)
+              def missing_fields(required:, fields:, **)
                 (required - fields).sort
               end
 

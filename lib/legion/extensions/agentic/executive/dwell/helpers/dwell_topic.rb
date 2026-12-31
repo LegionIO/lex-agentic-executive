@@ -8,6 +8,7 @@ module Legion
       module Executive
         module Dwell
           module Helpers
+            # Tracks a topic's engagement, dwell time and rumination state.
             class DwellTopic
               include Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants
 
@@ -16,7 +17,7 @@ module Legion
                           :engagement_count, :created_at
 
               def initialize(content:, topic_type: :concept, salience: 0.5,
-                             novelty: 0.5, emotional_intensity: 0.3, complexity: 0.5)
+                             novelty: 0.5, emotional_intensity: 0.3, complexity: 0.5, **)
                 @id                  = SecureRandom.uuid
                 @content             = content
                 @topic_type          = topic_type.to_sym
@@ -41,7 +42,7 @@ module Legion
                 self
               end
 
-              def disengage!(force: 0.0)
+              def disengage!(force: 0.0, **)
                 reduction = (0.1 + force).clamp(0.0, 1.0)
                 @dwell_level = (@dwell_level - reduction).clamp(0.0, 1.0).round(10)
                 self
@@ -100,8 +101,6 @@ module Legion
                   created_at:               @created_at
                 }
               end
-
-              private
 
               def compute_initial_dwell
                 (Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::BASE_DWELL +

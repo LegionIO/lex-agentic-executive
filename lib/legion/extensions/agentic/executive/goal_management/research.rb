@@ -94,7 +94,6 @@ module Legion
                   row[:id] == issue[:id] && row[:assessment] == issue[:assessment]
               end
             end
-            private_class_method :disputed_review?
 
             def self.available_tools(**)
               goals = Legion::Extensions::Agentic::Executive.settings[:goal_management]
@@ -132,7 +131,6 @@ module Legion
               definition = Legion::Extensions::Synapse::Runners::GaiaReport.definition_for(:gaia_reflection)
               definition&.dig(:outputs, :workflow_outcomes_1h)
             end
-            private_class_method :bounded_review?, :workflow_report?
 
             def initialize(grant:, ask:, current:, operation_id:, current_source: nil, inventory: nil, **)
               goals = Legion::Extensions::Agentic::Executive.settings[:goal_management]
@@ -246,9 +244,7 @@ module Legion
               !@stale && live?
             end
 
-            private
-
-            def prepare_inventory(input:, claim:)
+            def prepare_inventory(input:, claim:, **)
               return unless input[:technical_question] || (claim.dig(:step, :subject) && input.dig(:need, :kind) == 'question')
 
               snapshot = @inventory&.call(current: @current, operation_id: @operation_id)
@@ -267,7 +263,7 @@ module Legion
                                   )))
             end
 
-            def catalog_candidates(input:, snapshot:)
+            def catalog_candidates(input:, snapshot:, **)
               unavailable = { complete: false, reasons: ['unavailable'], total_records: 0, positive_matches: 0, selected_count: 0,
                               unexamined_count: 0, operations: [], offers: [], workflows: [] }
               return unavailable unless inventory_identity(snapshot)
@@ -285,7 +281,7 @@ module Legion
                              selected_count: count, unexamined_count: rows.size - examined)
             end
 
-            def rank_catalog(rows:, terms:)
+            def rank_catalog(rows:, terms:, **)
               ranked = []
               examined = 0
               rows.each_with_index do |(key, row), index|
@@ -299,7 +295,7 @@ module Legion
               [ranked, examined]
             end
 
-            def select_catalog(ranked:)
+            def select_catalog(ranked:, **)
               selected = { operations: [], offers: [], workflows: [] }
               ranked.sort_by { |score, index, _key, _row| [-score, index] }.each do |_score, _index, key, row|
                 break unless time_left?
@@ -323,7 +319,7 @@ module Legion
               end
             end
 
-            def session_names(claim:)
+            def session_names(claim:, **)
               names = self.class.available_tools
               plexus = Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW
               if @review && @phase == 'work'
@@ -336,7 +332,7 @@ module Legion
               names
             end
 
-            def open_session(claim:)
+            def open_session(claim:, **)
               @names = session_names(claim: claim)
               return false unless current?
               return stop(status: 'unavailable') if needs_documents? && !@current_source
@@ -354,7 +350,7 @@ module Legion
               true
             end
 
-            def prepare_sources(input:, claim:)
+            def prepare_sources(input:, claim:, **)
               @requirement = input[:need][:evidence_requirement] if input[:need].is_a?(Hash)
               return true unless @requirement && @phase == 'verify'
 
@@ -423,12 +419,12 @@ module Legion
               @review && @phase == 'work' && !@confirmed_review && !needs_documents?
             end
 
-            def admitted?(claim:)
+            def admitted?(claim:, **)
               @policy[:enabled] && @policy[:stages][@phase.to_sym] && @prior.size < @policy[:max_turns_per_goal] &&
                 (@phase == 'work' || self.class.eligible?(claim: claim))
             end
 
-            def gather_turn(input:, round:)
+            def gather_turn(input:, round:, **)
               @turn_started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               return stop(status: 'budget') unless time_left?
               return false unless live?
@@ -488,7 +484,7 @@ module Legion
               end
             end
 
-            def prior_checks(names:)
+            def prior_checks(names:, **)
               earlier = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview.visible(
                 rows: @prior, policy: @policy, tools: names, reference_revision: @reference_revision
               )
@@ -531,7 +527,7 @@ module Legion
               @names & listing[:tools].filter_map { |row| row[:name] if row.is_a?(Hash) }
             end
 
-            def granted?(names:)
+            def granted?(names:, **)
               @stale = @used.any? { |name| !names.include?(name) }
               !@stale
             end
@@ -540,7 +536,7 @@ module Legion
               ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) < @deadline
             end
 
-            def next_request(input:, round:, choices:)
+            def next_request(input:, round:, choices:, **)
               primary = needs_documents?
               fields = {
                 action:   { type: 'string', enum: primary || challenge_due? ? choices : choices + ['done'] },
@@ -567,7 +563,7 @@ module Legion
                 schema: { type: 'object', properties: fields, required: fields.keys.map(&:to_s), additionalProperties: false } }
             end
 
-            def valid_choice?(choice:, choices:)
+            def valid_choice?(choice:, choices:, **)
               return false unless choice.is_a?(Hash) && choice.size == 2 && choice[:question].is_a?(String)
               return choices.include?(choice[:action]) && choice[:question] == @review_question if challenge_due?
               return !needs_documents? && choice[:question].empty? if choice[:action] == 'done'
@@ -575,7 +571,7 @@ module Legion
               choices.include?(choice[:action]) && question?(text: choice[:question])
             end
 
-            def choose(request:, choices:, round:)
+            def choose(request:, choices:, round:, **)
               decision = @ask.call(request: request)
               unless decision.is_a?(Hash) && decision[:success] == true
                 reason = decision[:reason] if decision.is_a?(Hash)
@@ -598,7 +594,7 @@ module Legion
               choice
             end
 
-            def question?(text:)
+            def question?(text:, **)
               return false unless text.is_a?(String) && text.length <= @policy[:question_characters]
 
               Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.text?(
@@ -606,7 +602,7 @@ module Legion
               )
             end
 
-            def query_key(tool:, question:)
+            def query_key(tool:, question:, **)
               if @review && @phase == 'work' && tool == Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW && question == @review_question
                 return Digest::SHA256.hexdigest(question)
               end
@@ -618,13 +614,13 @@ module Legion
               Digest::SHA256.hexdigest(json_dump(key))
             end
 
-            def stop(status:, choice: nil)
+            def stop(status:, choice: nil, **)
               fields = choice ? { tool: choice[:action], question: review_question(choice[:question].strip) } : {}
               record(id: SecureRandom.hex(32), action: status == 'done' ? 'done' : 'stop', status: status, sources: [], **fields)
               false
             end
 
-            def forwarded(to:)
+            def forwarded(to:, **)
               @turns.each { |turn| turn[:provided_to] |= [to] if turn[:action] == 'tool' }
             end
 
@@ -647,7 +643,7 @@ module Legion
               log.debug { "[executive] action=research_turn stage=#{@phase} round=#{@turns.length} status=#{status} duration_ms=#{elapsed}" }
             end
 
-            def collect_evidence(tool:, result:, question:)
+            def collect_evidence(tool:, result:, question:, **)
               rows = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.collect(
                 tool: tool, result: result, limits: @policy, remaining: @remaining, target: @technical_target, requirement: @requirement
               )
@@ -662,11 +658,11 @@ module Legion
               rows
             end
 
-            def review_packet_for(tool:)
+            def review_packet_for(tool:, **)
               @review_packet if tool == Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW && challenge_due?
             end
 
-            def observe(tool:, question:)
+            def observe(tool:, question:, **)
               id = SecureRandom.hex(32)
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               key = query_key(tool: tool, question: question)
@@ -704,7 +700,7 @@ module Legion
               observation.merge(sources: references, peer_positions: positions, peer_support: quoted ? 'quoted' : 'unresolved')
             end
 
-            def collect_documents(rows, result:)
+            def collect_documents(rows, result:, **)
               proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
               selected = rows.select { |row| @query_labels.empty? || @query_labels.include?(row[:source_label]) }
               merged = @documents + selected
@@ -725,7 +721,7 @@ module Legion
               selected.intersection(@documents).map { |row| row.except(:document_id, :revision) }
             end
 
-            def tool_arguments(tool:, question:)
+            def tool_arguments(tool:, question:, **)
               case tool
               when Legion::Extensions::Agentic::Executive::SYNAPSE_REFLECTION then {}
               when Legion::Extensions::Agentic::Executive::APOLLO_QUERY then { query: question, limit: @policy[:max_items] }
@@ -739,7 +735,7 @@ module Legion
               end
             end
 
-            def request_evidence(id:, tool:, question:)
+            def request_evidence(id:, tool:, question:, **)
               params = { name: tool, arguments: tool_arguments(tool: tool, question: question) }
               content = if tool == Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW
                           # Only this local SDK call needs nested inference. Plexus owns
@@ -762,7 +758,7 @@ module Legion
               nil
             end
 
-            def rpc(method:, id:, params:)
+            def rpc(method:, id:, params:, **)
               payload = json_dump({ jsonrpc: '2.0', id: id, method: method, params: params })
               response = @server.handle_json(payload)
               return unless response.is_a?(String)

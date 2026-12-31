@@ -2,19 +2,26 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/inhibition/helpers/constants'
+require 'legion/extensions/agentic/executive/inhibition/helpers/impulse'
+require 'legion/extensions/agentic/executive/inhibition/helpers/inhibition_model'
+require 'legion/extensions/agentic/executive/inhibition/helpers/inhibition_store'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module Inhibition
           module Runners
+            # Local callable operations for impulses and inhibitory control.
             module Inhibition
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Inhibition::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def update_inhibition(tick_results: {}, **)
-                detect_impulse_triggers(tick_results)
+                inhibition_store.detect_impulse_triggers(tick_results)
                 inhibition_store.recover
 
                 summary = inhibition_store.stats
@@ -113,53 +120,6 @@ module Legion
                 stats = inhibition_store.stats
                 log.debug { "[inhibition] action=inhibition_stats impulses=#{stats[:total_impulses]} suppressed=#{stats[:suppressed]}" }
                 stats
-              end
-
-              private
-
-              def inhibition_store
-                @inhibition_store ||= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionStore.new
-              end
-
-              def detect_impulse_triggers(tick_results)
-                detect_emotional_impulse(tick_results)
-                detect_competitive_impulse(tick_results)
-                detect_reactive_impulse(tick_results)
-              end
-
-              def detect_emotional_impulse(tick_results)
-                arousal = tick_results.dig(:emotional_evaluation, :arousal)
-                return unless arousal && arousal > 0.8
-
-                strength = arousal > 0.95 ? :strong : :moderate
-                impulse = inhibition_store.create_impulse(type: :emotional, action: :emotional_reaction, strength: strength)
-                return unless impulse
-
-                result = inhibition_store.evaluate_and_apply(impulse)
-                log.debug { "[inhibition] action=detect_emotional_impulse strategy=#{result[:strategy]}" }
-              end
-
-              def detect_competitive_impulse(tick_results)
-                conflict_severity = tick_results.dig(:conflict, :severity)
-                return unless conflict_severity && conflict_severity >= 3
-
-                strength = conflict_severity >= 4 ? :strong : :moderate
-                impulse = inhibition_store.create_impulse(type: :competitive, action: :conflict_escalation, strength: strength)
-                return unless impulse
-
-                result = inhibition_store.evaluate_and_apply(impulse)
-                log.debug { "[inhibition] action=detect_competitive_impulse strategy=#{result[:strategy]}" }
-              end
-
-              def detect_reactive_impulse(tick_results)
-                error_rate = tick_results.dig(:prediction_engine, :error_rate)
-                return unless error_rate && error_rate > 0.75
-
-                impulse = inhibition_store.create_impulse(type: :reactive, action: :reactive_correction, strength: :mild)
-                return unless impulse
-
-                result = inhibition_store.evaluate_and_apply(impulse)
-                log.debug { "[inhibition] action=detect_reactive_impulse strategy=#{result[:strategy]}" }
               end
             end
           end

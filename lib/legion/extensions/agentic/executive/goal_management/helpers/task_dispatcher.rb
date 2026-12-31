@@ -10,6 +10,7 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Calls eligible existing goal destinations and reports their actual outcomes.
             class TaskDispatcher
               include Legion::Logging::Helper
 
@@ -72,9 +73,7 @@ module Legion
                 { dispatched: true, success: success, task_id: task_id, runner_mapping: target, result: result, goal_id: goal[:id] }
               end
 
-              private
-
-              def missing_measurement(result:)
+              def missing_measurement(result:, **)
                 review = result[:result]
                 return review.fetch(:reason, :insufficient_evidence) if review.is_a?(Hash) && review[:measured] == false
                 return unless result[:status] == 'task.completed'
@@ -82,7 +81,7 @@ module Legion
                 :insufficient_evidence unless review.is_a?(Hash) && (review[:success] == false || review[:measured] == true)
               end
 
-              def unavailable_reason(domain:, target:, args:)
+              def unavailable_reason(domain:, target:, args:, **)
                 # Learning and Mind Growth are optional. The host provides Runner
                 # for the two Mind Growth operations.
                 return if domain == :introspection

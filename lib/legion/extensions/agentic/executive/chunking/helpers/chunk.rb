@@ -6,13 +6,14 @@ module Legion
       module Executive
         module Chunking
           module Helpers
+            # Groups related information items under a shared label.
             class Chunk
               include Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants
 
               attr_reader :id, :label, :item_ids, :sub_chunk_ids, :coherence, :recall_strength,
                           :access_count, :created_at
 
-              def initialize(label:, item_ids: [])
+              def initialize(label:, item_ids: [], **)
                 @id             = ::SecureRandom.uuid
                 @label          = label
                 @item_ids       = item_ids.dup
@@ -23,15 +24,15 @@ module Legion
                 @created_at     = Time.now.utc
               end
 
-              def add_item!(item_id:)
+              def add_item!(item_id:, **)
                 @item_ids << item_id unless @item_ids.include?(item_id)
               end
 
-              def remove_item!(item_id:)
+              def remove_item!(item_id:, **)
                 @item_ids.delete(item_id)
               end
 
-              def add_sub_chunk!(chunk_id:)
+              def add_sub_chunk!(chunk_id:, **)
                 @sub_chunk_ids << chunk_id unless @sub_chunk_ids.include?(chunk_id)
               end
 

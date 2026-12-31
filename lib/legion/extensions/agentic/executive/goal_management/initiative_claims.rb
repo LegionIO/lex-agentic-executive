@@ -84,8 +84,6 @@ module Legion
               receipt
             end
 
-            private
-
             # Scheduled work already has a selected scope. Do not search a
             # second queue or debit a different owner's budget on admission.
             def reserve_operation(operation, now, authorized)

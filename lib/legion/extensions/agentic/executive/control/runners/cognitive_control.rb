@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Control
           module Runners
+            # Local callable operations for prioritized control goals and control demand.
             module CognitiveControl
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Control::Helpers
               include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
@@ -73,12 +75,6 @@ module Legion
                 stats = controller.to_h
                 log.debug { "[control] action=cognitive_control_stats goals=#{stats[:goal_count]} active=#{stats[:active_goals]}" }
                 { success: true }.merge(stats)
-              end
-
-              private
-
-              def controller
-                @controller ||= Legion::Extensions::Agentic::Executive::Control::Helpers::Controller.new
               end
             end
           end

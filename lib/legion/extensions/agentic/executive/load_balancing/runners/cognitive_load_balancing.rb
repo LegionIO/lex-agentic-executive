@@ -8,6 +8,7 @@ module Legion
       module Executive
         module LoadBalancing
           module Runners
+            # Local callable operations for subsystem load and rebalancing.
             module CognitiveLoadBalancing
               include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)

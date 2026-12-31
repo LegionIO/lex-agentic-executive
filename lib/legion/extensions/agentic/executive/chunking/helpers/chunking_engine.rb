@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Chunking
+          # Creates state for grouping and retrieving related information when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def chunking_engine
+              @chunking_engine ||= Legion::Extensions::Agentic::Executive::Chunking::Helpers::ChunkingEngine.new
+            end
+
+            # Builds, activates and retrieves chunks of related information.
             class ChunkingEngine
               include Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants
 
@@ -17,7 +24,7 @@ module Legion
                 @working_memory = []
               end
 
-              def add_item(content:, domain: :general)
+              def add_item(content:, domain: :general, **)
                 if @items.size >= Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::MAX_ITEMS
                   return { success: false, error: :capacity_exceeded }
                 end
@@ -27,7 +34,7 @@ module Legion
                 { success: true, item_id: item.id, item: item.to_h }
               end
 
-              def create_chunk(label:, item_ids:)
+              def create_chunk(label:, item_ids:, **)
                 if @chunks.size >= Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::MAX_CHUNKS
                   return { success: false, error: :capacity_exceeded }
                 end
@@ -43,7 +50,7 @@ module Legion
                 { success: true, chunk_id: chunk.id, chunk: chunk.to_h }
               end
 
-              def merge_chunks(chunk_ids:, label:)
+              def merge_chunks(chunk_ids:, label:, **)
                 if @chunks.size >= Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::MAX_CHUNKS
                   return { success: false, error: :capacity_exceeded }
                 end
@@ -60,7 +67,7 @@ module Legion
                 { success: true, chunk_id: parent.id, chunk: parent.to_h, merged_from: valid_chunk_ids }
               end
 
-              def load_to_working_memory(chunk_id:)
+              def load_to_working_memory(chunk_id:, **)
                 return { success: false, error: :chunk_not_found } unless @chunks.key?(chunk_id)
                 return { success: false, error: :already_loaded } if @working_memory.include?(chunk_id)
                 if @working_memory.size >= Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::WORKING_MEMORY_CAPACITY
@@ -72,7 +79,7 @@ module Legion
                 { success: true, chunk_id: chunk_id, working_memory_size: @working_memory.size }
               end
 
-              def unload_from_working_memory(chunk_id:)
+              def unload_from_working_memory(chunk_id:, **)
                 return { success: false, error: :not_in_working_memory } unless @working_memory.include?(chunk_id)
 
                 @working_memory.delete(chunk_id)
@@ -94,14 +101,14 @@ module Legion
                 { success: true, chunks_decayed: @chunks.size }
               end
 
-              def reinforce_chunk(chunk_id:)
+              def reinforce_chunk(chunk_id:, **)
                 return { success: false, error: :chunk_not_found } unless @chunks.key?(chunk_id)
 
                 @chunks[chunk_id].reinforce!
                 { success: true, chunk_id: chunk_id, chunk: @chunks[chunk_id].to_h }
               end
 
-              def strongest_chunks(limit: 10)
+              def strongest_chunks(limit: 10, **)
                 @chunks.values
                        .sort_by { |c| -c.recall_strength }
                        .first(limit)

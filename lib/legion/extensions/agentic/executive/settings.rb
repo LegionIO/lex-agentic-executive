@@ -6,6 +6,7 @@ require 'legion/extensions/agentic/executive/disengagement/helpers/constants'
 module Legion
   module Extensions
     module Agentic
+      # Registers native defaults for the Executive faculty bundle.
       module Executive
         extend Legion::Settings::Helper
 

@@ -2,14 +2,19 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/load/helpers/constants'
+require 'legion/extensions/agentic/executive/load/helpers/load_model'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module Load
           module Runners
+            # Local callable operations for intrinsic, extraneous and germane cognitive load.
             module CognitiveLoad
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Load::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -86,29 +91,9 @@ module Legion
                 model = load_model
                 history = model.load_history
 
-                stats = compute_history_stats(history)
+                stats = load_model.compute_history_stats(history)
                 log.debug { "[load] action=cognitive_load_stats history_size=#{history.size} avg_ratio=#{stats[:avg_load_ratio]}" }
                 { success: true, history_size: history.size, stats: stats, current_state: model.to_h }
-              end
-
-              private
-
-              def load_model
-                @load_model ||= Legion::Extensions::Agentic::Executive::Load::Helpers::LoadModel.new
-              end
-
-              def compute_history_stats(history)
-                return { avg_load_ratio: 0.0, max_load_ratio: 0.0, min_load_ratio: 0.0, overload_events: 0 } if history.empty?
-
-                ratios = history.map { |s| s[:load_ratio] }
-                overload_events = history.count { |s| s[:load_ratio] >= Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::OVERLOAD_THRESHOLD }
-
-                {
-                  avg_load_ratio:  (ratios.sum / ratios.size).round(4),
-                  max_load_ratio:  ratios.max.round(4),
-                  min_load_ratio:  ratios.min.round(4),
-                  overload_events: overload_events
-                }
               end
             end
           end

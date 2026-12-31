@@ -85,8 +85,6 @@ module Legion
                 { snapshot: snapshot, goals: goals, selected: preferred_goal(active), vetoes: active_vetoes, changed: changed }
               end
 
-              private
-
               # Apply any pending human decisions against their saved revisions
               # before a policy change can move a goal between active and blocked.
               def refresh_priorities!

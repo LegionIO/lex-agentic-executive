@@ -10,11 +10,12 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Packages the local APIs for goal hierarchies and scoped work.
             module Decomposer
               extend Legion::JSON::Helper
               extend Legion::Logging::Helper
 
-              module_function
+              extend self
 
               DOMAIN_TEMPLATES = {
                 safety:     ->(c) { ["diagnose: #{c}", "implement fix for: #{c}", "verify health after: #{c}"] },
@@ -136,14 +137,13 @@ module Legion
                   response[:response] || response['response']
               end
 
-              def completed_text(response:)
+              def completed_text(response:, **)
                 return unless response.tools == [] && response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
                 return unless response.message.is_a?(Hash) && response.message[:role] == :assistant
 
                 content = response.message[:content]
                 content if content.is_a?(String) && content.valid_encoding?
               end
-              private_class_method :completed_text
             end
           end
         end

@@ -8,13 +8,14 @@ module Legion
       module Executive
         module Disengagement
           module Helpers
+            # Tracks goal investment, attainability and disengagement state.
             class Goal
               include Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants
 
               attr_reader :id, :label, :domain, :state, :progress, :investment,
                           :progress_history, :created_at, :last_checked_at, :disengage_reason
 
-              def initialize(label:, domain:)
+              def initialize(label:, domain:, **)
                 @id               = SecureRandom.uuid
                 @label            = label
                 @domain           = domain
@@ -27,7 +28,7 @@ module Legion
                 @disengage_reason = nil
               end
 
-              def check_progress!(new_progress:, effort:)
+              def check_progress!(new_progress:, effort:, **)
                 clamped = new_progress.clamp(0.0, 1.0)
                 delta   = clamped - @progress
                 @progress_history << delta
@@ -70,7 +71,7 @@ module Legion
                 last.sum / last.size.to_f
               end
 
-              def disengage!(reason:)
+              def disengage!(reason:, **)
                 @state            = :disengaged
                 @disengage_reason = reason
               end

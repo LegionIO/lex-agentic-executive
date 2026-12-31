@@ -2,14 +2,21 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/flexibility_training/helpers/constants'
+require 'legion/extensions/agentic/executive/flexibility_training/helpers/training_task'
+require 'legion/extensions/agentic/executive/flexibility_training/helpers/switch_trial'
+require 'legion/extensions/agentic/executive/flexibility_training/helpers/flexibility_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module FlexibilityTraining
           module Runners
+            # Local callable operations for practice tasks and measured switching trials.
             module CognitiveFlexibilityTraining
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -135,12 +142,6 @@ module Legion
                 trials = eng.trials
                 log.debug { "[flexibility_training] action=list_trials count=#{trials.size}" }
                 { success: true, trials: trials.map(&:to_h), count: trials.size }
-              end
-
-              private
-
-              def flexibility_engine
-                @flexibility_engine ||= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::FlexibilityEngine.new
               end
             end
           end

@@ -2,14 +2,21 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/dual_process/helpers/constants'
+require 'legion/extensions/agentic/executive/dual_process/helpers/heuristic'
+require 'legion/extensions/agentic/executive/dual_process/helpers/decision'
+require 'legion/extensions/agentic/executive/dual_process/helpers/dual_process_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module DualProcess
           module Runners
+            # Local callable operations for heuristic and deliberate processing.
             module DualProcess
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::DualProcess::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -78,12 +85,6 @@ module Legion
                 stats = engine.to_h
                 log.debug { "[dual_process] action=dual_process_stats heuristics=#{stats[:heuristic_count]} decisions=#{stats[:decision_count]}" }
                 { success: true, **stats }
-              end
-
-              private
-
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::DualProcessEngine.new
               end
             end
           end

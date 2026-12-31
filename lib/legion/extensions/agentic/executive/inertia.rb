@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for belief strength, inertia and revision.
         module Inertia
         end
       end

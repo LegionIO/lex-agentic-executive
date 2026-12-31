@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module DualProcess
+          # Creates state for heuristic and deliberate processing when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def engine
+              @engine ||= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::DualProcessEngine.new
+            end
+
+            # Selects heuristic or deliberate processing and records its use.
             class DualProcessEngine
               include Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants
 
@@ -15,7 +22,8 @@ module Legion
                 @decisions     = []
               end
 
-              def register_heuristic(pattern:, domain:, response:, confidence: Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE)
+              def register_heuristic(pattern:, domain:, response:,
+                                     confidence: Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE, **)
                 heuristic = Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Heuristic.new(pattern: pattern, domain: domain, response: response,
                                                                                                         confidence: confidence)
                 if @heuristics.size >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_HEURISTICS
@@ -26,7 +34,7 @@ module Legion
                 heuristic
               end
 
-              def route_decision(query:, domain:, complexity:)
+              def route_decision(query:, domain:, complexity:, **)
                 matching = find_matching_heuristic(query, domain)
                 use_system_one = complexity < Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::COMPLEXITY_THRESHOLD &&
                                  matching &&
@@ -41,7 +49,7 @@ module Legion
                 end
               end
 
-              def execute_system_one(query:, domain:)
+              def execute_system_one(query:, domain:, **)
                 matching = find_matching_heuristic(query, domain)
                 start    = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
 
@@ -72,7 +80,7 @@ module Legion
                 { decision_id: decision.id, system: :system_one, response: response, confidence: confidence }
               end
 
-              def execute_system_two(query:, domain:, deliberation: {})
+              def execute_system_two(query:, domain:, deliberation: {}, **)
                 start = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
                 @effort_budget = (@effort_budget - Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::EFFORT_COST).clamp(0.0, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_EFFORT_BUDGET)
 
@@ -94,7 +102,7 @@ module Legion
                 { decision_id: decision.id, system: :system_two, response: response, confidence: confidence }
               end
 
-              def record_outcome(decision_id:, outcome:)
+              def record_outcome(decision_id:, outcome:, **)
                 unless Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DECISION_OUTCOMES.include?(outcome)
                   return { success: false, reason: :invalid_outcome }
                 end
@@ -150,7 +158,7 @@ module Legion
                 }
               end
 
-              def best_heuristics(limit: 5)
+              def best_heuristics(limit: 5, **)
                 @heuristics.values
                            .select(&:reliable?)
                            .sort_by { |h| [-h.success_rate, -h.use_count] }
@@ -168,8 +176,6 @@ module Legion
                   system_stats:    system_stats
                 }
               end
-
-              private
 
               def find_matching_heuristic(query, domain)
                 @heuristics.values

@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Inertia
+          # Creates state for belief strength, inertia and revision when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::Inertia::Helpers::InertiaEngine.new
+            end
+
+            # Tracks belief persistence and responses to revision pressure.
             class InertiaEngine
               include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
@@ -13,14 +20,14 @@ module Legion
                 @beliefs = {}
               end
 
-              def form_belief(content:, domain: :factual, conviction: 0.5)
+              def form_belief(content:, domain: :factual, conviction: 0.5, **)
                 prune_if_needed
                 belief = Legion::Extensions::Agentic::Executive::Inertia::Helpers::Belief.new(content: content, domain: domain, conviction: conviction)
                 @beliefs[belief.id] = belief
                 belief
               end
 
-              def challenge_belief(belief_id:, strength: 0.5)
+              def challenge_belief(belief_id:, strength: 0.5, **)
                 belief = @beliefs[belief_id]
                 return nil unless belief
 
@@ -28,7 +35,7 @@ module Legion
                 { outcome: outcome, belief: belief }
               end
 
-              def reinforce_belief(belief_id:, amount: 0.1)
+              def reinforce_belief(belief_id:, amount: 0.1, **)
                 belief = @beliefs[belief_id]
                 return nil unless belief
 
@@ -43,12 +50,12 @@ module Legion
                 @beliefs.values.select(&:flexible?)
               end
 
-              def beliefs_by_domain(domain:)
+              def beliefs_by_domain(domain:, **)
                 d = domain.to_sym
                 @beliefs.values.select { |b| b.domain == d }
               end
 
-              def most_resistant(limit: 5)
+              def most_resistant(limit: 5, **)
                 @beliefs.values.sort_by { |b| -b.resistance_rate }.first(limit)
               end
 
@@ -93,8 +100,6 @@ module Legion
                   overall_flexibility: overall_flexibility
                 }
               end
-
-              private
 
               def prune_if_needed
                 return if @beliefs.size < Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::MAX_BELIEFS

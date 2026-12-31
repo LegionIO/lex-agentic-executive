@@ -8,6 +8,7 @@ module Legion
       module Executive
         module Planning
           module Helpers
+            # Represents one plan step, its dependencies and execution result.
             class PlanStep
               attr_reader :id, :action, :description, :depends_on, :estimated_effort,
                           :started_at, :completed_at, :result
@@ -42,13 +43,13 @@ module Legion
                 @status == :blocked
               end
 
-              def complete!(result: nil)
+              def complete!(result: nil, **)
                 @status       = :completed
                 @result       = result
                 @completed_at = Time.now.utc
               end
 
-              def fail!(reason: nil)
+              def fail!(reason: nil, **)
                 @status       = :failed
                 @result       = { reason: reason }
                 @completed_at = Time.now.utc

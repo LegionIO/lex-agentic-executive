@@ -1,27 +1,27 @@
 # frozen_string_literal: true
 
+require 'timeout'
+
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine do
   subject(:engine) { described_class.new }
 
-  it 'reports an unavailable cache without retaining the payload or a synthetic driver backtrace' do
-    failure = IOError.new('private caching failure')
-    failure.set_backtrace(['/private/unsafe-origin.rb:1'])
-    failure.instance_variable_set(:@data, 'private-cache-data')
+  it 'reports the original cache failure and backtrace while retaining empty recovery' do
+    failure = IOError.new('synthetic caching failure')
+    failure.set_backtrace(['/synthetic/cache-origin.rb:1'])
+    original_backtrace = failure.backtrace.dup
     persistence = instance_double(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence)
     allow(persistence).to receive(:load_all).and_raise(failure)
     allow(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence).to receive(:new).and_return(persistence)
     expect_any_instance_of(described_class).to receive(:handle_exception) do |_engine, error, level:, operation:, **|
-      expect(error).to be_a(IOError)
-      expect(error.cause).to be_nil
-      expect(error.backtrace).not_to be_empty
-      expect(Marshal.dump(error)).not_to include('private-cache-data', 'unsafe-origin')
+      expect(error).to equal(failure)
+      expect(error.backtrace).to eq(original_backtrace)
       expect(level).to eq(:warn)
       expect(operation).to eq(:rehydrate_from_cache)
     end
     expect(engine.goals).to be_empty
   end
 
-  def add_active_goal(content: 'goal', domain: :general, priority: 0.5)
+  def add_active_goal(content: 'goal', domain: :general, priority: 0.5, **)
     result = engine.add_goal(content: content, domain: domain, priority: priority)
     engine.activate_goal(goal_id: result[:goal][:id])
     result[:goal][:id]
@@ -156,6 +156,33 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   end
 
   describe '#add_goal' do
+    it 'keeps the configured admission limit when unrelated goal construction overlaps' do
+      capacity = Legion::Extensions::Agentic::Executive.settings[:goal_management][:max_goals]
+      (capacity - 1).times { engine.add_goal(content: 'synthetic occupied slot') }
+      entered = Queue.new
+      release = Queue.new
+      goal_class = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal
+      allow(goal_class).to receive(:new).and_wrap_original do |original, **arguments|
+        if arguments[:content] == 'synthetic first candidate'
+          entered << true
+          release.pop
+        end
+        original.call(**arguments)
+      end
+
+      first = Thread.new { engine.add_goal(content: 'synthetic first candidate') }
+      Timeout.timeout(5) { entered.pop }
+      second = Thread.new { engine.add_goal(content: 'synthetic second candidate') }
+      expect(second.join(5)).to equal(second)
+      release << true
+      expect(first.join(5)).to equal(first)
+      expect([first.value, second.value].count { |result| result[:success] }).to eq(1)
+      expect(engine.goals.size).to eq(capacity)
+    ensure
+      release << true if release
+      [first, second].compact.each { |thread| thread.kill unless thread.join(5) }
+    end
+
     it 'adds a root goal' do
       result = engine.add_goal(content: 'root goal')
       expect(result[:success]).to be true

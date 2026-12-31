@@ -11,14 +11,13 @@ module Legion
     module Agentic
       module Executive
         module FlexibilityTraining
+          # Local receiver for practice tasks and measured switching trials.
           class Client
             include Legion::Extensions::Agentic::Executive::FlexibilityTraining::Runners::CognitiveFlexibilityTraining
 
             def initialize(engine: nil, **)
               @flexibility_engine = engine || Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::FlexibilityEngine.new
             end
-
-            private
 
             attr_reader :flexibility_engine
           end

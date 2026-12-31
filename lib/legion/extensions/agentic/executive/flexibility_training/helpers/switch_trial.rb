@@ -8,10 +8,11 @@ module Legion
       module Executive
         module FlexibilityTraining
           module Helpers
+            # Records a practiced task transition and its measured switching cost.
             class SwitchTrial
               attr_reader :id, :from_task_id, :to_task_id, :switch_cost, :accuracy, :created_at
 
-              def initialize(from_task_id:, to_task_id:, switch_cost:, accuracy:)
+              def initialize(from_task_id:, to_task_id:, switch_cost:, accuracy:, **)
                 @id           = SecureRandom.uuid
                 @from_task_id = from_task_id
                 @to_task_id   = to_task_id

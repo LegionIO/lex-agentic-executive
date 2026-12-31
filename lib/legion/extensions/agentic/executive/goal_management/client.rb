@@ -14,6 +14,7 @@ module Legion
     module Agentic
       module Executive
         module GoalManagement
+          # Local receiver for goal hierarchies and scoped work.
           class Client
             include Legion::Extensions::Agentic::Executive::GoalManagement::Runners::GoalManagement
 
@@ -30,8 +31,6 @@ module Legion
               @feedback_listener = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::FeedbackListener.new(engine: @engine)
               start_listener_once
             end
-
-            private
 
             attr_reader :engine
 

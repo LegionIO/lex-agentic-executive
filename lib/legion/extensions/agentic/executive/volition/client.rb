@@ -12,6 +12,7 @@ module Legion
     module Agentic
       module Executive
         module Volition
+          # Local receiver for accepted intentions and their source context.
           class Client
             include Legion::Extensions::Agentic::Executive::Volition::Runners::Volition
 

@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Compass
           module Runners
+            # Local callable operations for bearings and directional calibration.
             module CognitiveCompass
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Compass::Helpers
               extend self
 
               def take_bearing(direction:, context:, confidence: nil, engine: nil, **)
@@ -70,16 +72,6 @@ module Legion
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-
-              private
-
-              def resolve_engine(engine)
-                engine || default_engine
-              end
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::Compass::Helpers::CompassEngine.new
-              end
             end
           end
         end

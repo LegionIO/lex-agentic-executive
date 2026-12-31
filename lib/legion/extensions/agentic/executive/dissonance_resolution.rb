@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for competing beliefs and resolution strategies.
         module DissonanceResolution
         end
       end

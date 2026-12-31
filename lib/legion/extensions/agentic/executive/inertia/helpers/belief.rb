@@ -8,13 +8,14 @@ module Legion
       module Executive
         module Inertia
           module Helpers
+            # Tracks belief strength, inertia and revision.
             class Belief
               include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
               attr_reader :id, :content, :domain, :conviction, :inertia,
                           :challenges_resisted, :challenges_accepted, :created_at
 
-              def initialize(content:, domain: :factual, conviction: 0.5)
+              def initialize(content:, domain: :factual, conviction: 0.5, **)
                 @id                  = SecureRandom.uuid
                 @content             = content
                 @domain              = domain.to_sym
@@ -25,7 +26,7 @@ module Legion
                 @created_at          = Time.now.utc
               end
 
-              def challenge!(strength: 0.5)
+              def challenge!(strength: 0.5, **)
                 effective = (strength * (1.0 - @inertia)).round(10)
                 if effective > @conviction * 0.5
                   @conviction = (@conviction - (effective * 0.3)).clamp(0.0, 1.0).round(10)
@@ -39,7 +40,7 @@ module Legion
                 end
               end
 
-              def reinforce!(amount: 0.1)
+              def reinforce!(amount: 0.1, **)
                 @conviction = (@conviction + amount).clamp(0.0, 1.0).round(10)
                 @inertia = (@inertia + Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::INERTIA_GROWTH_RATE).clamp(0.0, 1.0).round(10)
                 self

@@ -10,14 +10,13 @@ module Legion
     module Agentic
       module Executive
         module Flexibility
+          # Local receiver for task sets and switching costs.
           class Client
             include Legion::Extensions::Agentic::Executive::Flexibility::Runners::CognitiveFlexibility
 
             def initialize(engine: nil, **)
               @engine = engine || Legion::Extensions::Agentic::Executive::Flexibility::Helpers::FlexibilityEngine.new
             end
-
-            private
 
             attr_reader :engine
           end

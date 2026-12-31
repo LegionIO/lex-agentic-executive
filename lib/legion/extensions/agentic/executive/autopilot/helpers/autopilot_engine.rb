@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Autopilot
+          # Creates state for automatic routines and deliberate control when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::Autopilot::Helpers::AutopilotEngine.new
+            end
+
+            # Tracks practiced routines and transitions between automatic and deliberate processing.
             class AutopilotEngine
               include Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants
 
@@ -18,14 +25,14 @@ module Legion
                 @energy       = Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants::DEFAULT_ENERGY
               end
 
-              def register_routine(pattern:, domain: :routine, familiarity: 0.0)
+              def register_routine(pattern:, domain: :routine, familiarity: 0.0, **)
                 prune_routines
                 routine = Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Routine.new(pattern: pattern, domain: domain, familiarity: familiarity)
                 @routines[routine.id] = routine
                 routine
               end
 
-              def execute_routine(routine_id:, success: true)
+              def execute_routine(routine_id:, success: true, **)
                 routine = @routines[routine_id]
                 return nil unless routine
 
@@ -36,7 +43,7 @@ module Legion
                 routine
               end
 
-              def switch_to_deliberate!(trigger: 'manual')
+              def switch_to_deliberate!(trigger: 'manual', **)
                 return nil if @current_mode == :deliberate
 
                 drain_energy!(Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants::OVERRIDE_COST)
@@ -45,7 +52,7 @@ module Legion
                 @current_mode
               end
 
-              def switch_to_autopilot!(trigger: 'manual')
+              def switch_to_autopilot!(trigger: 'manual', **)
                 return nil if @current_mode == :autopilot
 
                 record_event(from: @current_mode, to: :autopilot, trigger: trigger, cost: 0.0)
@@ -53,7 +60,7 @@ module Legion
                 @current_mode
               end
 
-              def rest!(amount: 0.1)
+              def rest!(amount: 0.1, **)
                 @energy = (@energy + amount).clamp(0.0, 1.0).round(10)
                 self
               end
@@ -74,10 +81,10 @@ module Legion
 
               def override_count = @events.values.count(&:override?)
 
-              def most_familiar(limit: 5) = @routines.values.sort_by { |r| -r.familiarity }.first(limit)
-              def least_familiar(limit: 5) = @routines.values.sort_by(&:familiarity).first(limit)
+              def most_familiar(limit: 5, **) = @routines.values.sort_by { |r| -r.familiarity }.first(limit)
+              def least_familiar(limit: 5, **) = @routines.values.sort_by(&:familiarity).first(limit)
 
-              def find_routine(routine_id:)
+              def find_routine(routine_id:, **)
                 @routines[routine_id]
               end
 
@@ -123,8 +130,6 @@ module Legion
                 }
               end
 
-              private
-
               def auto_switch_mode(routine)
                 if routine.autopilot_ready? && @current_mode == :deliberate
                   record_event(from: :deliberate, to: :autopilot, trigger: "routine_familiar:#{routine.pattern}", cost: 0.0)
@@ -137,7 +142,7 @@ module Legion
                 end
               end
 
-              def record_event(from:, to:, trigger:, cost:)
+              def record_event(from:, to:, trigger:, cost:, **)
                 prune_events
                 event = Legion::Extensions::Agentic::Executive::Autopilot::Helpers::ModeEvent.new(from_mode: from, to_mode: to, trigger: trigger, energy_cost: cost)
                 @events[event.id] = event

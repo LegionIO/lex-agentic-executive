@@ -12,6 +12,7 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Packages the local APIs for goal hierarchies and scoped work.
             module PursuitSnapshot
               include Legion::JSON::Helper
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
@@ -36,8 +37,6 @@ module Legion
 
                 valid_goals?(snapshot[:goals], snapshot[:sequence], snapshot[:retired]) && valid_grades?(snapshot)
               end
-
-              private
 
               # All pursuit identities (including seals and replay/retirement
               # hashes) retain the native encoding of their exact owner scope.

@@ -19,6 +19,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for goal hierarchies and scoped work.
         module GoalManagement
           # The caller supplies trusted observations and persists the returned snapshot.
           # This path never starts a cache-backed client, listens for tasks or dispatches work.

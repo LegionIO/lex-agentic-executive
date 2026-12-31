@@ -14,6 +14,48 @@ module Legion
           # All model input is built after admission and discarded on return.
           # The caller supplies local capabilities, never serialized task data.
           class WorkCycle
+            def self.goal_receipt(outcome:, task_id:, **)
+              if outcome.nil? || outcome.empty?
+                return { success: false, status: 'task.skipped', reason: :stale } if tracked?(task_id: task_id)
+
+                return { success: false, status: :stale }
+              end
+
+              stage = outcome.dig(:check, :status) || outcome.dig(:initiative, :status) || outcome.dig(:preparation, :status)
+              advanced = %i[checked prepared planned drafted ready].include?(stage)
+              status = skipped?(stage: stage, outcome: outcome) && tracked?(task_id: task_id) ? 'task.skipped' : stage
+              { success: advanced, status: status }.merge(receipt(outcome))
+            end
+
+            # Only the executing host can supply a tracked task context. Passing
+            # a task ID to a standalone client does not change its public result.
+            def self.tracked?(task_id:, **)
+              return false unless task_id && defined?(Legion::Context.current_task_context)
+
+              task = Legion::Context.current_task_context
+              task && task[:task_id] == task_id && task[:runner_class] == Legion::Extensions::Agentic::Executive::Runners::Goals.name &&
+                task[:function].to_s == 'advance'
+            end
+
+            def self.skipped?(stage:, outcome:, **)
+              return true if stage == :stale
+              return true if stage == :blocked && %i[missing_evidence conflicting_evidence missing_review].include?(outcome.dig(:initiative, :reason))
+              return false unless stage == :deferred
+
+              # A refused reservation has no provider result. Once inference
+              # starts, its failure reason must survive as a real failed attempt.
+              entry = outcome[:initiative] || outcome[:preparation]
+              entry && !entry[:reason]
+            end
+
+            # A host can attach private material to an in-process result.
+            # Only the work disposition belongs in a tracked task or relationship.
+            def self.receipt(outcome)
+              outcome.slice(:preparation, :initiative, :check).transform_values do |entry|
+                entry.slice(:status, :reason, :stage)
+              end
+            end
+
             include Legion::Logging::Helper
             extend Legion::Logging::Helper
 
@@ -95,29 +137,26 @@ module Legion
               infer(request: request, research: research, requirement: requirement, ask: ask)
             end
 
-            def self.research_sources_current?(research:)
+            def self.research_sources_current?(research:, **)
               !research || (research.current_inventory? && research.current_publications?)
             end
-            private_class_method :research_sources_current?
 
-            def self.review_request(request:, claim:, research:, sourced:, challenged:)
+            def self.review_request(request:, claim:, research:, sourced:, challenged:, **)
               prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
               request = prompt.with_sources(request: request, sources: research.verified_sources) if sourced
               request = prompt.with_challenge(request: request, assessment: research.confirmed_review) if challenged
               prompt.independent_check?(claim: claim) ? prompt.with_independent_check(request: request) : request
             end
-            private_class_method :review_request
 
-            def self.research_failure(input:, claim:, research:, requirement:)
+            def self.research_failure(input:, claim:, research:, requirement:, **)
               research.gather(input: input, claim: claim, technical_question: claim[:technical_question], technical_target: claim[:technical_target])
               return { success: false, reason: :stale } unless research.current?
               return research.failure if research.failure
 
               { success: false, reason: :missing_evidence } if requirement && !research.current_sources?(read: true)
             end
-            private_class_method :research_failure
 
-            def self.infer(request:, research:, requirement:, ask:)
+            def self.infer(request:, research:, requirement:, ask:, **)
               log.debug { '[executive] action=inference status=starting' }
               started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
               stage = request.dig(:input, :stage)
@@ -130,11 +169,10 @@ module Legion
 
               check_sources(request: request, response: response, requirement: requirement, research: research, receipts: receipts, supported: supported)
             end
-            private_class_method :infer
 
             # Keep row proofs local to the same authorized exchange. Only the
             # existing response shape and confirmation cross the commit boundary.
-            def self.item_response(request:, ask:, stage:)
+            def self.item_response(request:, ask:, stage:, **)
               grounding = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
               linked = grounding.criterion_request(request: request) if stage == 'verify'
               return linked_response(request: linked, ask: ask) if linked
@@ -155,18 +193,16 @@ module Legion
               data = result[:data].except(:item_reviews) unless support.nil?
               [result.merge(data: data), support]
             end
-            private_class_method :item_response
 
-            def self.linked_response(request:, ask:)
+            def self.linked_response(request:, ask:, **)
               result = ask.call(request: request)
               return [result, false] unless result.is_a?(Hash) && result[:success] == true
 
               grounding = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitGrounding
               [result.merge(data: grounding.review_links(request: request, data: result[:data])), true]
             end
-            private_class_method :linked_response
 
-            def self.check_sources(request:, response:, requirement:, research:, receipts:, supported:)
+            def self.check_sources(request:, response:, requirement:, research:, receipts:, supported:, **)
               return { success: false, reason: :missing_evidence } unless research.current_sources?
 
               input = request.fetch(:input)
@@ -195,9 +231,8 @@ module Legion
               display = prompt.quoted_artifact(artifact: cited[:data], passages: passages, review: input[:confirmed_review])
               display ? response.merge(cited) : { success: false, reason: :invalid_output }
             end
-            private_class_method :check_sources
 
-            def self.render_product(request:, response:)
+            def self.render_product(request:, response:, **)
               input = request.fetch(:input)
               need = input[:need]
               product = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable
@@ -212,9 +247,8 @@ module Legion
               log.warn "[executive] action=prepare_deliverable status=rejected reason=#{reason}"
               { success: false, reason: :invalid_output }
             end
-            private_class_method :render_product
 
-            def self.checked_response(result:, schema:, research:, elapsed_ms:)
+            def self.checked_response(result:, schema:, research:, elapsed_ms:, **)
               if result.is_a?(Hash) && result[:success] == false
                 reason = %i[busy timeout unavailable disabled invalid_output invalid_request].include?(result[:reason]) ? result[:reason] : :provider_error
                 log.warn "[executive] action=inference status=failed reason=#{reason} elapsed_ms=#{elapsed_ms}"
@@ -230,7 +264,6 @@ module Legion
               response[:research] = research.references if research&.references&.any?
               response
             end
-            private_class_method :checked_response
 
             def self.valid_operation?(context:, **)
               return false unless Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.valid?(context: context)
@@ -273,7 +306,7 @@ module Legion
               end
             end
 
-            def self.prepare_context(store:, state:, context:, agenda:, render:)
+            def self.prepare_context(store:, state:, context:, agenda:, render:, **)
               if context[:pending_release_check]
                 claim = state.slice(:owner, :generation).merge(context_key: context.fetch(:key), proposal: context[:pending_release_check])
                 return { release_check: claim }
@@ -283,7 +316,6 @@ module Legion
               item = prepare(agenda: scope, context: context, render: render)
               { status: item ? :prepared : :deferred }
             end
-            private_class_method :prepare_context
 
             def self.prepare(agenda:, context:, render:, **)
               goals = agenda.review.fetch(:goals).select { |goal| goal[:status] == 'active' }
@@ -309,8 +341,6 @@ module Legion
             end
 
             class << self
-              private
-
               def preparation_refusal(state, context, operation)
                 return :no_pending_work unless context && context[:pending]
                 return :operation_replaced unless context.dig(:goal_operation, :id) == operation[:id] && context.dig(:goal_operation, :status) == 'running'
@@ -365,9 +395,7 @@ module Legion
               end
             end
 
-            private
-
-            def research_for(claim:)
+            def research_for(claim:, **)
               return unless @research && @operation && @operation[:kind] == 'initiative'
               return unless claim[:operation_id] && claim[:operation_id] == @operation[:id]
 

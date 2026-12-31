@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for demands, urgency and available capacity.
         module Triage
         end
       end

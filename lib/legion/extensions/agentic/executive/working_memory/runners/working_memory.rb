@@ -8,6 +8,7 @@ module Legion
       module Executive
         module WorkingMemory
           module Runners
+            # Local callable operations for working memory items, rehearsal and retrieval.
             module WorkingMemory
               include Legion::Logging::Helper
 

@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Dwell
+          # Creates state for topic engagement, dwell and rumination when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::Dwell::Helpers::DwellEngine.new
+            end
+
+            # Allocates attention among topics and tracks dwell and rumination.
             class DwellEngine
               include Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants
 
@@ -15,7 +22,7 @@ module Legion
               end
 
               def add_topic(content:, topic_type: :concept, salience: 0.5,
-                            novelty: 0.5, emotional_intensity: 0.3, complexity: 0.5)
+                            novelty: 0.5, emotional_intensity: 0.3, complexity: 0.5, **)
                 prune_if_needed
                 topic = Legion::Extensions::Agentic::Executive::Dwell::Helpers::DwellTopic.new(
                   content: content, topic_type: topic_type, salience: salience,
@@ -25,7 +32,7 @@ module Legion
                 topic
               end
 
-              def focus_on(topic_id:)
+              def focus_on(topic_id:, **)
                 topic = @topics[topic_id]
                 return nil unless topic
 
@@ -34,7 +41,7 @@ module Legion
                 topic
               end
 
-              def disengage(topic_id:, force: 0.0)
+              def disengage(topic_id:, force: 0.0, **)
                 topic = @topics[topic_id]
                 return nil unless topic
 
@@ -64,11 +71,11 @@ module Legion
                 @topics.values.select(&:ruminating?)
               end
 
-              def most_engaging(limit: 5)
+              def most_engaging(limit: 5, **)
                 @topics.values.sort_by { |t| -t.dwell_level }.first(limit)
               end
 
-              def hardest_to_disengage(limit: 5)
+              def hardest_to_disengage(limit: 5, **)
                 @topics.values.sort_by { |t| -t.disengagement_difficulty }.first(limit)
               end
 
@@ -108,8 +115,6 @@ module Legion
                   average_dwell:    average_dwell
                 }
               end
-
-              private
 
               def prune_if_needed
                 return if @topics.size < Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::MAX_TOPICS

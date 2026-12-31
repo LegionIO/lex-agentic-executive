@@ -2,14 +2,20 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/flexibility/helpers/constants'
+require 'legion/extensions/agentic/executive/flexibility/helpers/task_set'
+require 'legion/extensions/agentic/executive/flexibility/helpers/flexibility_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module Flexibility
           module Runners
+            # Local callable operations for task sets and switching costs.
             module CognitiveFlexibility
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Flexibility::Helpers
               extend self
 
               def create_task_set(name:, domain: :general, **)
@@ -69,12 +75,6 @@ module Legion
                 stats = engine.to_h
                 log.debug { "[cognitive_flexibility] action=cognitive_flexibility_stats sets=#{stats[:set_count]} switches=#{stats[:switch_count]}" }
                 { success: true, stats: stats }
-              end
-
-              private
-
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Executive::Flexibility::Helpers::FlexibilityEngine.new
               end
             end
           end

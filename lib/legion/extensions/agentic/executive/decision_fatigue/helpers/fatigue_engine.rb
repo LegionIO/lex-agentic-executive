@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module DecisionFatigue
+          # Creates state for decision costs and fatigue recovery when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def fatigue_engine
+              @fatigue_engine ||= Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::FatigueEngine.new
+            end
+
+            # Accumulates decision fatigue and tracks recovery.
             class FatigueEngine
               attr_reader :willpower, :total_decisions, :session_start
 
@@ -17,7 +24,7 @@ module Legion
                 @next_id         = 1
               end
 
-              def make_decision(label:, decision_type: :routine, complexity: 0.5)
+              def make_decision(label:, decision_type: :routine, complexity: 0.5, **)
                 complexity = complexity.clamp(0.0, 1.0)
                 cost       = complexity * Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::DEPLETION_RATE
                 @willpower = [@willpower - cost, Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::QUALITY_FLOOR].max
@@ -47,7 +54,7 @@ module Legion
                 Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants.quality_label_for(current_quality)
               end
 
-              def rest!(amount: Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::RECOVERY_RATE)
+              def rest!(amount: Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::RECOVERY_RATE, **)
                 @willpower = [@willpower + amount, 1.0].min
               end
 
@@ -68,15 +75,15 @@ module Legion
                 @willpower < 0.3
               end
 
-              def recent_decisions(limit: 10)
+              def recent_decisions(limit: 10, **)
                 @decisions.last(limit)
               end
 
-              def decisions_by_type(decision_type:)
+              def decisions_by_type(decision_type:, **)
                 @decisions.select { |d| d.decision_type == decision_type }
               end
 
-              def quality_trend(window: 10)
+              def quality_trend(window: 10, **)
                 recent = @decisions.last(window)
                 return current_quality if recent.empty?
 

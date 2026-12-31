@@ -5,13 +5,34 @@ module Legion
     module Agentic
       module Executive
         module Load
+          # Creates state for intrinsic, extraneous and germane cognitive load when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def load_model
+              @load_model ||= Legion::Extensions::Agentic::Executive::Load::Helpers::LoadModel.new
+            end
+
+            # Tracks cognitive load, capacity and recent load observations.
             class LoadModel
+              def compute_history_stats(history)
+                return { avg_load_ratio: 0.0, max_load_ratio: 0.0, min_load_ratio: 0.0, overload_events: 0 } if history.empty?
+
+                ratios = history.map { |s| s[:load_ratio] }
+                overload_events = history.count { |s| s[:load_ratio] >= Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::OVERLOAD_THRESHOLD }
+
+                {
+                  avg_load_ratio:  (ratios.sum / ratios.size).round(4),
+                  max_load_ratio:  ratios.max.round(4),
+                  min_load_ratio:  ratios.min.round(4),
+                  overload_events: overload_events
+                }
+              end
+
               include Legion::Extensions::Agentic::Executive::Load::Helpers::Constants
 
               attr_reader :intrinsic, :extraneous, :germane, :capacity, :load_history
 
-              def initialize(capacity: Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_CAPACITY)
+              def initialize(capacity: Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_CAPACITY, **)
                 @intrinsic     = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_INTRINSIC
                 @extraneous    = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_EXTRANEOUS
                 @germane       = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_GERMANE
@@ -30,25 +51,25 @@ module Legion
                 (total_load / @capacity).clamp(0.0, 1.0)
               end
 
-              def add_intrinsic(amount:, source: :unknown)
+              def add_intrinsic(amount:, source: :unknown, **)
                 @intrinsic = ema_update(@intrinsic, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::INTRINSIC_ALPHA)
                 record_snapshot(event: :intrinsic_added, source: source)
                 self
               end
 
-              def add_extraneous(amount:, source: :unknown)
+              def add_extraneous(amount:, source: :unknown, **)
                 @extraneous = ema_update(@extraneous, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::EXTRANEOUS_ALPHA)
                 record_snapshot(event: :extraneous_added, source: source)
                 self
               end
 
-              def add_germane(amount:, source: :unknown)
+              def add_germane(amount:, source: :unknown, **)
                 @germane = ema_update(@germane, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::GERMANE_ALPHA)
                 record_snapshot(event: :germane_added, source: source)
                 self
               end
 
-              def reduce_extraneous(amount:)
+              def reduce_extraneous(amount:, **)
                 @extraneous = (@extraneous - amount.to_f.clamp(0.0, 1.0)).clamp(0.0, 1.0)
                 record_snapshot(event: :extraneous_reduced, source: :explicit)
                 self
@@ -62,7 +83,7 @@ module Legion
                 self
               end
 
-              def adjust_capacity(new_capacity:)
+              def adjust_capacity(new_capacity:, **)
                 @capacity = new_capacity.to_f.clamp(0.1, 2.0)
                 record_snapshot(event: :capacity_adjusted, source: :external)
                 self
@@ -114,8 +135,6 @@ module Legion
                 }
               end
 
-              private
-
               def ema_update(current, new_value, alpha)
                 ((alpha * new_value) + ((1.0 - alpha) * current)).clamp(0.0, 1.0)
               end
@@ -125,7 +144,7 @@ module Legion
                 (current - (delta * Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::LOAD_DECAY)).clamp(0.0, 1.0)
               end
 
-              def record_snapshot(event:, source:)
+              def record_snapshot(event:, source:, **)
                 @load_history << {
                   timestamp:  Time.now.utc,
                   event:      event,

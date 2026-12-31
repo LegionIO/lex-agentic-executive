@@ -12,6 +12,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for prioritized control goals and control demand.
         module Control
           # Sub-module for cognitive control: conflict monitoring and adaptive control signals
         end

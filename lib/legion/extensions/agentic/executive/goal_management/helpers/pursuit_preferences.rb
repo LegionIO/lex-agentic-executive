@@ -41,8 +41,6 @@ module Legion
                 row.is_a?(Hash) && safe?(text: row[:topic], max_bytes: 120) && safe?(text: row[:value], max_bytes: 320)
               end
 
-              private
-
               def prepare_preferences(facts, constraints)
                 raise ArgumentError, 'invalid constraint collection' unless constraints.is_a?(Array) && constraints.size <= 64
 

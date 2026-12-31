@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for subsystem load and rebalancing.
         module LoadBalancing
         end
       end

@@ -13,6 +13,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for grouping and retrieving related information.
         module Chunking
         end
       end

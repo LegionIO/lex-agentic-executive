@@ -6,10 +6,11 @@ module Legion
       module Executive
         module Chunking
           module Helpers
+            # Records information content, domain and activation for chunking.
             class InformationItem
               attr_reader :id, :content, :domain, :chunk_id, :created_at
 
-              def initialize(content:, domain: :general)
+              def initialize(content:, domain: :general, **)
                 @id         = ::SecureRandom.uuid
                 @content    = content
                 @domain     = domain
@@ -22,7 +23,7 @@ module Legion
                 @chunked
               end
 
-              def assign_to_chunk!(chunk_id:)
+              def assign_to_chunk!(chunk_id:, **)
                 @chunked  = true
                 @chunk_id = chunk_id
               end

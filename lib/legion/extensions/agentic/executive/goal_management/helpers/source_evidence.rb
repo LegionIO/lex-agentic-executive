@@ -141,8 +141,6 @@ module Legion
                   end
                 end
 
-                private
-
                 def authored_items(body, sources, spans)
                   lines = body.lines(chomp: true)
                   return unless lines.size == spans.size
@@ -174,7 +172,7 @@ module Legion
                 # Earlier Knowledge versions can place another document behind
                 # the prompt limit or in a shared passage's secondary citations.
                 # Inspect identity fields only. Never expand the evidence budget.
-                def ambiguous_lookup?(result:, sources:)
+                def ambiguous_lookup?(result:, sources:, **)
                   metadata = result[:metadata]
                   return true if metadata.is_a?(Hash) && metadata[:retrieval_error] == 'ambiguous_source_label'
                   return false if sources.empty? || !result[:sources].is_a?(Array)
@@ -204,23 +202,23 @@ module Legion
                     Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text)
                 end
 
-                def match_quote(quote:, documents:, maximum:)
+                def match_quote(quote:, documents:, maximum:, **)
                   return unless quote.is_a?(String) && quote.valid_encoding? && quote.strip == quote && quote.length.between?(8, maximum)
 
                   matches = documents.select { |source| source.fetch(:content).include?(quote) }
                   matches.first if matches.one?
                 end
 
-                def label?(value:, max:)
+                def label?(value:, max:, **)
                   value.is_a?(String) && value.valid_encoding? && value.bytesize.between?(1, max) && value.strip == value &&
                     Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: value, max_bytes: max)
                 end
 
-                def basename?(value:, max: BASENAME_BYTES)
+                def basename?(value:, max: BASENAME_BYTES, **)
                   label?(value: value, max: max) && !%w[. ..].include?(value) && !value.match?(%r{[/\\[:cntrl:]]})
                 end
 
-                def cited_body(text:, documents:, scope:)
+                def cited_body(text:, documents:, scope:, **)
                   markers = documents.map do |row|
                     heading = row[:heading]
                     section = " · #{heading}" if heading && label?(value: heading, max: PHRASE_BYTES)

@@ -7,7 +7,14 @@ module Legion
     module Agentic
       module Executive
         module Disengagement
+          # Creates state for goal investment, progress and disengagement when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def engine
+              @engine ||= Legion::Extensions::Agentic::Executive::Disengagement::Helpers::DisengagementEngine.new
+            end
+
+            # Assesses goal investment and manages deliberate disengagement.
             class DisengagementEngine
               include Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants
 
@@ -15,7 +22,7 @@ module Legion
                 @goals = {}
               end
 
-              def create_goal(label:, domain:)
+              def create_goal(label:, domain:, **)
                 limit = Legion::Extensions::Agentic::Executive.settings[:disengagement][:max_goals]
                 raise ArgumentError, 'disengagement.max_goals must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
 
@@ -28,12 +35,12 @@ module Legion
                 goal
               end
 
-              def check_progress(goal_id:, new_progress:, effort:)
+              def check_progress(goal_id:, new_progress:, effort:, **)
                 goal = fetch_goal!(goal_id)
                 goal.check_progress!(new_progress: new_progress, effort: effort)
               end
 
-              def assess_goal(goal_id:)
+              def assess_goal(goal_id:, **)
                 goal = fetch_goal!(goal_id)
                 {
                   id:                   goal.id,
@@ -50,7 +57,7 @@ module Legion
                 }
               end
 
-              def disengage_goal(goal_id:, reason:)
+              def disengage_goal(goal_id:, reason:, **)
                 unless Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DISENGAGE_REASONS.include?(reason.to_sym)
                   raise ArgumentError,
                         "invalid reason: #{reason.inspect}, must be one of #{Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DISENGAGE_REASONS}"
@@ -73,15 +80,15 @@ module Legion
                 @goals.values.select { |g| g.state == :disengaged }
               end
 
-              def goals_by_domain(domain:)
+              def goals_by_domain(domain:, **)
                 @goals.values.select { |g| g.domain == domain }
               end
 
-              def most_invested(limit: 5)
+              def most_invested(limit: 5, **)
                 @goals.values.sort_by { |g| -g.investment }.first(limit)
               end
 
-              def highest_disengage_score(limit: 5)
+              def highest_disengage_score(limit: 5, **)
                 @goals.values.sort_by { |g| -g.disengagement_score }.first(limit)
               end
 
@@ -100,8 +107,6 @@ module Legion
                   disengaged_goals: disengaged_goals.size
                 }
               end
-
-              private
 
               def fetch_goal!(goal_id)
                 @goals.fetch(goal_id) { raise ArgumentError, "Unknown goal_id: #{goal_id}" }

@@ -3,6 +3,46 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
+  it 'keeps owned implementation methods public while retaining Ruby initialization protocols' do
+    pending = [described_class]
+    seen = {}.compare_by_identity
+    protocols = %i[initialize initialize_copy initialize_dup initialize_clone]
+    until pending.empty?
+      owner = pending.pop
+      next if seen[owner]
+
+      seen[owner] = true
+      expect(owner.private_instance_methods(false) - protocols).to be_empty, owner.name
+      expect(owner.singleton_class.private_instance_methods(false) - protocols).to be_empty, owner.name
+      owner.constants(false).each do |name|
+        nested = owner.const_get(name, false)
+        pending << nested if nested.is_a?(Module) && nested.name&.start_with?("#{described_class.name}::")
+      end
+    end
+  end
+
+  it 'keeps implementation support outside the native discovered operation inventory' do
+    namespaces = [described_class::Runners]
+    described_class.constants(false).each do |name|
+      component = described_class.const_get(name, false)
+      namespaces << component.const_get(:Runners, false) if component.is_a?(Module) && component.const_defined?(:Runners, false)
+    end
+    runners = namespaces.flat_map { |namespace| namespace.constants(false).map { |name| namespace.const_get(name, false) } }
+    expect(runners.size).to eq(24)
+    support = %i[
+      default_engine engine controller fatigue_engine chunking_engine flexibility_engine resolve_engine
+      feedback_listener inhibition_store detect_impulse_triggers detect_emotional_impulse detect_competitive_impulse detect_reactive_impulse
+      load_model compute_history_stats plan_store check_stale_plans advance_ready_steps prospective_engine
+      accepted_sources intention_stack format_intention evaluate_proactive_outreach collect_proactive_triggers
+      goal_receipt tracked? skipped? receipt
+    ]
+    runners.each do |runner|
+      operations = runner.public_instance_methods(false) | runner.methods(false)
+      expect(operations).not_to be_empty
+      expect(operations & support).to be_empty, runner.name
+    end
+  end
+
   it 'preserves historical keyword-as-positional Hash and explicit Hash calls' do
     drives = { curiosity: 0.4, corrective: 0.0 }
     result = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.weighted_drives(**drives)

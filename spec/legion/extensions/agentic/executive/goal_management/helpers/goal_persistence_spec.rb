@@ -43,12 +43,22 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     expect(bridge.new(goal_client: client).bridge_intentions([intention])).to include(bridged: 0, duplicates: 1)
   end
 
-  it 'reports invalid JSON without leaking the stored payload' do
-    persistence.cache_set('test_goals:goal:invalid', 'private-example broken record')
+  it 'reports the original native parse failure while retaining nil recovery' do
+    persistence.cache_set('test_goals:goal:invalid', 'synthetic invalid record')
+    failure = nil
+    original_backtrace = nil
+    allow(persistence).to receive(:json_load).and_wrap_original do |original, raw|
+      original.call(raw)
+    rescue Legion::JSON::ParseError => e
+      failure = e
+      original_backtrace = e.backtrace.dup
+      raise
+    end
     expect(persistence).to receive(:handle_exception) do |error, level:, operation:, **|
       expect(operation).to eq(:load_goal)
       expect(level).to eq(:warn)
-      expect(Marshal.dump(error)).not_to include('private-example')
+      expect(error).to equal(failure)
+      expect(error.backtrace).to eq(original_backtrace)
     end
     expect(persistence.load_goal('invalid')).to be_nil
   end

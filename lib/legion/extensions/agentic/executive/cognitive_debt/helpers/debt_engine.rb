@@ -5,14 +5,21 @@ module Legion
     module Agentic
       module Executive
         module CognitiveDebt
+          # Creates state for deferred cognitive work and repayment when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::DebtEngine.new
+            end
+
+            # Tracks cognitive debts, accumulated costs and repayment choices.
             class DebtEngine
               def initialize
                 @debts = {}
               end
 
               def create_debt(label:, debt_type:, principal: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEFAULT_PRINCIPAL,
-                              domain: 'general')
+                              domain: 'general', **)
                 unless Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEBT_TYPES.include?(debt_type.to_sym)
                   return { created: false, reason: :debt_type_invalid }
                 end
@@ -30,7 +37,7 @@ module Legion
                 { created: true, debt_id: item.id, debt: item.to_h }
               end
 
-              def repay_debt(debt_id:, amount: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::REPAYMENT_RATE)
+              def repay_debt(debt_id:, amount: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::REPAYMENT_RATE, **)
                 item = @debts[debt_id]
                 return { found: false } unless item
                 return { found: true, repaid: false, reason: :already_repaid } if item.repaid?
@@ -54,18 +61,18 @@ module Legion
                 @debts.values.reject(&:repaid?).sum(&:total_cost).round(10)
               end
 
-              def debt_by_type(debt_type:)
+              def debt_by_type(debt_type:, **)
                 type = debt_type.to_sym
                 items = @debts.values.select { |d| d.debt_type == type && !d.repaid? }
                 { debt_type: type, count: items.size, items: items.map(&:to_h) }
               end
 
-              def debt_by_domain(domain:)
+              def debt_by_domain(domain:, **)
                 items = @debts.values.select { |d| d.domain == domain && !d.repaid? }
                 { domain: domain, count: items.size, items: items.map(&:to_h) }
               end
 
-              def most_costly(limit: 10)
+              def most_costly(limit: 10, **)
                 items = @debts.values
                               .reject(&:repaid?)
                               .sort_by { |d| -d.total_cost }
@@ -73,7 +80,7 @@ module Legion
                 { count: items.size, items: items.map(&:to_h) }
               end
 
-              def oldest_debts(limit: 10)
+              def oldest_debts(limit: 10, **)
                 items = @debts.values
                               .reject(&:repaid?)
                               .sort_by(&:created_at)

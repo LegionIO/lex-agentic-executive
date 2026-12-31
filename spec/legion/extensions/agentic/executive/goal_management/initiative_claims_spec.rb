@@ -150,7 +150,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       cycle.perform(claim: claim, ask: ask)
     end
 
-    def submit_marked_draft(mark_work: true)
+    def submit_marked_draft(mark_work: true, **)
       first = start_work.merge(verification: :verify_alternative)
       work.finish_work(claim: first, now: 101, response: answer(first, plan))
       claim = work.reserve_work(now: 102)
@@ -361,7 +361,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       result.fetch(:initiative)
     end
 
-    def stage_provider(actions:)
+    def stage_provider(actions:, **)
       lambda do |request:|
         inputs << request
         stage = request[:input][:stage]
@@ -378,7 +378,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
       end
     end
 
-    def read_review(reference: version)
+    def read_review(reference: version, **)
       partnership(store: store, state: state, context: context).goal_review(goal_id: goal_id, reference_revision: reference)
     end
 
@@ -845,7 +845,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Initiativ
 
     # Reproduce a pre-footer draft using the previous admission rule. Every
     # other stage, including the bound review and persistence, stays in place.
-    def legacy_review(sources: false)
+    def legacy_review(sources: false, **)
       reports = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
       allow(reports).to receive(:reserved_attribution?).and_return(false)
       incorrect = 'Plexus assessment is agreement.'
@@ -2132,7 +2132,7 @@ source_quote: 'Comparar el color al cabo de 25 minutos.' }
       claim
     end
 
-    def submit_verdict(data:)
+    def submit_verdict(data:, **)
       claim = work.reserve_work(now: 104)
       expect(claim[:request][:input]).not_to have_key(:research)
       work.finish_work(claim: claim, now: 105, response: { success: true, data: data })

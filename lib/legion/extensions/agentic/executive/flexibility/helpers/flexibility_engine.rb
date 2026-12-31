@@ -9,7 +9,14 @@ module Legion
     module Agentic
       module Executive
         module Flexibility
+          # Creates state for task sets and switching costs when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def engine
+              @engine ||= Legion::Extensions::Agentic::Executive::Flexibility::Helpers::FlexibilityEngine.new
+            end
+
+            # Maintains task sets, switching costs and flexibility.
             class FlexibilityEngine
               attr_reader :task_sets, :current_set_id, :switch_history, :switch_cost, :flexibility
 
@@ -33,14 +40,14 @@ module Legion
                 ts
               end
 
-              def add_rule(set_id:, type:, condition:, action:)
+              def add_rule(set_id:, type:, condition:, action:, **)
                 ts = @task_sets[set_id]
                 return nil unless ts
 
                 ts.add_rule(type: type, condition: condition, action: action)
               end
 
-              def switch_to(set_id:)
+              def switch_to(set_id:, **)
                 return nil unless @task_sets.key?(set_id)
                 return @task_sets[set_id] if set_id == @current_set_id
 
@@ -92,8 +99,6 @@ module Legion
                 }
               end
 
-              private
-
               def update_flexibility(outcome)
                 target = outcome == :success ? 1.0 : 0.0
                 values = Legion::Extensions::Agentic::Executive.settings[:flexibility]
@@ -101,7 +106,7 @@ module Legion
                 @flexibility = @flexibility.clamp(values[:flexibility_floor], 1.0)
               end
 
-              def record_switch(from:, to:)
+              def record_switch(from:, to:, **)
                 limit = Legion::Extensions::Agentic::Executive.settings[:flexibility][:max_switch_history]
                 raise ArgumentError, 'flexibility.max_switch_history must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
 

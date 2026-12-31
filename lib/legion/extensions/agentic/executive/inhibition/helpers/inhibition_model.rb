@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Inhibition
           module Helpers
+            # Evaluates inhibitory demand and records applied strategies.
             class InhibitionModel
               attr_reader :willpower, :inhibition_log, :suppressed_count, :failed_count, :redirected_count
 
@@ -85,8 +86,6 @@ module Legion
                 automatic_response != controlled_response &&
                   automatic_strength(automatic_response) >= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::STROOP_CONFLICT_THRESHOLD
               end
-
-              private
 
               def select_strategy(impulse)
                 case impulse.type

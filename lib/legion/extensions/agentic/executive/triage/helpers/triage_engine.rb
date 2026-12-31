@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module Triage
+          # Creates state for demands, urgency and available capacity when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def default_engine
+              @default_engine ||= Legion::Extensions::Agentic::Executive::Triage::Helpers::TriageEngine.new
+            end
+
+            # Ranks demands by urgency and allocates the available capacity.
             class TriageEngine
               include Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants
 
@@ -16,7 +23,7 @@ module Legion
                 @capacity = Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_DEFAULT
               end
 
-              def add_demand(description:, domain: :general, severity: :moderate, urgency: :soon)
+              def add_demand(description:, domain: :general, severity: :moderate, urgency: :soon, **)
                 prune_if_needed
                 demand = Legion::Extensions::Agentic::Executive::Triage::Helpers::Demand.new(
                   description: description, domain: domain, severity: severity, urgency: urgency
@@ -27,7 +34,7 @@ module Legion
                 demand
               end
 
-              def process_demand(demand_id:)
+              def process_demand(demand_id:, **)
                 demand = @demands[demand_id]
                 return nil unless demand&.active?
 
@@ -35,7 +42,7 @@ module Legion
                 demand
               end
 
-              def complete_demand(demand_id:)
+              def complete_demand(demand_id:, **)
                 demand = @demands[demand_id]
                 return nil unless demand
 
@@ -44,7 +51,7 @@ module Legion
                 demand
               end
 
-              def defer_demand(demand_id:)
+              def defer_demand(demand_id:, **)
                 demand = @demands[demand_id]
                 return nil unless demand&.active?
 
@@ -53,7 +60,7 @@ module Legion
                 demand
               end
 
-              def drop_demand(demand_id:)
+              def drop_demand(demand_id:, **)
                 demand = @demands[demand_id]
                 return nil unless demand&.active?
 
@@ -72,11 +79,11 @@ module Legion
               def dropped_demands = @demands.values.select { |d| d.status == :dropped }
               def deferred_demands = @demands.values.select { |d| d.status == :deferred }
 
-              def demands_by_severity(severity:)
+              def demands_by_severity(severity:, **)
                 @demands.values.select { |d| d.severity == severity.to_sym }
               end
 
-              def demands_by_domain(domain:)
+              def demands_by_domain(domain:, **)
                 @demands.values.select { |d| d.domain == domain.to_sym }
               end
 
@@ -132,8 +139,6 @@ module Legion
                   overloaded:    overloaded?
                 }
               end
-
-              private
 
               def drain_capacity!(amount)
                 @capacity = (@capacity - amount).clamp(0.0, 1.0).round(10)

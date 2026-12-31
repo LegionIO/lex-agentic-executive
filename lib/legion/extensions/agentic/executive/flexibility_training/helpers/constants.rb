@@ -6,6 +6,7 @@ module Legion
       module Executive
         module FlexibilityTraining
           module Helpers
+            # Shared vocabulary and numeric values for practice tasks and measured switching trials.
             module Constants
               MAX_TASKS    = 100
               MAX_TRIALS   = 1000
@@ -42,7 +43,7 @@ module Legion
                 (..0.2)     => :beginner
               }.freeze
 
-              module_function
+              extend self
 
               def label_for(value, label_map)
                 label_map.each { |range, label| return label if range.cover?(value) }

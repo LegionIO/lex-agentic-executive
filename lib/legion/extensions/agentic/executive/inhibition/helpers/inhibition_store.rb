@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/executive/settings'
 
 module Legion
@@ -7,8 +9,58 @@ module Legion
     module Agentic
       module Executive
         module Inhibition
+          # Creates state for impulses and inhibitory control when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def inhibition_store
+              @inhibition_store ||= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionStore.new
+            end
+
+            # Retains pending impulses and applies the inhibition model to admitted inputs.
             class InhibitionStore
+              include Legion::Logging::Helper
+
+              def detect_impulse_triggers(tick_results)
+                detect_emotional_impulse(tick_results)
+                detect_competitive_impulse(tick_results)
+                detect_reactive_impulse(tick_results)
+              end
+
+              def detect_emotional_impulse(tick_results)
+                arousal = tick_results.dig(:emotional_evaluation, :arousal)
+                return unless arousal && arousal > 0.8
+
+                strength = arousal > 0.95 ? :strong : :moderate
+                impulse = create_impulse(type: :emotional, action: :emotional_reaction, strength: strength)
+                return unless impulse
+
+                result = evaluate_and_apply(impulse)
+                log.debug { "[inhibition] action=detect_emotional_impulse strategy=#{result[:strategy]}" }
+              end
+
+              def detect_competitive_impulse(tick_results)
+                conflict_severity = tick_results.dig(:conflict, :severity)
+                return unless conflict_severity && conflict_severity >= 3
+
+                strength = conflict_severity >= 4 ? :strong : :moderate
+                impulse = create_impulse(type: :competitive, action: :conflict_escalation, strength: strength)
+                return unless impulse
+
+                result = evaluate_and_apply(impulse)
+                log.debug { "[inhibition] action=detect_competitive_impulse strategy=#{result[:strategy]}" }
+              end
+
+              def detect_reactive_impulse(tick_results)
+                error_rate = tick_results.dig(:prediction_engine, :error_rate)
+                return unless error_rate && error_rate > 0.75
+
+                impulse = create_impulse(type: :reactive, action: :reactive_correction, strength: :mild)
+                return unless impulse
+
+                result = evaluate_and_apply(impulse)
+                log.debug { "[inhibition] action=detect_reactive_impulse strategy=#{result[:strategy]}" }
+              end
+
               attr_reader :model, :impulses
 
               def initialize
@@ -18,7 +70,7 @@ module Legion
                 @total_impulses = 0
               end
 
-              def create_impulse(type:, action:, strength:, source: nil, context: {})
+              def create_impulse(type:, action:, strength:, source: nil, context: {}, **)
                 return nil unless Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_TYPES.include?(type.to_sym)
 
                 limit = Legion::Extensions::Agentic::Executive.settings[:inhibition][:max_retained_impulses]
@@ -76,8 +128,6 @@ module Legion
               def recent_log(limit = 20)
                 @model.inhibition_log.last(limit)
               end
-
-              private
 
               def resolve_strength(strength)
                 return strength if strength.is_a?(Float) || strength.is_a?(Integer)

@@ -9,6 +9,7 @@ module Legion
     module Agentic
       module Executive
         module Load
+          # Local receiver for intrinsic, extraneous and germane cognitive load.
           class Client
             include Legion::Extensions::Agentic::Executive::Load::Runners::CognitiveLoad
 

@@ -5,6 +5,7 @@ require 'legion/extensions/agentic/executive/flexibility/actors/tick'
 RSpec.describe Legion::Extensions::Agentic::Executive::Flexibility::Actor::Tick do
   it 'dispatches the scheduled tick on the module discovered by the host' do
     actor = described_class.allocate
+    expect(actor.remote_invocable?).to be(false)
     expect(actor.use_runner?).to be(false)
     expect(actor.runner_class).to eq(Legion::Extensions::Agentic::Executive::Flexibility::Runners::CognitiveFlexibility)
     expect(actor.time).to eq(10)

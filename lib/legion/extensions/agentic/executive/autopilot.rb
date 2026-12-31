@@ -12,6 +12,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for automatic routines and deliberate control.
         module Autopilot
         end
       end

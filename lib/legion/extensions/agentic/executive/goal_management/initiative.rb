@@ -281,8 +281,6 @@ module Legion
               { status: result[:reason], stage: step[:stage], reason: stopped }.compact
             end
 
-            private
-
             def feedback_goal(id)
               goals.find { |entry| entry[:id] == id } || @context[:pursuit].fetch(:graded, []).find { |entry| entry[:id] == id }
             end
@@ -296,7 +294,7 @@ module Legion
               :missing_evidence unless same_batch?(goal, current)
             end
 
-            def finish_feedback(result:, event:, select_next:, basis:)
+            def finish_feedback(result:, event:, select_next:, basis:, **)
               id = event[:goal_id]
               @context[:pending_removals]&.delete(id)
               @context[:suspended_removals]&.delete(id)
@@ -311,7 +309,7 @@ module Legion
 
             # An earlier, untrustworthy presentation can only be replaced
             # under the current review policy and the same active source grant.
-            def retry_basis(goal:, stale_sources:, current_sources:, unsupported_sources:)
+            def retry_basis(goal:, stale_sources:, current_sources:, unsupported_sources:, **)
               return unless goal && goal[:status] == 'ready'
               return :review if unsupported_details?(goal, unsupported_sources)
               return :source if !goal[:review_status] && same_batch?(goal, stale_sources)
@@ -332,7 +330,7 @@ module Legion
             # Earlier references can still support their label-only presentation.
             # A request to show exact wording also needs the identified lookup
             # that supplied these documents to this draft on the current attempt.
-            def current_passages?(goal:, facts:, binding:)
+            def current_passages?(goal:, facts:, binding:, **)
               need = facts.grep(Hash).find { |fact| fact[:id] == goal[:need_id] }
               return true unless need&.dig(:evidence_requirement, :display)
               return false unless binding && binding[:source_spans]
@@ -355,7 +353,7 @@ module Legion
 
             # The host obtains passages through its existing source check. A
             # missing or different excerpt cannot authorize a replacement.
-            def detail_check(goal:, facts:, binding:)
+            def detail_check(goal:, facts:, binding:, **)
               candidates = facts.select { |fact| fact.is_a?(Hash) && fact[:id] == goal[:need_id] }.uniq
               proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
               checklist = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence
@@ -379,7 +377,7 @@ module Legion
               end
             end
 
-            def presentation(goal:, need:, binding:, passages:)
+            def presentation(goal:, need:, binding:, passages:, **)
               if need[:review_requirement]
                 saved = @context.fetch(:pursuit).fetch(:goals).find { |row| row[:id] == goal[:id] }
                 assessment = review_binding(need[:review_requirement], saved&.dig(:research_turns), binding[:calls])
@@ -414,14 +412,14 @@ module Legion
               Array(@context[:goal_research]).to_h { |row| [row[:goal_id], row] }
             end
 
-            def source_binding(goal_id:, bindings: source_bindings)
+            def source_binding(goal_id:, bindings: source_bindings, **)
               saved = bindings[goal_id]
               return { primary_sources: [], source_spans: [] } unless saved && saved[:primary_sources]
 
               json_load(json_dump(saved.slice(:primary_sources, :source_spans)))
             end
 
-            def source_stop(claim:, response:)
+            def source_stop(claim:, response:, **)
               requirement = claim.dig(:request, :input, :need, :evidence_requirement)
               return unless requirement
 
@@ -442,7 +440,7 @@ module Legion
               nil
             end
 
-            def review_stop(claim:, response:)
+            def review_stop(claim:, response:, **)
               requirement = claim.dig(:request, :input, :need, :review_requirement)
               return unless requirement
               return :missing_review if response[:reason] == :missing_review
@@ -466,7 +464,7 @@ module Legion
               )
             end
 
-            def check_verdict(claim:, response:, review_goal:)
+            def check_verdict(claim:, response:, review_goal:, **)
               if response[:success] == true && !authored_excerpts?(claim, response[:data])
                 log.warn '[executive] action=verify_deliverable status=rejected reason=invalid_citation'
                 return { success: false, reason: :invalid_output }
@@ -499,7 +497,7 @@ module Legion
               )
             end
 
-            def check_deliverable(claim:, response:, criteria:)
+            def check_deliverable(claim:, response:, criteria:, **)
               prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
               limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
               unless prompt.valid_deliverable_quotes?(artifact: claim.dig(:request, :input, :artifact), data: response[:data], criteria: criteria, limits: limits)
@@ -534,7 +532,7 @@ module Legion
               plan[:snapshot][:goals].find { |goal| goal[:id] == plan[:next_step][:goal_id] }[:research_turns]
             end
 
-            def retain_research(claim:, outcome:)
+            def retain_research(claim:, outcome:, **)
               turns = claim[:research_turns]
               return unless turns.is_a?(Array) && turns.any?
 
@@ -559,13 +557,13 @@ module Legion
               goal[:research_turns] = json_load(json_dump(records))
             end
 
-            def defer(step:, review_goal:, outcome:, now:)
+            def defer(step:, review_goal:, outcome:, now:, **)
               remember(review(review_goal: review_goal), now: now) if review_goal && step[:stage] == 'verify' && !step[:independent_review]
               log.debug { "[executive] action=finish status=deferred reason=#{outcome}" }
               { status: :deferred, reason: outcome }
             end
 
-            def independent_check(claim:, response:)
+            def independent_check(claim:, response:, **)
               review = response[:data]
               prompt = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
               limits = Legion::Extensions::Agentic::Executive.settings[:goal_management][:prompt]
@@ -676,7 +674,7 @@ module Legion
             end
 
             def review(selection: nil, event: nil, review_goal: nil, stale_goal_id: nil, confirmed_goal_id: nil, reviewed_goal_id: nil,
-                       facts: @knowledge.call[:facts], &)
+                       facts: @knowledge.call[:facts], **, &)
               @planner.review(
                 domain: 'general', facts: facts, snapshot: @context[:pursuit], subjects: current_subjects,
                 constraints: constraints, selection: selection, event: event, review_goal: review_goal, stale_goal_id: stale_goal_id,
@@ -705,7 +703,7 @@ module Legion
               end
             end
 
-            def remember(result, now: Time.now.to_i)
+            def remember(result, now: Time.now.to_i, **)
               @context[:pursuit] = result.fetch(:snapshot) if result[:changed]
               Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchEvidence.reconcile(context: @context)
               prune_withdrawals(result) if @context[:pending_removals]&.any? || @context[:suspended_removals]&.any?

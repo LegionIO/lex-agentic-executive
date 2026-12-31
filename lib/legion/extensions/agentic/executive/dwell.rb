@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for topic engagement, dwell and rumination.
         module Dwell
         end
       end

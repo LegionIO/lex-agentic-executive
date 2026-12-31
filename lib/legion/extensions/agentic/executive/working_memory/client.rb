@@ -5,6 +5,7 @@ module Legion
     module Agentic
       module Executive
         module WorkingMemory
+          # Local receiver for working memory items, rehearsal and retrieval.
           class Client
             include Legion::Extensions::Agentic::Executive::WorkingMemory::Runners::WorkingMemory
 

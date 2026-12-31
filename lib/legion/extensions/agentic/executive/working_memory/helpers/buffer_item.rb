@@ -9,6 +9,7 @@ module Legion
       module Executive
         module WorkingMemory
           module Helpers
+            # Represents one working memory item and its activation state.
             class BufferItem
               attr_reader :id, :content, :buffer_type, :priority, :tags, :created_at
               attr_accessor :activation, :rehearsal_count, :age_ticks

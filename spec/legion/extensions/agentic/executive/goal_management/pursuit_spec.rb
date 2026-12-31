@@ -150,7 +150,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
   describe 'goal settings' do
     include_context 'with Executive goal settings'
 
-    def selection_wait(records:, snapshot:, held: [])
+    def selection_wait(records:, snapshot:, held: [], **)
       context = { key: 'global', preferences: [], pursuit: snapshot, pending_removals: held }
       saved = restart(value: context)
       initiative = Legion::Extensions::Agentic::Executive::GoalManagement::Initiative.new(
@@ -1273,7 +1273,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     let(:subject) { { kind: 'wonder', wonder_id: '11111111-1111-4111-8111-111111111111', domain: 'release', source_trace_ids: ['trace-one'] } }
     let(:subjects) { [{ subject: subject, question: 'Which release fields differ?', priority: 0.7 }] }
 
-    def choose_question(subjects: self.subjects)
+    def choose_question(subjects: self.subjects, **)
       proposal = run_review(subjects: subjects)[:needs].first
       selection = proposal.slice(:scope, :domain, :focus, :evidence_ids, :subject).merge(
         status: 'chosen', need_id: proposal[:id], approach: proposal[:options].first

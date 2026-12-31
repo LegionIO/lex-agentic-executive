@@ -2,20 +2,27 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/planning/helpers/constants'
+require 'legion/extensions/agentic/executive/planning/helpers/plan_step'
+require 'legion/extensions/agentic/executive/planning/helpers/plan'
+require 'legion/extensions/agentic/executive/planning/helpers/plan_store'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module Planning
           module Runners
+            # Local callable operations for plans, steps and replanning.
             module Planning
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Planning::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def update_planning(tick_results: {}, **)
-                check_stale_plans
-                advance_ready_steps(tick_results)
+                plan_store.check_stale_plans
+                plan_store.advance_ready_steps(tick_results)
 
                 active = plan_store.active_plans
                 log.debug { "[planning] action=update_planning active=#{active.size}" } if active.any?
@@ -92,33 +99,6 @@ module Legion
                 stats = plan_store.stats
                 log.debug { "[planning] action=planning_stats active=#{stats[:active_plan_count]} archived=#{stats[:archived_plan_count]}" }
                 stats
-              end
-
-              private
-
-              def plan_store
-                @plan_store ||= Legion::Extensions::Agentic::Executive::Planning::Helpers::PlanStore.new
-              end
-
-              def check_stale_plans
-                stale = plan_store.active_plans.count(&:stale?)
-                log.warn "[planning] action=check_stale_plans stale=#{stale}" if stale.positive?
-              end
-
-              def advance_ready_steps(tick_results)
-                completed_actions = tick_results.dig(:action_selection, :completed_actions)
-                return unless completed_actions.is_a?(Array)
-
-                plan_store.active_plans.each do |plan|
-                  ready_ids = plan.completed_step_ids
-                  plan.steps.each do |step|
-                    next unless step.status == :pending && step.ready?(ready_ids)
-                    next unless completed_actions.any? { |a| a[:action] == step.action }
-
-                    result = completed_actions.find { |a| a[:action] == step.action }
-                    plan_store.advance_step(plan_id: plan.id, step_id: step.id, result: result)
-                  end
-                end
               end
             end
           end

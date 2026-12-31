@@ -6,11 +6,12 @@ module Legion
       module Executive
         module DecisionFatigue
           module Helpers
+            # Records a decision and the resources it consumes.
             class DecisionRecord
               attr_reader :id, :label, :decision_type, :complexity,
                           :quality_at_time, :willpower_cost, :created_at
 
-              def initialize(id:, label:, decision_type:, complexity:, quality_at_time:, willpower_cost:)
+              def initialize(id:, label:, decision_type:, complexity:, quality_at_time:, willpower_cost:, **)
                 @id              = id
                 @label           = label
                 @decision_type   = decision_type

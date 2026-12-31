@@ -6,6 +6,7 @@ module Legion
       module Executive
         module ExecutiveFunction
           module Helpers
+            # Tracks activation and available capacity for an executive resource.
             class EfComponent
               DEFAULT_CAPACITY = 0.7
               CAPACITY_FLOOR   = 0.1
@@ -14,14 +15,14 @@ module Legion
 
               attr_reader :name, :capacity, :fatigue, :recent_uses
 
-              def initialize(name:, capacity: DEFAULT_CAPACITY)
+              def initialize(name:, capacity: DEFAULT_CAPACITY, **)
                 @name        = name
                 @capacity    = capacity.clamp(CAPACITY_FLOOR, CAPACITY_CEILING)
                 @fatigue     = 0.0
                 @recent_uses = []
               end
 
-              def use(cost:)
+              def use(cost:, **)
                 @fatigue = [@fatigue + cost, capacity].min
                 @recent_uses << { used_at: Time.now.utc, cost: cost }
                 @recent_uses = @recent_uses.last(50)

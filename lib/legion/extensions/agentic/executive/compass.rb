@@ -14,6 +14,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for bearings and directional calibration.
         module Compass
         end
       end

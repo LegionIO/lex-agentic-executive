@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.33] - 2026-12-31
+
+### Fixed
+- Preserve original native cache exceptions and backtraces at the normal warning boundary while retaining nil/empty recovery; remove fabricated replacement errors and provide useful goal lifecycle diagnostics without logging raw goal buffers.
+- Keep both existing periodic actors explicitly local under the native actor policy, preserving their schedules and direct runner behavior.
+- Move runner implementation support onto public faculty Helpers and existing state owners without expanding the registered operation inventory.
+- Accept trailing metadata on actual keyword interfaces while retaining positional/default-Hash calls and existing Volition/Planning result contracts.
+- Coordinate GoalBridge creation per legacy intention key outside application locks, preserve duplicate/failure/recursive behavior, and guard completed cache snapshots against stale writes.
+- Recheck the existing goal admission limit at commit so concurrent construction cannot overfill it.
+- Enable the previously disabled lint checks with an explicit narrow command-name policy, document native owners, and keep development tools in the Gemfile.
+
 ## [0.2.32] - 2026-12-31
 
 ### Fixed

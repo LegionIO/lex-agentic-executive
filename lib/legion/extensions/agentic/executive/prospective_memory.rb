@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for future intentions and their triggers.
         module ProspectiveMemory
         end
       end

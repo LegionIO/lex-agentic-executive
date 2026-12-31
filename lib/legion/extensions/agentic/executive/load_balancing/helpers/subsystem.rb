@@ -8,13 +8,15 @@ module Legion
       module Executive
         module LoadBalancing
           module Helpers
+            # Tracks one cognitive subsystem's capacity and utilization.
             class Subsystem
               include Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants
 
               attr_reader :id, :name, :subsystem_type, :capacity, :current_load,
                           :tasks_processed, :tasks_shed, :created_at
 
-              def initialize(name:, subsystem_type: :general, capacity: Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY)
+              def initialize(name:, subsystem_type: :general, capacity: Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY,
+                             **)
                 @id              = SecureRandom.uuid
                 @name            = name
                 @subsystem_type  = subsystem_type.to_sym
@@ -57,13 +59,13 @@ module Legion
                 match ? match.last : :failing
               end
 
-              def add_load!(amount:)
+              def add_load!(amount:, **)
                 @current_load = (@current_load + amount.to_f).clamp(0.0, @capacity * 1.5).round(10)
                 @tasks_processed += 1
                 self
               end
 
-              def shed_load!(amount:)
+              def shed_load!(amount:, **)
                 removed = [amount.to_f, @current_load].min
                 @current_load = (@current_load - removed).clamp(0.0, @capacity * 1.5).round(10)
                 @tasks_shed += 1

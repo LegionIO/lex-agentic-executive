@@ -9,7 +9,12 @@ module Legion
       module Executive
         module ExecutiveFunction
           module Actor
+            # Collects local executive statistics on the configured interval.
             class Recovery < Legion::Extensions::Actors::Every
+              def remote_invocable?
+                false
+              end
+
               def runner_class
                 Legion::Extensions::Agentic::Executive::ExecutiveFunction::Runners::ExecutiveFunction
               end

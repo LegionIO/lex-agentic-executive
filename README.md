@@ -45,9 +45,26 @@ and recheck once after a proven conflict. Failed or superseded persistence retur
 false. Goal records and their index remain separate writes, so a failed index
 write does not imply that its goal record was rolled back. Malformed index bytes
 remain intact and use the existing safe recovery warning outside atomic callbacks.
-The existing exception-origin/privacy standards conflict and Compass retention
-policy remain unresolved release holds. Cache 1.4.10 is resolved from RubyGems
-through the normal Gemfile and CI, without a Cache source substitution.
+Cache recovery passes the original exception and backtrace to native warning
+handling while preserving the existing nil/empty recovery results. Cache 1.4.10
+is resolved from RubyGems through the normal Gemfile and CI, without a Cache
+source substitution.
+
+GoalBridge reserves creation per legacy intention key within its existing owner.
+Unrelated intentions may proceed concurrently; duplicate, failed-creation retry
+and recursive-call behavior remain explicit. Goal creation and synchronous cache
+writes run outside the application mutex. Only completed mappings enter the cache,
+and a newer accepted mapping prevents an older snapshot from overwriting it.
+
+Runners retain their registered operation inventory, with implementation support
+on public faculty Helpers and existing domain owners. Both periodic actors remain
+local with their original schedules. Declared keyword interfaces accept trailing
+metadata; historical positional/default-Hash calls and the existing Volition and
+Planning result formats remain compatible.
+
+Compass retains every bearing and its lifetime views. Previously returned bearings
+retain mutable confidence, which still participates in subsequent weighted results.
+No new retention cap or silent eviction is applied to that domain state.
 
 Local faculty retention uses native settings under `extensions.agentic.executive`.
 `disengagement.max_goals` defaults to the existing 100-goal capacity: admission

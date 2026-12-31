@@ -7,7 +7,14 @@ module Legion
     module Agentic
       module Executive
         module GoalManagement
+          # Creates state for goal hierarchies and scoped work when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def feedback_listener
+              @feedback_listener ||= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::FeedbackListener.new(engine: engine)
+            end
+
+            # Connects local task outcome events to their matching goals.
             class FeedbackListener
               include Legion::Logging::Helper
 

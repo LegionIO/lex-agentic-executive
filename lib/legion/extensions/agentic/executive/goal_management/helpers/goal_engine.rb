@@ -10,7 +10,14 @@ module Legion
     module Agentic
       module Executive
         module GoalManagement
+          # Creates state for goal hierarchies and scoped work when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def engine
+              @engine ||= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
+            end
+
+            # Stores a goal hierarchy and applies task outcomes to accepted goals.
             class GoalEngine
               include Legion::Logging::Helper
 
@@ -47,21 +54,28 @@ module Legion
 
                 goal = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.new(content: content, parent_id: parent_id, domain: domain,
                                                                                                  priority: priority, deadline: deadline)
-                @mutex.synchronize do
+                admitted = @mutex.synchronize do
+                  next false if @goals.size >= limits[:max_goals]
+
                   @goals[goal.id] = goal
                   if parent_id
                     @goals[parent_id].add_sub_goal(goal.id)
                   else
                     @root_goal_ids << goal.id
                   end
+                  true
+                end
+                unless admitted
+                  log.debug { '[goal_management] action=add_goal status=refused reason=goal_limit' }
+                  return { success: false, error: 'goal limit reached' }
                 end
 
                 persist_goal(goal)
-                log.debug { "[goal_management] action=add_goal count=#{@goals.size}" }
+                log.info "[goal_management] action=add_goal goal_id=#{goal.id} count=#{@goals.size}"
                 { success: true, goal: goal.to_h }
               end
 
-              def decompose(goal_id:, sub_goals:)
+              def decompose(goal_id:, sub_goals:, **)
                 parent = @goals[goal_id]
                 unless parent
                   log.warn '[goal_management] action=decompose status=rejected reason=missing_parent'
@@ -83,57 +97,62 @@ module Legion
                 { success: true, parent_id: goal_id, created: created, failures: failures.size }
               end
 
-              def activate_goal(goal_id:)
+              def activate_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
                 activated = @mutex.synchronize { goal.activate! }
                 persist_goal(goal) if activated
+                log.info "[goal_management] action=activate goal_id=#{goal.id} status=#{goal.status}" if activated
                 log.debug { "[goal_management] action=activate success=#{activated}" }
                 { success: activated, goal_id: goal_id, status: goal.status }
               end
 
-              def complete_goal(goal_id:)
+              def complete_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
                 completed = @mutex.synchronize { goal.complete! }
                 persist_goal(goal) if completed
+                log.info "[goal_management] action=complete goal_id=#{goal.id} status=#{goal.status}" if completed
                 log.debug { "[goal_management] action=complete success=#{completed}" }
                 { success: completed, goal_id: goal_id, status: goal.status }
               end
 
-              def abandon_goal(goal_id:)
+              def abandon_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
                 abandoned = @mutex.synchronize { goal.abandon! }
                 persist_goal(goal) if abandoned
+                log.info "[goal_management] action=abandon goal_id=#{goal.id} status=#{goal.status}" if abandoned
                 log.debug { "[goal_management] action=abandon success=#{abandoned}" }
                 { success: abandoned, goal_id: goal_id, status: goal.status }
               end
 
-              def block_goal(goal_id:)
+              def block_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
                 blocked = @mutex.synchronize { goal.block! }
                 persist_goal(goal) if blocked
+                log.warn "[goal_management] action=block goal_id=#{goal.id} status=#{goal.status}" if blocked
                 log.debug { "[goal_management] action=block success=#{blocked}" }
                 { success: blocked, goal_id: goal_id, status: goal.status }
               end
 
-              def unblock_goal(goal_id:)
+              def unblock_goal(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
                 unblocked = @mutex.synchronize { goal.unblock! }
                 persist_goal(goal) if unblocked
+                log.info "[goal_management] action=unblock goal_id=#{goal.id} status=#{goal.status}" if unblocked
                 log.debug { "[goal_management] action=unblock success=#{unblocked}" }
                 { success: unblocked, goal_id: goal_id, status: goal.status }
               end
 
-              def advance_progress(goal_id:, amount:)
+              def advance_progress(goal_id:, amount:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
@@ -148,7 +167,7 @@ module Legion
                 { success: true, goal_id: goal_id, progress: goal.progress }
               end
 
-              def detect_conflicts(goal_id:)
+              def detect_conflicts(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
@@ -185,7 +204,7 @@ module Legion
                 @goals.values.select(&:completed?)
               end
 
-              def goal_tree(goal_id:)
+              def goal_tree(goal_id:, **)
                 goal = @goals[goal_id]
                 return { success: false, error: "goal #{goal_id} not found" } unless goal
 
@@ -304,8 +323,6 @@ module Legion
                 }
               end
 
-              private
-
               def task_id?(value)
                 (value.is_a?(String) && !value.strip.empty?) || (value.is_a?(Integer) && value.positive?)
               end
@@ -386,13 +403,7 @@ module Legion
                 end
                 log.info "[goal_engine] rehydrated #{cached.size} goals from cache"
               rescue IOError, SystemCallError => e
-                failure = IOError.new('Unable to restore cached goals')
-                frames = caller_locations(0, 32).filter_map do |location|
-                  source = location.absolute_path&.match(%r{/lib/(legion/extensions/[a-z0-9_/-]+\.rb)\z})
-                  "#{source[1]}:#{location.lineno}" if source
-                end
-                failure.set_backtrace(frames)
-                handle_exception(failure, level: :warn, operation: :rehydrate_from_cache, error_class: e.class.name)
+                handle_exception(e, level: :warn, operation: :rehydrate_from_cache)
               end
 
               def depth_of(goal_id, current_depth = 0)

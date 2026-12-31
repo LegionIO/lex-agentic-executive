@@ -4,7 +4,7 @@ AllCops:
   SuggestExtensions: false
 
 Gemspec/DevelopmentDependencies:
-  Enabled: false
+  Enabled: true
 
 Layout/LineLength:
   Max: 165
@@ -43,7 +43,7 @@ Metrics/ParameterLists:
   Max: 8
 
 Style/Documentation:
-  Enabled: false
+  Enabled: true
 
 Style/SymbolArray:
   Enabled: true
@@ -53,7 +53,31 @@ Style/FrozenStringLiteralComment:
   EnforcedStyle: always
 
 Naming/FileName:
-  Enabled: false
+  Enabled: true
 
 Naming/PredicateMethod:
-  Enabled: false
+  Enabled: true
+  # These existing commands report mutation, persistence or raising validation outcomes.
+  # Keep their public imperative APIs; all other names retain the native predicate check.
+  AllowedMethods:
+    - call
+    - activate!
+    - complete!
+    - abandon!
+    - block!
+    - unblock!
+    - advance_progress!
+    - save_all
+    - validate!
+    - reconcile_choice
+    - choose
+    - reconcile_grade
+    - bind_identity_encoding
+    - bind_document
+    - project_assessment
+    - prepare_sources
+    - read_passages
+    - stop
+
+Style/ModuleFunction:
+  EnforcedStyle: extend_self

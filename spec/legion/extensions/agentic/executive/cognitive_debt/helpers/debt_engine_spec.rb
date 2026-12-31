@@ -6,7 +6,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::D
   let(:valid_type) { :deferred_decision }
   let(:label)      { 'choose database index strategy' }
 
-  def create_sample(label: 'sample debt', debt_type: valid_type, principal: 0.3, domain: 'general')
+  def create_sample(label: 'sample debt', debt_type: valid_type, principal: 0.3, domain: 'general', **)
     engine.create_debt(label: label, debt_type: debt_type, principal: principal, domain: domain)
   end
 

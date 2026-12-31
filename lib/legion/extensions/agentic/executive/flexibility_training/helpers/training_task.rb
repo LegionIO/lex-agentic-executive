@@ -8,10 +8,11 @@ module Legion
       module Executive
         module FlexibilityTraining
           module Helpers
+            # Defines a practiced task and its domain and difficulty.
             class TrainingTask
               attr_reader :id, :name, :domain, :difficulty, :baseline_performance, :practice_count, :created_at
 
-              def initialize(name:, domain:, difficulty:)
+              def initialize(name:, domain:, difficulty:, **)
                 @id                   = SecureRandom.uuid
                 @name                 = name
                 @domain               = domain

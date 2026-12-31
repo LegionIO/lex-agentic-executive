@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.29] - 2026-12-31
+
+### Fixed
+- Preserve the exact historical Pursuit owner scope and its native JSON encoding for goal IDs, fingerprints, attempts, seals, retirement and replay hashes across formatter changes. New scopes use the stable native generator without changing existing records or admission rules.
+
 ## [0.2.28] - 2026-12-31
 
 ### Fixed

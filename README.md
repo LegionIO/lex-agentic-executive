@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.28
+**Version**: 0.2.29
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -44,6 +44,13 @@ agent, identity and optional generation tuple. Restoring retains the saved scope
 goal IDs, withdrawals, vetoes and replay markers without resetting or rewriting
 them. New goals use stable hashes; both historical encodings remain checked when
 honoring a withdrawal after compaction.
+
+Pursuit snapshots likewise retain their exact owner scope. The reader binds the
+native compact or pretty encoding of that same owner tuple for every dependent
+goal ID, fingerprint, attempt, seal, retirement and replay hash. Existing records
+remain unchanged; new scopes use native compact JSON. Unknown encodings and
+different owners remain invalid. Typed subject readers stay optional and their
+host activation requirements remain in place.
 
 `Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` turns independent observations into scoped goals using the existing goal lifecycle. The caller owns the durable snapshot and authorization checks. Deliberation never starts an event listener, writes to the goal cache or dispatches a task.
 

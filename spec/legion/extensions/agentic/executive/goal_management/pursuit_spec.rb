@@ -62,6 +62,47 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
     run_review(current: current, event: event.merge(options))
   end
 
+  describe 'serializer-independent persisted identity' do
+    %i[generate pretty_generate].each do |encoding|
+      it "retains #{encoding} scope, seals, receipts and retirement across a serializer change" do
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(encoding, value) }
+        # Construct the known historical representation with native encoders.
+        allow(Legion::JSON).to receive(:generate) { |value| Legion::JSON.pretty_generate(value) } if encoding == :pretty_generate
+        prior = ready
+        closed = feedback(current: prior, outcome: 'helpful')
+        retired = feedback(current: new_goal, outcome: 'cancelled')
+        old_plan = planned
+        allow(Legion::JSON).to receive(:generate).and_call_original
+        alternative = encoding == :generate ? :pretty_generate : :generate
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(alternative, value) }
+
+        [prior, closed, retired].each do |record|
+          snapshot = restart(value: record[:snapshot])
+          expect(valid_context?(snapshot: snapshot)).to be(true)
+          expect(run_review(current: record)).to include(snapshot: snapshot, changed: false)
+          expect(valid_context?(snapshot: snapshot, identity: 'e' * 64)).to be(false)
+          expect(valid_context?(snapshot: snapshot, generation: 'e' * 64)).to be(false)
+        end
+        expect(run_review(current: retired)).to include(needs: [], selected: nil, next_step: nil)
+        replay = run_review(current: prior, event: message(current: old_plan, data: artifact))
+        expect(replay).to include(reason: :duplicate, changed: false, snapshot: prior[:snapshot])
+        continued = step(current: step(current: old_plan, data: artifact), data: positive)
+        expect(continued[:snapshot]).to eq(prior[:snapshot])
+        expect(run_review(current: continued)).to include(snapshot: prior[:snapshot], changed: false)
+      end
+    end
+
+    it 'creates new scopes and attempts independently of dump formatting and rejects unknown encodings' do
+      records = %i[generate pretty_generate].map do |encoding|
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(encoding, value) }
+        select_need
+      end
+      expect(records.first[:snapshot]).to eq(records.last[:snapshot])
+      expect(records.first[:next_step]).to eq(records.last[:next_step])
+      expect(valid_context?(snapshot: records.first[:snapshot].merge(scope: 'f' * 64))).to be(false)
+    end
+  end
+
   context 'with an explicit review requirement' do
     let(:fact) { super().merge(review_requirement: { kind: 'independent_challenge', claim: 'el color basta para distinguir las piezas' }) }
 
@@ -1238,6 +1279,21 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.pursue'
         status: 'chosen', need_id: proposal[:id], approach: proposal[:options].first
       )
       run_review(subjects: subjects, selection: selection)
+    end
+
+    it 'retains the exact v2 root and pending step across both historical encodings' do
+      %i[generate pretty_generate].each do |encoding|
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(encoding, value) }
+        allow(Legion::JSON).to receive(:generate) { |value| Legion::JSON.pretty_generate(value) } if encoding == :pretty_generate
+        adopted = choose_question
+        allow(Legion::JSON).to receive(:generate).and_call_original
+        alternative = encoding == :generate ? :pretty_generate : :generate
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(alternative, value) }
+        expect(run_review(current: adopted, subjects: subjects))
+          .to include(snapshot: adopted[:snapshot], next_step: adopted[:next_step], changed: false)
+        expect(run_review(current: adopted))
+          .to include(snapshot: adopted[:snapshot], reason: :subject_reader_unavailable, next_step: nil, changed: false)
+      end
     end
 
     it 'preserves the original root outside facts and v2 while its reader is unavailable' do

@@ -5,7 +5,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
 
   it 'returns the current goal to its caller while keeping private details out of activity logs' do
     messages = []
-    allow(client.log).to receive(:debug) { |message| messages << message }
+    allow(client.log).to receive(:debug) { |&message| messages << message.call }
     allow(client.log).to receive(:info) { |message| messages << message }
 
     question = 'private-sample-question'
@@ -42,6 +42,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
     end
 
     it 'handles empty inputs' do
+      expect(client.log).not_to receive(:debug)
       result = client.form_intentions(tick_results: {}, cognitive_state: {})
       expect(result[:drives]).to be_a(Hash)
       expect(result[:active_intentions]).to eq(0)
@@ -348,5 +349,28 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Runners::Voliti
       expect(blocked[:proactive_outreach]).to be_nil
     end
     expect(client.intention_history[:count]).to eq(1)
+  end
+
+  it 'exposes accepted active sources without borrowing an equal-text candidate origin' do
+    source = { kind: 'wonder', wonder_id: '11111111-1111-4111-8111-111111111111', domain: 'release', source_trace_ids: ['trace-one'] }
+    curiosity = { intensity: 0.9, active_count: 5, top_question: 'Why does a release differ?', top_domain: :release, source: source }
+    accepted = client.form_intentions(cognitive_state: { curiosity: curiosity }, include_sources: true)
+    id = accepted.dig(:current_intention, :intention_id)
+    expect(accepted[:intention_sources]).to eq(id => source)
+    expect(accepted[:intention_sources][id][:source_trace_ids]).to be_frozen
+    source[:source_trace_ids] << 'later'
+    rejected = source.merge(wonder_id: '22222222-2222-4222-8222-222222222222')
+    duplicate = client.form_intentions(cognitive_state: { curiosity: curiosity.merge(source: rejected) }, include_sources: true)
+    expect(duplicate[:new_intentions]).to eq([])
+    expect(duplicate[:intention_sources][id][:source_trace_ids]).to eq(['trace-one'])
+    expect(duplicate[:intention_sources][id][:wonder_id]).to eq(source[:wonder_id])
+    expect(client.form_intentions).not_to have_key(:intention_sources)
+    expect(client.current_intention[:intention]).not_to have_key(:source)
+    client.complete_intention(intention_id: id)
+    expect(client.form_intentions(include_sources: true)[:intention_sources]).to eq({})
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { volition: { max_intentions: 0 } } } }) do
+      fresh = Legion::Extensions::Agentic::Executive::Volition::Client.new
+      expect(fresh.form_intentions(cognitive_state: { curiosity: curiosity }, include_sources: true)[:intention_sources]).to eq({})
+    end
   end
 end

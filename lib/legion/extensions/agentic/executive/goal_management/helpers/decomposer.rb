@@ -30,7 +30,7 @@ module Legion
                                            else
                                              [decompose_heuristic(goal), :heuristic]
                                            end
-                log.info "[decomposer] decomposed goal=#{goal[:id]} strategy=#{strategy_used}"
+                log.info "[decomposer] action=decompose strategy=#{strategy_used} sub_goals=#{sub_goals.size}"
                 { success: true, sub_goals: sub_goals, strategy_used: strategy_used }
               end
 
@@ -44,15 +44,22 @@ module Legion
               end
 
               def decompose_with_llm(goal)
-                # The optional LLM plugin is only used for explicitly requested model decomposition.
-                return nil unless defined?(Legion::LLM)
+                # Bundler can load only the optional LLM version when the host
+                # skips the service. The namespace alone cannot accept a chat.
+                return nil unless defined?(Legion::LLM.chat)
 
-                prompt   = build_decomposition_prompt(goal)
+                prompt = build_decomposition_prompt(goal)
+                context = +''
+                context << " goal_id=#{goal[:id]}" if goal[:id]
+                context << " task_id=#{goal[:task_id]}" if goal[:task_id]
+                log.unknown("action=gaia_llm_call source=lex-agentic-executive operation=decompose api=chat input_bytes=#{prompt.bytesize}#{context}")
                 response = Legion::LLM.chat(
                   message: prompt,
-                  caller:  { extension: 'lex-agentic-executive', operation: 'decompose' }
+                  tools: [], tool_choice: { mode: :none }, debate: false,
+                  caller: { extension: 'lex-agentic-executive', operation: 'decompose',
+                            requested_by: { identity: 'gaia:executive', type: :service, credential: :internal } }
                 )
-                parse_sub_goals(extract_response_content(response, prompt), goal[:domain])
+                parse_sub_goals(extract_response_content(response, prompt, context: context), goal[:domain])
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :decompose_with_llm)
                 nil
@@ -105,20 +112,21 @@ module Legion
                   }
                 end
               rescue Legion::JSON::ParseError => e
-                # ParseError retains the private model response.
-                error = IOError.new('Invalid goal decomposition')
-                error.set_backtrace(caller(0, 1))
-                handle_exception(error, level: :warn, operation: :parse_sub_goals, error_class: e.class.name)
+                handle_exception(e, level: :warn, operation: :parse_sub_goals)
                 nil
               end
 
-              def extract_response_content(response, prompt)
+              def extract_response_content(response, prompt, context: '', session: true, **)
+                # The optional LLM plugin returns a completed response on current
+                # hosts. Older clients also support text, hashes and a single ask.
+                return completed_text(response: response) if defined?(Legion::LLM::Inference::Response) && response.is_a?(Legion::LLM::Inference::Response)
                 return response.strip if response.is_a?(String)
                 return response.content if response.respond_to?(:content)
 
-                if response.respond_to?(:ask)
+                if session && response.respond_to?(:ask)
+                  log.unknown("action=gaia_llm_call source=lex-agentic-executive operation=decompose api=ask input_bytes=#{prompt.bytesize}#{context}")
                   asked = response.ask(prompt)
-                  return extract_response_content(asked, prompt)
+                  return extract_response_content(asked, prompt, context: context, session: false)
                 end
 
                 return nil unless response.is_a?(Hash)
@@ -127,6 +135,15 @@ module Legion
                   response.dig(:message, :content) || response.dig('message', 'content') ||
                   response[:response] || response['response']
               end
+
+              def completed_text(response:)
+                return unless response.tools == [] && response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
+                return unless response.message.is_a?(Hash) && response.message[:role] == :assistant
+
+                content = response.message[:content]
+                content if content.is_a?(String) && content.valid_encoding?
+              end
+              private_class_method :completed_text
             end
           end
         end

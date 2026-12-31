@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'legion/json'
+require 'legion/logging'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal_validation'
 require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
 require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
@@ -19,6 +20,7 @@ module Legion
             # One private agenda. Only independent observations affect decisions.
             class Deliberation
               include Legion::JSON::Helper
+              include Legion::Logging::Helper
 
               SCHEMA_VERSION = 1
               MAX_OPEN = 16
@@ -78,6 +80,7 @@ module Legion
                 changed = true if refresh_priorities!
                 goals = visible_goals
                 active = goals.select { |goal| goal[:status] == 'active' && (!domain || domain.to_s == goal[:domain]) }
+                log.debug { "[executive] action=deliberate signals=#{signals.size} active=#{active.size} changed=#{changed}" } if signals.any? || changed
                 snapshot = { version: SCHEMA_VERSION, scope: @scope, goals: @goals, recent_ids: @recent, withdrawals: @withdrawals, vetoes: @vetoes.values }
                 { snapshot: snapshot, goals: goals, selected: preferred_goal(active), vetoes: active_vetoes, changed: changed }
               end

@@ -13,7 +13,7 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, **)
+              def form_intentions(tick_results: {}, cognitive_state: {}, bond_state: {}, include_sources: false, **)
                 drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(
                   tick_results:    tick_results,
                   cognitive_state: cognitive_state
@@ -33,8 +33,12 @@ module Legion
                 current = intention_stack.top
                 proactive = evaluate_proactive_outreach(tick_results, bond_state)
 
-                log.debug "[volition] drives=#{format_drives(drives)} pushed=#{pushed_intentions.size} expired=#{expired} " \
-                          "active=#{intention_stack.active_count} has_current=#{!current.nil?}"
+                if tick_results.any? || cognitive_state.any? || new_intentions.any? || expired.positive? || proactive
+                  log.debug do
+                    "[volition] action=form_intentions candidates=#{new_intentions.size} pushed=#{pushed_intentions.size} " \
+                      "expired=#{expired} active=#{intention_stack.active_count} has_current=#{!current.nil?}"
+                  end
+                end
 
                 result = {
                   drives:             drives,
@@ -46,6 +50,8 @@ module Legion
                   proactive_outreach: proactive
                 }
 
+                result[:intention_sources] = accepted_sources(pushed_intentions, current) if include_sources == true
+
                 if @goal_bridge
                   bridge_result = @goal_bridge.bridge_intentions(pushed_intentions)
                   result[:bridge_result] = bridge_result
@@ -56,6 +62,7 @@ module Legion
 
               def current_intention(**)
                 intention = intention_stack.top
+                log.debug { "[volition] action=current_intention found=#{!intention.nil?}" }
                 return { intention: nil, has_will: false } unless intention
 
                 {
@@ -87,6 +94,7 @@ module Legion
 
               def reinforce_intention(intention_id:, amount: Legion::Extensions::Agentic::Executive.settings[:volition][:reinforcement], **)
                 result = intention_stack.reinforce(intention_id, amount: amount)
+                log.debug { "[volition] action=reinforce_intention status=#{result}" }
                 { status: result, intention_id: intention_id }
               end
 
@@ -127,6 +135,7 @@ module Legion
                 stats = intention_stack.stats
                 drives = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.synthesize(tick_results: {}, cognitive_state: {})
 
+                log.debug { "[volition] action=volition_status active=#{stats[:active]} total=#{stats[:total]}" }
                 {
                   success:         true,
                   intention_stats: stats,
@@ -138,6 +147,7 @@ module Legion
 
               def intention_history(limit: Legion::Extensions::Agentic::Executive.settings[:volition][:history_limit], **)
                 all = intention_stack.intentions.last(limit)
+                log.debug { "[volition] action=intention_history count=#{all.size}" }
                 {
                   intentions: all.map { |i| format_intention(i) },
                   count:      all.size
@@ -145,6 +155,15 @@ module Legion
               end
 
               private
+
+              def accepted_sources(pushed, current)
+                (pushed + [current]).compact.uniq { |entry| entry[:intention_id] }.each_with_object({}) do |entry, sources|
+                  next unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(entry)
+
+                  source = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.copy_source(source: entry.dig(:context, :source))
+                  sources[entry[:intention_id].dup.freeze] = source if source
+                end.freeze
+              end
 
               def intention_stack
                 @intention_stack ||= Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new
@@ -163,10 +182,6 @@ module Legion
                   state:        intention[:state],
                   age_ticks:    intention[:age_ticks]
                 }
-              end
-
-              def format_drives(drives)
-                drives.map { |k, v| "#{k}=#{v.round(2)}" }.join(' ')
               end
 
               def evaluate_proactive_outreach(tick_results, bond_state)

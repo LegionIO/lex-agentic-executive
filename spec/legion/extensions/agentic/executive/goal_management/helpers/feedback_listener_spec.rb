@@ -25,6 +25,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     end
 
     it 'does not credit an explicitly rejected business result' do
+      expect(listener.log).to receive(:warn).with('[feedback_listener] action=task_feedback status=blocked')
       result = listener.handle_task_event(task_id: 'task-123', status: 'task.completed', result: { success: false })
       expect(result).to include(new_status: :blocked)
       expect(engine.goals.fetch(@goal_id).progress).to eq(0.0)
@@ -49,6 +50,9 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
     end
 
     it 'returns not found for unknown task_id' do
+      expect(listener.log).not_to receive(:info)
+      expect(listener.log).not_to receive(:debug)
+      expect(listener.log).not_to receive(:warn)
       result = listener.handle_task_event(task_id: 'unknown', status: 'task.completed')
       expect(result[:found]).to be false
     end

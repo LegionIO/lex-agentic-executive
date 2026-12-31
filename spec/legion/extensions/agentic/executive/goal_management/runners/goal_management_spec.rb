@@ -242,26 +242,90 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
     end
   end
 
+  it 'reports only the first successful listener registration' do
+    listener = client.send(:feedback_listener)
+    listener.stop_listening if listener.listening?
+    stub_const('Legion::Events', Module.new)
+    expect(Legion::Events).to receive(:on).twice
+    expect(client.log).to receive(:debug).once do |&message|
+      expect(message.call).to eq('[goal_management] action=start_feedback_listener listening=true')
+    end
+    2.times { expect(client.start_feedback_listener).to eq(success: true, listening: true) }
+  end
+
   describe '#dispatch_leaf_goals' do
     let(:target) { 'Legion::Extensions::MindGrowth::Runners::Monitor' }
     let(:goal_id) { add_active(domain: :safety) }
 
     before do
-      stub_const(target, Module.new)
+      stub_const(target, Module.new { def self.review_outcomes(**); end })
       stub_const('Legion::Runner', Module.new)
       goal_id
     end
 
+    it 'records one direct disposition per task update without replaying listener messages or private arguments' do
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.queued', task_id: 'private task')
+      expect(client.dispatch_leaf_goals).to include(dispatched: 1)
+      messages = []
+      allow(client.log).to receive(:debug) { |&message| messages << message.call }
+      expect(client.send(:feedback_listener)).not_to receive(:handle_task_event)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'private state', runner_class: 'other')).to eq(found: false)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'private state')).to include(unhandled_status: 'private state')
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'task.completed', result: { note: 'private' })).to include(new_status: :completed)
+      expect(client.update_goal_from_task(task_id: 'private task', status: 'task.failed')).to include(ignored: :terminal_goal)
+      expected = %w[unmatched unhandled completed terminal_goal].map { |status| "[goal_management] action=update_goal_from_task status=#{status}" }
+      expect(messages).to eq(expected)
+    end
+
     it 'records a synchronous destination result even when its event preceded the task ID' do
       expect(Legion::Runner).to receive(:run).once do |**options|
-        expect(options).to include(runner_class: target, function: :health_check, args: { extension: { name: 'safety' } })
+        expect(options).to include(runner_class: target, function: :review_outcomes, args: {})
         expect(client.update_goal_from_task(task_id: 9, runner_class: target, status: 'task.completed')).to eq(found: false)
-        { status: 'task.completed', success: true, task_id: 9, result: { success: true } }
+        { status: 'task.completed', success: true, task_id: 9, result: { success: true, measured: true } }
       end
       expect(client.dispatch_leaf_goals).to include(dispatched: 1)
       expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: 9, status: :completed, progress: 1.0)
       expect(client.update_goal_from_task(task_id: 9, runner_class: target, status: 'task.failed')).to include(ignored: :terminal_goal)
       expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+    end
+
+    it 'keeps a safety review open when the monitor has no observed outcomes' do
+      expect(Legion::Runner).to receive(:run).once.and_return(
+        success: false, status: 'task.failed', task_id: 22,
+        result: { success: false, measured: false, reason: :insufficient_evidence }
+      )
+      report = client.dispatch_leaf_goals
+      expect(report).to include(dispatched: 0)
+      expect(report[:results].first[:dispatch]).to include(reason: :insufficient_evidence)
+      expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: nil, status: :active, progress: 0.0)
+    end
+
+    it 'passes actual perception signals to Curiosity without storing a copy in the goal' do
+      client.abandon_goal(goal_id: goal_id)
+      id = add_active(domain: :perception)
+      signals = { prediction_engine: { confidence: 0.1 } }
+      detector = double('curiosity')
+      plugin = stub_const('Legion::Extensions::Agentic::Learning::Curiosity::Client', Class.new)
+      expect(plugin).to receive(:new).once.and_return(detector)
+      expect(detector).to receive(:detect_gaps).once.with(prior_results: signals).and_return(gaps_detected: 1)
+      expect(client.dispatch_leaf_goals).to include(dispatched: 0)
+      expect(client.dispatch_leaf_goals(prior_results: signals)).to include(dispatched: 1)
+      tree = client.get_goal_tree(goal_id: id)[:tree]
+      expect(tree).to include(status: :completed)
+      expect(tree).not_to have_key(:prior_results)
+    end
+    it 'passes actual perception signals when the goal stores a string domain' do
+      client.abandon_goal(goal_id: goal_id)
+      id = add_active(domain: 'perception')
+      signals = { prediction_engine: { confidence: 0.1 } }
+      detector = double('curiosity')
+      plugin = stub_const('Legion::Extensions::Agentic::Learning::Curiosity::Client', Class.new)
+      expect(plugin).to receive(:new).once.and_return(detector)
+      expect(detector).to receive(:detect_gaps).once.with(prior_results: signals).and_return(gaps_detected: 1)
+      expect(client.dispatch_leaf_goals(prior_results: signals)).to include(dispatched: 1)
+      tree = client.get_goal_tree(goal_id: id)[:tree]
+      expect(tree).to include(status: :completed)
+      expect(tree).not_to have_key(:prior_results)
     end
 
     it 'leaves an accepted handoff open for the actual destination' do
@@ -285,7 +349,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::
       end
       expect { client.dispatch_leaf_goals }.to raise_error(ArgumentError, 'wrong keyword')
       expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(status: :active, task_id: nil)
-      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.completed', task_id: 44, result: {})
+      expect(Legion::Runner).to receive(:run).once.and_return(success: true, status: 'task.completed', task_id: 44, result: { measured: true })
       expect(client.dispatch_leaf_goals).to include(dispatched: 1)
       expect(client.get_goal_tree(goal_id: goal_id)[:tree]).to include(task_id: 44, status: :completed)
     end

@@ -84,7 +84,8 @@ module Legion
                 gut = tick_results[:gut_instinct] || cognitive_state[:gut] || {}
                 emotion = tick_results[:emotional_evaluation] || {}
 
-                arousal = gut[:arousal] || emotion[:arousal] || cognitive_state.dig(:emotion, :arousal) || 0.0
+                arousal = gut[:arousal] if gut.fetch(:reliable, true) == true
+                arousal ||= emotion[:arousal] || cognitive_state.dig(:emotion, :arousal) || 0.0
                 gut_signal = extract_gut_strength(gut)
 
                 weight = Legion::Extensions::Agentic::Executive.settings[:volition][:signal_weights][:arousal]
@@ -130,6 +131,8 @@ module Legion
               private_class_method :normalized_count
 
               def extract_gut_strength(gut)
+                return 0.0 unless gut.fetch(:reliable, true) == true
+
                 strengths = Legion::Extensions::Agentic::Executive.settings[:volition][:gut_strength]
                 strengths.fetch(gut[:signal], 0.0)
               end
@@ -147,8 +150,9 @@ module Legion
               def build_curiosity_intention(strength, cognitive_state)
                 question = cognitive_state.dig(:curiosity, :top_question) || 'explore knowledge gaps'
                 domain = cognitive_state.dig(:curiosity, :top_domain) || :general
+                source = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.copy_source(source: cognitive_state.dig(:curiosity, :source))
                 Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.new_intention(
-                  drive: :curiosity, domain: domain, goal: question, salience: strength
+                  drive: :curiosity, domain: domain, goal: question, salience: strength, context: source ? { source: source } : {}
                 )
               end
 

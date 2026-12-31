@@ -52,6 +52,14 @@ RSpec.describe Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveS
       urgent = synth.compute_urgency_drive({ emotional_evaluation: { arousal: 0.9 }, gut_instinct: { signal: :alarm } }, {})
       expect(urgent).to be > calm
     end
+
+    it 'keeps an unsupported alarm descriptive while retaining measured emotion' do
+      gut = { signal: :alarm, arousal: 1.0, confidence: 0.0, reliable: false }
+      expect(synth.compute_urgency_drive({ gut_instinct: gut }, {})).to eq(0.0)
+      expect(synth.extract_gut_strength(gut)).to eq(0.0)
+      expect(synth.compute_urgency_drive({ gut_instinct: gut, emotional_evaluation: { arousal: 0.6 } }, {})).to eq(0.3)
+      expect(synth.compute_urgency_drive({}, { gut: gut.merge(reliable: true) })).to eq(1.0)
+    end
   end
 
   describe '.compute_epistemic_drive' do

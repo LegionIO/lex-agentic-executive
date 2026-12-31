@@ -36,7 +36,13 @@ module Legion
                 end
 
                 @mutex.synchronize { @persistence.save_bridge_state(@bridged_intentions) }
-                log.info "[goal_bridge] bridged #{result[:bridged]} intentions to goals"
+                if result[:errors].any?
+                  log.warn "[goal_bridge] action=bridge bridged=#{result[:bridged]} rejected=#{result[:errors].size}"
+                elsif result[:bridged].positive?
+                  log.info "[goal_bridge] action=bridge bridged=#{result[:bridged]}"
+                else
+                  log.debug { "[goal_bridge] action=bridge skipped=#{result[:skipped]} duplicates=#{result[:duplicates]}" }
+                end
                 result
               end
 

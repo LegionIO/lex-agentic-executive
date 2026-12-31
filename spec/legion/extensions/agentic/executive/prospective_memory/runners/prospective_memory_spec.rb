@@ -184,6 +184,18 @@ RSpec.describe Legion::Extensions::Agentic::Executive::ProspectiveMemory::Runner
   end
 
   describe '#decay_urgency' do
+    it 'reports only actual urgency changes and skips monitoring at zero and terminal intentions' do
+      create(urgency: 0.01)
+      watching = create(urgency: 0.01)
+      client.monitor_intention(intention_id: watching[:intention][:id])
+      complete = create(urgency: 0.95)
+      client.execute_intention(intention_id: complete[:intention][:id])
+      expect(client.log).to receive(:debug).once do |&entry|
+        expect(entry.call).to eq('[prospective_memory] action=decay_urgency changed=2')
+      end
+      2.times { expect(client.decay_urgency).to eq(success: true, decayed: true) }
+    end
+
     it 'returns decayed: true' do
       create
       result = client.decay_urgency

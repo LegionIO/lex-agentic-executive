@@ -16,12 +16,34 @@ module Legion
 
                   validate_priorities(values: values)
                   validate_limits(values: values)
+                  validate_research(policy: values[:research])
                   validate_prompt(prompt: values[:prompt])
                   validate_words(words: values[:stop_words])
                   true
                 end
 
                 private
+
+                def validate_research(policy:)
+                  raise ArgumentError, 'goal_management.research.enabled must be boolean' unless policy.is_a?(Hash) && [true, false].include?(policy[:enabled])
+
+                  switches!(field: :tools, values: policy[:tools], names: Legion::Extensions::Agentic::Executive::RESEARCH_OPERATIONS.keys)
+                  switches!(field: :stages, values: policy[:stages], names: %i[plan work verify])
+
+                  %i[max_rounds max_turns_per_goal max_items question_characters max_output_tokens max_elapsed_seconds evidence_bytes plexus_turns].each do |key|
+                    next if policy[key].is_a?(Integer) && policy[key].positive?
+
+                    raise ArgumentError, "goal_management.research.#{key} must be a positive integer"
+                  end
+                  raise ArgumentError, 'goal_management.research.plexus_turns needs at least two turns' if policy[:plexus_turns] < 2
+                  raise ArgumentError, 'goal_management.research.max_turns_per_goal exceeds the 128-event snapshot' if policy[:max_turns_per_goal] > 128
+                end
+
+                def switches!(field:, values:, names:)
+                  return if values.is_a?(Hash) && values.size == names.size && (values.keys - names).empty? && values.values.all? { |v| [true, false].include?(v) }
+
+                  raise ArgumentError, "goal_management.research.#{field} must specify boolean grants for supported options"
+                end
 
                 def validate_priorities(values:)
                   weights = values[:base_priority]
@@ -47,7 +69,7 @@ module Legion
                   # and sixteen goals. Only the operating limits can be changed.
                   limits = {
                     min_support: 2..8, min_inferred_evidence: 2..64, max_waiting: 1..16,
-                    max_open: 1..16, max_closed: 1..16, max_evidence: 2..8,
+                    max_open: 1..16, max_closed: 1..16, max_prior_grades: 0..16, max_evidence: 2..8,
                     candidate_limit: 1..32, attempt_limit: 3..12, retry_seconds: 1..
                   }
                   limits.each do |key, range|

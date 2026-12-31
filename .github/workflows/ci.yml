@@ -9,17 +9,12 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
-    with:
-      companion-gems: &cache-sdk >-
-        ${{ github.event_name == 'pull_request' && '{"legion-cache":{"repository":"LegionIO/legion-cache","ref":"96133b3ccf01f6814925528df2b05d8f73c67292"}}' || '{}' }}
 
   lint:
     uses: LegionIO/.github/.github/workflows/lint-patterns.yml@main
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
-    with:
-      companion-gems: *cache-sdk
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

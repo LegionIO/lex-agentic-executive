@@ -5,7 +5,7 @@
 ### Fixed
 - Keep synchronous goal persistence outside the goal engine mutex while validating the current owner object and accepted state in native cache atomic updates.
 - Preserve concurrent goal index admissions with one bounded recheck after a proven nonwrite; report failed or superseded writes and retain malformed index bytes through the existing recovery decoder.
-- Require `legion-cache >= 1.4.10` for the native namespaced atomic helper and callback-error cleanup; registry-only installation awaits that release.
+- Require `legion-cache >= 1.4.10` for the native namespaced atomic helper and callback-error cleanup, using the published artifact through normal dependency resolution and CI.
 
 ## [0.2.31] - 2026-12-31
 

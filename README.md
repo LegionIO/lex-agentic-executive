@@ -46,8 +46,8 @@ false. Goal records and their index remain separate writes, so a failed index
 write does not imply that its goal record was rolled back. Malformed index bytes
 remain intact and use the existing safe recovery warning outside atomic callbacks.
 The existing exception-origin/privacy standards conflict and Compass retention
-policy remain unresolved release holds. Registry-only installation requires the
-actual Cache 1.4.10 publication; PR gates pin its qualified immutable companion.
+policy remain unresolved release holds. Cache 1.4.10 is resolved from RubyGems
+through the normal Gemfile and CI, without a Cache source substitution.
 
 Local faculty retention uses native settings under `extensions.agentic.executive`.
 `disengagement.max_goals` defaults to the existing 100-goal capacity: admission

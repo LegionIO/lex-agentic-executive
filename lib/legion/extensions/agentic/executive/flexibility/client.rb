@@ -11,10 +11,10 @@ module Legion
       module Executive
         module Flexibility
           class Client
-            include Runners::CognitiveFlexibility
+            include Legion::Extensions::Agentic::Executive::Flexibility::Runners::CognitiveFlexibility
 
             def initialize(engine: nil, **)
-              @engine = engine || Helpers::FlexibilityEngine.new
+              @engine = engine || Legion::Extensions::Agentic::Executive::Flexibility::Helpers::FlexibilityEngine.new
             end
 
             private

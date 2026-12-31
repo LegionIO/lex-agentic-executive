@@ -12,12 +12,12 @@ module Legion
               attr_reader :id, :pattern, :domain, :response, :confidence,
                           :use_count, :success_count, :created_at, :last_used_at
 
-              def initialize(pattern:, domain:, response:, confidence: Constants::DEFAULT_CONFIDENCE)
+              def initialize(pattern:, domain:, response:, confidence: Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE)
                 @id            = SecureRandom.uuid
                 @pattern       = pattern
                 @domain        = domain
                 @response      = response
-                @confidence    = confidence.clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                @confidence    = confidence.clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING)
                 @use_count     = 0
                 @success_count = 0
                 @created_at    = Time.now.utc
@@ -29,8 +29,8 @@ module Legion
                 @last_used_at  = Time.now.utc
                 @success_count += 1 if success
 
-                delta = success ? Constants::HEURISTIC_BOOST : -Constants::HEURISTIC_BOOST
-                @confidence = (@confidence + delta).clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                delta = success ? Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::HEURISTIC_BOOST : -Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::HEURISTIC_BOOST
+                @confidence = (@confidence + delta).clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING)
               end
 
               def success_rate

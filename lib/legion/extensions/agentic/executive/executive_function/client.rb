@@ -10,10 +10,10 @@ module Legion
       module Executive
         module ExecutiveFunction
           class Client
-            include Runners::ExecutiveFunction
+            include Legion::Extensions::Agentic::Executive::ExecutiveFunction::Runners::ExecutiveFunction
 
             def initialize(**)
-              @controller = Helpers::ExecutiveController.new
+              @controller = Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController.new
             end
 
             private

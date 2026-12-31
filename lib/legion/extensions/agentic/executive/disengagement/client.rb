@@ -11,10 +11,10 @@ module Legion
       module Executive
         module Disengagement
           class Client
-            include Runners::CognitiveDisengagement
+            include Legion::Extensions::Agentic::Executive::Disengagement::Runners::CognitiveDisengagement
 
             def initialize(**)
-              @engine = Helpers::DisengagementEngine.new
+              @engine = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::DisengagementEngine.new
             end
           end
         end

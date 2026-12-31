@@ -10,16 +10,16 @@ module Legion
               attr_reader :model, :impulses
 
               def initialize
-                @model = InhibitionModel.new
+                @model = Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionModel.new
                 @impulses = []
               end
 
               def create_impulse(type:, action:, strength:, source: nil, context: {})
-                return nil unless Constants::IMPULSE_TYPES.include?(type.to_sym)
+                return nil unless Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_TYPES.include?(type.to_sym)
 
                 resolved_strength = resolve_strength(strength)
 
-                impulse = Impulse.new(
+                impulse = Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Impulse.new(
                   type:     type,
                   action:   action,
                   strength: resolved_strength,
@@ -63,7 +63,7 @@ module Legion
               def resolve_strength(strength)
                 return strength if strength.is_a?(Float) || strength.is_a?(Integer)
 
-                Constants::IMPULSE_STRENGTHS.fetch(strength.to_sym, Constants::IMPULSE_STRENGTHS[:moderate])
+                Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_STRENGTHS.fetch(strength.to_sym, Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_STRENGTHS[:moderate])
               end
             end
           end

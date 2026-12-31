@@ -6,10 +6,10 @@ module Legion
       module Executive
         module DissonanceResolution
           class Client
-            include Runners::CognitiveDissonanceResolution
+            include Legion::Extensions::Agentic::Executive::DissonanceResolution::Runners::CognitiveDissonanceResolution
 
             def engine
-              @engine ||= Helpers::ResolutionEngine.new
+              @engine ||= Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::ResolutionEngine.new
             end
           end
         end

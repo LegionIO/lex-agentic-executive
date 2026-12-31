@@ -7,7 +7,7 @@ module Legion
         module Dwell
           module Helpers
             class DwellEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants
 
               def initialize
                 @topics = {}
@@ -17,7 +17,7 @@ module Legion
               def add_topic(content:, topic_type: :concept, salience: 0.5,
                             novelty: 0.5, emotional_intensity: 0.3, complexity: 0.5)
                 prune_if_needed
-                topic = DwellTopic.new(
+                topic = Legion::Extensions::Agentic::Executive::Dwell::Helpers::DwellTopic.new(
                   content: content, topic_type: topic_type, salience: salience,
                   novelty: novelty, emotional_intensity: emotional_intensity, complexity: complexity
                 )
@@ -73,7 +73,7 @@ module Legion
               end
 
               def average_dwell
-                return BASE_DWELL if @topics.empty?
+                return Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::BASE_DWELL if @topics.empty?
 
                 vals = @topics.values.map(&:dwell_level)
                 (vals.sum / vals.size).round(10)
@@ -112,7 +112,7 @@ module Legion
               private
 
               def prune_if_needed
-                return if @topics.size < MAX_TOPICS
+                return if @topics.size < Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::MAX_TOPICS
 
                 least_engaged = @topics.values.min_by(&:dwell_level)
                 @topics.delete(least_engaged.id) if least_engaged

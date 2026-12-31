@@ -22,11 +22,11 @@ module Legion
               end
 
               def overwhelming?
-                @strength >= Constants::IMPULSE_STRENGTHS[:strong]
+                @strength >= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_STRENGTHS[:strong]
               end
 
               def auto_suppressible?
-                @strength <= Constants::AUTOMATIC_SUPPRESS_THRESHOLD
+                @strength <= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::AUTOMATIC_SUPPRESS_THRESHOLD
               end
             end
           end

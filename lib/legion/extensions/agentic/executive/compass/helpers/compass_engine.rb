@@ -13,22 +13,22 @@ module Legion
               end
 
               def take_bearing(direction:, context:, confidence: nil)
-                bearing = Bearing.new(direction: direction, context: context,
-                                      confidence: confidence)
+                bearing = Legion::Extensions::Agentic::Executive::Compass::Helpers::Bearing.new(direction: direction, context: context,
+                                                                                                confidence: confidence)
                 @bearings[bearing.id] = bearing
                 bearing
               end
 
               def register_bias(bias_type:, domain:, declination: nil, strength: nil)
-                raise ArgumentError, 'too many biases' if @biases.size >= Constants::MAX_BIASES
+                raise ArgumentError, 'too many biases' if @biases.size >= Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::MAX_BIASES
 
-                bias = MagneticBias.new(bias_type: bias_type, domain: domain,
-                                        declination: declination, strength: strength)
+                bias = Legion::Extensions::Agentic::Executive::Compass::Helpers::MagneticBias.new(bias_type: bias_type, domain: domain,
+                                                                                                  declination: declination, strength: strength)
                 @biases[bias.id] = bias
                 bias
               end
 
-              def calibrate(bias_id:, amount: Constants::CALIBRATION_BOOST)
+              def calibrate(bias_id:, amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST)
                 fetch_bias(bias_id).correct!(amount: amount)
               end
 
@@ -45,10 +45,12 @@ module Legion
               end
 
               def accuracy_label
-                Constants.label_for(Constants::ACCURACY_LABELS, accuracy)
+                Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::ACCURACY_LABELS, accuracy
+                )
               end
 
-              def decay_biases!(rate: Constants::DECLINATION_DECAY)
+              def decay_biases!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY)
                 @biases.each_value { |b| b.decay!(rate: rate) }
                 pruned = @biases.select { |_, b| b.negligible? && b.strength < 0.1 }.keys
                 pruned.each { |id| @biases.delete(id) }

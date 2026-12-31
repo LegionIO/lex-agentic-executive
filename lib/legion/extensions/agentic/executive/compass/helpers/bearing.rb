@@ -30,11 +30,13 @@ module Legion
               end
 
               def cardinal?
-                Constants::CARDINAL_DIRECTIONS.key?(@direction)
+                Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CARDINAL_DIRECTIONS.key?(@direction)
               end
 
               def accuracy_label
-                Constants.label_for(Constants::ACCURACY_LABELS, @confidence)
+                Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::ACCURACY_LABELS, @confidence
+                )
               end
 
               def to_h
@@ -55,8 +57,8 @@ module Legion
               private
 
               def resolve_axis(dir)
-                Constants::CARDINAL_DIRECTIONS.fetch(dir) do
-                  Constants::INTERCARDINAL_DIRECTIONS.fetch(dir) do
+                Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CARDINAL_DIRECTIONS.fetch(dir) do
+                  Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::INTERCARDINAL_DIRECTIONS.fetch(dir) do
                     raise ArgumentError, "unknown direction: #{dir}"
                   end
                 end
@@ -64,8 +66,8 @@ module Legion
 
               def validate_direction!(val)
                 sym = val.to_sym
-                return if Constants::CARDINAL_DIRECTIONS.key?(sym) ||
-                          Constants::INTERCARDINAL_DIRECTIONS.key?(sym)
+                return if Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CARDINAL_DIRECTIONS.key?(sym) ||
+                          Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::INTERCARDINAL_DIRECTIONS.key?(sym)
 
                 raise ArgumentError,
                       "unknown direction: #{val.inspect}; must be cardinal or intercardinal"

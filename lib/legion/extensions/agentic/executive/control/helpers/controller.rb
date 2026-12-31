@@ -7,23 +7,23 @@ module Legion
         module Control
           module Helpers
             class Controller
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
               attr_reader :goals, :signal, :history
 
               def initialize
                 @goals    = {}
                 @counter  = 0
-                @signal   = ControlSignal.new
+                @signal   = Legion::Extensions::Agentic::Executive::Control::Helpers::ControlSignal.new
                 @history  = []
               end
 
               def set_goal(description:, domain: :general, priority: 0.5)
-                return nil if @goals.size >= MAX_GOALS
+                return nil if @goals.size >= Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::MAX_GOALS
 
                 @counter += 1
                 goal_id = :"goal_#{@counter}"
-                goal = Goal.new(id: goal_id, description: description, domain: domain, priority: priority)
+                goal = Legion::Extensions::Agentic::Executive::Control::Helpers::Goal.new(id: goal_id, description: description, domain: domain, priority: priority)
                 @goals[goal_id] = goal
                 goal
               end
@@ -129,7 +129,7 @@ module Legion
                   novelty:  @signal.novelty_detected,
                   at:       Time.now.utc
                 }
-                @history.shift while @history.size > MAX_HISTORY
+                @history.shift while @history.size > Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::MAX_HISTORY
               end
             end
           end

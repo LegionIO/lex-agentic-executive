@@ -9,7 +9,7 @@ module Legion
         module Autopilot
           module Helpers
             class ModeEvent
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Autopilot::Helpers::Constants
 
               attr_reader :id, :from_mode, :to_mode, :trigger, :energy_cost, :created_at
 

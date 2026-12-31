@@ -11,10 +11,10 @@ module Legion
       module Executive
         module CognitiveDebt
           class Client
-            include Runners::CognitiveDebt
+            include Legion::Extensions::Agentic::Executive::CognitiveDebt::Runners::CognitiveDebt
 
             def initialize(engine: nil, **)
-              @default_engine = engine || Helpers::DebtEngine.new
+              @default_engine = engine || Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::DebtEngine.new
             end
 
             private

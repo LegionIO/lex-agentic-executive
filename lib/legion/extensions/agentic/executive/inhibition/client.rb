@@ -12,12 +12,12 @@ module Legion
       module Executive
         module Inhibition
           class Client
-            include Runners::Inhibition
+            include Legion::Extensions::Agentic::Executive::Inhibition::Runners::Inhibition
 
             attr_reader :inhibition_store
 
             def initialize(inhibition_store: nil, **)
-              @inhibition_store = inhibition_store || Helpers::InhibitionStore.new
+              @inhibition_store = inhibition_store || Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionStore.new
             end
           end
         end

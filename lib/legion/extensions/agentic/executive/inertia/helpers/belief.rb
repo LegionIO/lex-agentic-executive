@@ -9,7 +9,7 @@ module Legion
         module Inertia
           module Helpers
             class Belief
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
               attr_reader :id, :content, :domain, :conviction, :inertia,
                           :challenges_resisted, :challenges_accepted, :created_at
@@ -19,7 +19,7 @@ module Legion
                 @content             = content
                 @domain              = domain.to_sym
                 @conviction          = conviction.to_f.clamp(0.0, 1.0)
-                @inertia             = DEFAULT_INERTIA
+                @inertia             = Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::DEFAULT_INERTIA
                 @challenges_resisted = 0
                 @challenges_accepted = 0
                 @created_at          = Time.now.utc
@@ -30,27 +30,27 @@ module Legion
                 if effective > @conviction * 0.5
                   @conviction = (@conviction - (effective * 0.3)).clamp(0.0, 1.0).round(10)
                   @challenges_accepted += 1
-                  @inertia = (@inertia - INERTIA_REDUCTION_RATE).clamp(0.0, 1.0).round(10)
+                  @inertia = (@inertia - Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::INERTIA_REDUCTION_RATE).clamp(0.0, 1.0).round(10)
                   :accepted
                 else
                   @challenges_resisted += 1
-                  @inertia = (@inertia + INERTIA_GROWTH_RATE).clamp(0.0, 1.0).round(10)
+                  @inertia = (@inertia + Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::INERTIA_GROWTH_RATE).clamp(0.0, 1.0).round(10)
                   :resisted
                 end
               end
 
               def reinforce!(amount: 0.1)
                 @conviction = (@conviction + amount).clamp(0.0, 1.0).round(10)
-                @inertia = (@inertia + INERTIA_GROWTH_RATE).clamp(0.0, 1.0).round(10)
+                @inertia = (@inertia + Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::INERTIA_GROWTH_RATE).clamp(0.0, 1.0).round(10)
                 self
               end
 
               def entrenched?
-                @inertia >= CONVICTION_THRESHOLD
+                @inertia >= Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::CONVICTION_THRESHOLD
               end
 
               def flexible?
-                @inertia <= FLEXIBILITY_THRESHOLD
+                @inertia <= Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::FLEXIBILITY_THRESHOLD
               end
 
               def total_challenges
@@ -64,12 +64,12 @@ module Legion
               end
 
               def inertia_label
-                match = INERTIA_LABELS.find { |range, _| range.cover?(@inertia) }
+                match = Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::INERTIA_LABELS.find { |range, _| range.cover?(@inertia) }
                 match ? match.last : :fluid
               end
 
               def conviction_label
-                match = CONVICTION_LABELS.find { |range, _| range.cover?(@conviction) }
+                match = Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::CONVICTION_LABELS.find { |range, _| range.cover?(@conviction) }
                 match ? match.last : :uncertain
               end
 

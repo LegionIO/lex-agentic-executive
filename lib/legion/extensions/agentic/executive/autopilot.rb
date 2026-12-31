@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require_relative 'autopilot/version'
-require_relative 'autopilot/helpers/constants'
-require_relative 'autopilot/helpers/routine'
-require_relative 'autopilot/helpers/mode_event'
-require_relative 'autopilot/helpers/autopilot_engine'
-require_relative 'autopilot/runners/cognitive_autopilot'
-require_relative 'autopilot/client'
+require 'legion/extensions/agentic/executive/autopilot/version'
+require 'legion/extensions/agentic/executive/autopilot/helpers/constants'
+require 'legion/extensions/agentic/executive/autopilot/helpers/routine'
+require 'legion/extensions/agentic/executive/autopilot/helpers/mode_event'
+require 'legion/extensions/agentic/executive/autopilot/helpers/autopilot_engine'
+require 'legion/extensions/agentic/executive/autopilot/runners/cognitive_autopilot'
+require 'legion/extensions/agentic/executive/autopilot/client'
 
 module Legion
   module Extensions

@@ -17,16 +17,18 @@ module Legion
               end
 
               def register_task(name:, domain:, difficulty: 0.5)
-                return { error: :max_tasks_reached } if @tasks.size >= Constants::MAX_TASKS
-                return { error: :invalid_domain } unless Constants::TASK_DOMAINS.include?(domain)
+                return { error: :max_tasks_reached } if @tasks.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TASKS
+                unless Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::TASK_DOMAINS.include?(domain)
+                  return { error: :invalid_domain }
+                end
 
-                task = TrainingTask.new(name: name, domain: domain, difficulty: difficulty)
+                task = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::TrainingTask.new(name: name, domain: domain, difficulty: difficulty)
                 @tasks[task.id] = task
                 task
               end
 
               def perform_switch(from_task_id:, to_task_id:)
-                return { error: :max_trials_reached } if @trials.size >= Constants::MAX_TRIALS
+                return { error: :max_trials_reached } if @trials.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TRIALS
 
                 from_task = @tasks[from_task_id]
                 to_task   = @tasks[to_task_id]
@@ -37,7 +39,7 @@ module Legion
                 cost     = compute_switch_cost(from_task, to_task)
                 accuracy = compute_accuracy(to_task, cost)
 
-                trial = SwitchTrial.new(
+                trial = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::SwitchTrial.new(
                   from_task_id: from_task_id,
                   to_task_id:   to_task_id,
                   switch_cost:  cost,
@@ -63,7 +65,7 @@ module Legion
 
                 session = @current_session.dup
                 @sessions << session
-                @sessions.shift while @sessions.size > Constants::MAX_SESSIONS
+                @sessions.shift while @sessions.size > Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_SESSIONS
                 @current_session = nil
                 session
               end
@@ -119,8 +121,8 @@ module Legion
                   average_switch_cost:    average_switch_cost,
                   flexibility_score:      flexibility_score,
                   improvement_rate:       improvement_rate,
-                  flexibility_label:      Constants.label_for(flexibility_score, Constants::FLEXIBILITY_LABELS),
-                  progress_label:         Constants.label_for(1.0 - average_switch_cost, Constants::PROGRESS_LABELS),
+                  flexibility_label:      Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(flexibility_score, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::FLEXIBILITY_LABELS),
+                  progress_label:         Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(1.0 - average_switch_cost, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::PROGRESS_LABELS),
                   costly_trial_ratio:     costly_ratio,
                   successful_trial_ratio: success_ratio
                 }
@@ -141,9 +143,10 @@ module Legion
                 domain_penalty    = from_task.domain == to_task.domain ? 0.0 : 0.2
                 difficulty_gap    = (to_task.difficulty - from_task.difficulty).abs * 0.3
                 practice_discount = [from_task.practice_count * 0.005, 0.15].min
-                fatigue_penalty   = [@trials.size * Constants::FATIGUE_RATE * 0.01, 0.1].min
+                fatigue_penalty   = [@trials.size * Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::FATIGUE_RATE * 0.01, 0.1].min
 
-                raw = Constants::DEFAULT_SWITCH_COST + domain_penalty + difficulty_gap - practice_discount + fatigue_penalty
+                base = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::DEFAULT_SWITCH_COST
+                raw = base + domain_penalty + difficulty_gap - practice_discount + fatigue_penalty
                 raw.clamp(0.0, 1.0).round(10)
               end
 

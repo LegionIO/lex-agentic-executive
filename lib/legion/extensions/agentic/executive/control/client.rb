@@ -6,10 +6,10 @@ module Legion
       module Executive
         module Control
           class Client
-            include Runners::CognitiveControl
+            include Legion::Extensions::Agentic::Executive::Control::Runners::CognitiveControl
 
             def initialize(controller: nil)
-              @controller = controller || Helpers::Controller.new
+              @controller = controller || Legion::Extensions::Agentic::Executive::Control::Helpers::Controller.new
             end
           end
         end

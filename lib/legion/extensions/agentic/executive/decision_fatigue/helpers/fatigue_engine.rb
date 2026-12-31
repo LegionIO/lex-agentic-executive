@@ -11,7 +11,7 @@ module Legion
 
               def initialize
                 @decisions       = []
-                @willpower       = Constants::DEFAULT_WILLPOWER
+                @willpower       = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::DEFAULT_WILLPOWER
                 @total_decisions = 0
                 @session_start   = Time.now.utc
                 @next_id         = 1
@@ -19,10 +19,10 @@ module Legion
 
               def make_decision(label:, decision_type: :routine, complexity: 0.5)
                 complexity = complexity.clamp(0.0, 1.0)
-                cost       = complexity * Constants::DEPLETION_RATE
-                @willpower = [@willpower - cost, Constants::QUALITY_FLOOR].max
+                cost       = complexity * Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::DEPLETION_RATE
+                @willpower = [@willpower - cost, Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::QUALITY_FLOOR].max
 
-                record = DecisionRecord.new(
+                record = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::DecisionRecord.new(
                   id:              @next_id,
                   label:           label,
                   decision_type:   decision_type,
@@ -34,25 +34,25 @@ module Legion
                 @next_id         += 1
                 @total_decisions += 1
                 @decisions << record
-                @decisions.shift while @decisions.size > Constants::MAX_DECISIONS
+                @decisions.shift while @decisions.size > Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::MAX_DECISIONS
 
                 record
               end
 
               def current_quality
-                @willpower.clamp(Constants::QUALITY_FLOOR, 1.0)
+                @willpower.clamp(Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::QUALITY_FLOOR, 1.0)
               end
 
               def quality_label
-                Constants.quality_label_for(current_quality)
+                Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants.quality_label_for(current_quality)
               end
 
-              def rest!(amount: Constants::RECOVERY_RATE)
+              def rest!(amount: Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::RECOVERY_RATE)
                 @willpower = [@willpower + amount, 1.0].min
               end
 
               def full_rest!
-                @willpower = Constants::DEFAULT_WILLPOWER
+                @willpower = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::Constants::DEFAULT_WILLPOWER
               end
 
               def decisions_since_rest

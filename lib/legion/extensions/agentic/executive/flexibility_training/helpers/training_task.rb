@@ -23,14 +23,15 @@ module Legion
 
               def practice!
                 @practice_count += 1
-                improvement = (Constants::IMPROVEMENT_RATE / (1.0 + (@practice_count * 0.1))).round(10)
+                rate = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::IMPROVEMENT_RATE
+                improvement = (rate / (1.0 + (@practice_count * 0.1))).round(10)
                 @baseline_performance = [(@baseline_performance + improvement), 1.0].min.round(10)
                 self
               end
 
               def difficulty_label
-                index = (@difficulty * (Constants::DIFFICULTY_LEVELS.size - 1)).round
-                Constants::DIFFICULTY_LEVELS[index]
+                index = (@difficulty * (Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::DIFFICULTY_LEVELS.size - 1)).round
+                Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::DIFFICULTY_LEVELS[index]
               end
 
               def to_h

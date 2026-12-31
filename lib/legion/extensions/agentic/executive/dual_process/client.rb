@@ -12,10 +12,10 @@ module Legion
       module Executive
         module DualProcess
           class Client
-            include Runners::DualProcess
+            include Legion::Extensions::Agentic::Executive::DualProcess::Runners::DualProcess
 
             def initialize(engine: nil)
-              @engine = engine || Helpers::DualProcessEngine.new
+              @engine = engine || Legion::Extensions::Agentic::Executive::DualProcess::Helpers::DualProcessEngine.new
             end
           end
         end

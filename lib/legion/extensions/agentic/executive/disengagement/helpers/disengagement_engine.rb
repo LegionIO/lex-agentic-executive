@@ -7,14 +7,14 @@ module Legion
         module Disengagement
           module Helpers
             class DisengagementEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants
 
               def initialize
                 @goals = {}
               end
 
               def create_goal(label:, domain:)
-                goal = Goal.new(label: label, domain: domain)
+                goal = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Goal.new(label: label, domain: domain)
                 @goals[goal.id] = goal
                 goal
               end
@@ -42,9 +42,9 @@ module Legion
               end
 
               def disengage_goal(goal_id:, reason:)
-                unless Constants::DISENGAGE_REASONS.include?(reason.to_sym)
+                unless Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DISENGAGE_REASONS.include?(reason.to_sym)
                   raise ArgumentError,
-                        "invalid reason: #{reason.inspect}, must be one of #{Constants::DISENGAGE_REASONS}"
+                        "invalid reason: #{reason.inspect}, must be one of #{Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DISENGAGE_REASONS}"
                 end
 
                 goal = fetch_goal!(goal_id)
@@ -78,7 +78,7 @@ module Legion
 
               def decay_all
                 active_goals.each do |goal|
-                  new_progress = (goal.progress - DECAY_RATE).clamp(0.0, 1.0)
+                  new_progress = (goal.progress - Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DECAY_RATE).clamp(0.0, 1.0)
                   goal.check_progress!(new_progress: new_progress, effort: 0.0)
                 end
               end

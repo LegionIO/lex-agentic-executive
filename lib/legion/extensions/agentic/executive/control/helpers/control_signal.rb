@@ -7,13 +7,13 @@ module Legion
         module Control
           module Helpers
             class ControlSignal
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
               attr_reader :effort_level, :conflict_detected, :error_detected,
                           :novelty_detected
 
               def initialize
-                @effort_level = DEFAULT_EFFORT
+                @effort_level = Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::DEFAULT_EFFORT
                 @conflict_detected = false
                 @error_detected = false
                 @novelty_detected = false
@@ -21,17 +21,17 @@ module Legion
 
               def detect_conflict
                 @conflict_detected = true
-                @effort_level = [@effort_level + CONFLICT_BOOST, EFFORT_CEILING].min
+                @effort_level = [@effort_level + Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::CONFLICT_BOOST, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_CEILING].min
               end
 
               def detect_error
                 @error_detected = true
-                @effort_level = [@effort_level + ERROR_BOOST, EFFORT_CEILING].min
+                @effort_level = [@effort_level + Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::ERROR_BOOST, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_CEILING].min
               end
 
               def detect_novelty
                 @novelty_detected = true
-                @effort_level = [@effort_level + NOVELTY_BOOST, EFFORT_CEILING].min
+                @effort_level = [@effort_level + Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::NOVELTY_BOOST, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_CEILING].min
               end
 
               def reset_detections
@@ -41,23 +41,23 @@ module Legion
               end
 
               def mode
-                return :override if @effort_level >= OVERRIDE_THRESHOLD
-                return :controlled if @effort_level >= CONTROLLED_THRESHOLD
+                return :override if @effort_level >= Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::OVERRIDE_THRESHOLD
+                return :controlled if @effort_level >= Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::CONTROLLED_THRESHOLD
 
                 :automatic
               end
 
               def effort_label
-                EFFORT_LABELS.each { |range, lbl| return lbl if range.cover?(@effort_level) }
+                Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_LABELS.each { |range, lbl| return lbl if range.cover?(@effort_level) }
                 :automatic
               end
 
               def decay
-                @effort_level = [@effort_level - EFFORT_DECAY, EFFORT_FLOOR].max
+                @effort_level = [@effort_level - Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_DECAY, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_FLOOR].max
               end
 
-              def recover(amount: EFFORT_RECOVERY)
-                @effort_level = [@effort_level + amount, EFFORT_CEILING].min
+              def recover(amount: Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_RECOVERY)
+                @effort_level = [@effort_level + amount, Legion::Extensions::Agentic::Executive::Control::Helpers::Constants::EFFORT_CEILING].min
               end
 
               def to_h

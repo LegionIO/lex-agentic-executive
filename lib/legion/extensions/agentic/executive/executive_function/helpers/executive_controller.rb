@@ -20,7 +20,7 @@ module Legion
               attr_reader :current_task_set, :task_history, :inhibition_log, :update_log
 
               def initialize
-                @components = EF_COMPONENTS.to_h { |n| [n, EfComponent.new(name: n)] }
+                @components = EF_COMPONENTS.to_h { |n| [n, Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::EfComponent.new(name: n)] }
                 @current_task_set = nil
                 @task_history    = []
                 @inhibition_log  = []

@@ -20,7 +20,7 @@ module Legion
                 @detected_at  = Time.now.utc
               end
 
-              def correct!(amount: Constants::CALIBRATION_BOOST)
+              def correct!(amount: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::CALIBRATION_BOOST)
                 @declination = (@declination - amount.abs).clamp(0.0, 1.0).round(10)
                 self
               end
@@ -31,7 +31,7 @@ module Legion
                 self
               end
 
-              def decay!(rate: Constants::DECLINATION_DECAY)
+              def decay!(rate: Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_DECAY)
                 @strength = (@strength - rate.abs).clamp(0.0, 1.0).round(10)
                 @declination = (@declination - (rate.abs * 0.5)).clamp(0.0, 1.0).round(10)
                 self
@@ -46,7 +46,9 @@ module Legion
               end
 
               def declination_label
-                Constants.label_for(Constants::DECLINATION_LABELS, @declination)
+                Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::DECLINATION_LABELS, @declination
+                )
               end
 
               def to_h
@@ -66,11 +68,11 @@ module Legion
               private
 
               def validate_bias!(val)
-                return if Constants::BIAS_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::BIAS_TYPES.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown bias type: #{val.inspect}; " \
-                      "must be one of #{Constants::BIAS_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Executive::Compass::Helpers::Constants::BIAS_TYPES.inspect}"
               end
             end
           end

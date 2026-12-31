@@ -7,7 +7,7 @@ module Legion
         module DissonanceResolution
           module Helpers
             class ResolutionEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants
 
               def initialize
                 @conflicts         = {}
@@ -15,9 +15,9 @@ module Legion
                 @strategy_successes = Hash.new(0)
               end
 
-              def create_conflict(belief_a:, belief_b:, domain: :general, tension: DEFAULT_TENSION)
+              def create_conflict(belief_a:, belief_b:, domain: :general, tension: Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::DEFAULT_TENSION)
                 prune_if_needed
-                conflict = DissonanceConflict.new(
+                conflict = Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::DissonanceConflict.new(
                   belief_a: belief_a,
                   belief_b: belief_b,
                   domain:   domain,
@@ -32,7 +32,7 @@ module Legion
                 return nil unless conflict
 
                 strat = strategy.to_sym
-                return nil unless STRATEGIES.include?(strat)
+                return nil unless Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::STRATEGIES.include?(strat)
 
                 @strategy_history[strat] += 1
                 conflict.apply_strategy!(strategy: strat, effectiveness: effectiveness)
@@ -69,7 +69,7 @@ module Legion
               end
 
               def strategy_report
-                STRATEGIES.map do |strat|
+                Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::STRATEGIES.map do |strat|
                   uses = @strategy_history[strat]
                   successes = @strategy_successes[strat]
                   {
@@ -138,7 +138,7 @@ module Legion
               private
 
               def prune_if_needed
-                return if @conflicts.size < MAX_CONFLICTS
+                return if @conflicts.size < Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::MAX_CONFLICTS
 
                 oldest_resolved = resolved_conflicts.min_by(&:created_at)
                 if oldest_resolved

@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'compass/version'
-require_relative 'compass/helpers/constants'
-require_relative 'compass/helpers/bearing'
-require_relative 'compass/helpers/magnetic_bias'
-require_relative 'compass/helpers/compass_engine'
-require_relative 'compass/runners/cognitive_compass'
-require_relative 'compass/client'
+require 'legion/extensions/agentic/executive/compass/version'
+require 'legion/extensions/agentic/executive/compass/helpers/constants'
+require 'legion/extensions/agentic/executive/compass/helpers/bearing'
+require 'legion/extensions/agentic/executive/compass/helpers/magnetic_bias'
+require 'legion/extensions/agentic/executive/compass/helpers/compass_engine'
+require 'legion/extensions/agentic/executive/compass/runners/cognitive_compass'
+require 'legion/extensions/agentic/executive/compass/client'
 
 module Legion
   module Extensions

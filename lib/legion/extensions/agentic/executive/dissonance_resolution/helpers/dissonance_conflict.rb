@@ -9,12 +9,12 @@ module Legion
         module DissonanceResolution
           module Helpers
             class DissonanceConflict
-              include Constants
+              include Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants
 
               attr_reader :id, :belief_a, :belief_b, :domain, :tension,
                           :strategy_used, :outcome, :attempts, :created_at, :resolved_at
 
-              def initialize(belief_a:, belief_b:, domain: :general, tension: DEFAULT_TENSION)
+              def initialize(belief_a:, belief_b:, domain: :general, tension: Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::DEFAULT_TENSION)
                 @id            = SecureRandom.uuid
                 @belief_a      = belief_a
                 @belief_b      = belief_b
@@ -28,12 +28,12 @@ module Legion
               end
 
               def tension_label
-                match = TENSION_LABELS.find { |range, _| range.cover?(@tension) }
+                match = Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::TENSION_LABELS.find { |range, _| range.cover?(@tension) }
                 match ? match.last : :resolved
               end
 
               def resolved?
-                @tension <= RESOLUTION_THRESHOLD
+                @tension <= Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::RESOLUTION_THRESHOLD
               end
 
               def apply_strategy!(strategy:, effectiveness: 0.3)
@@ -53,7 +53,7 @@ module Legion
               end
 
               def decay!
-                @tension = (@tension - TENSION_DECAY).clamp(0.0, 1.0).round(10)
+                @tension = (@tension - Legion::Extensions::Agentic::Executive::DissonanceResolution::Helpers::Constants::TENSION_DECAY).clamp(0.0, 1.0).round(10)
                 @outcome = :resolved if resolved? && @outcome == :ongoing
                 @resolved_at = Time.now.utc if resolved? && @resolved_at.nil?
                 self

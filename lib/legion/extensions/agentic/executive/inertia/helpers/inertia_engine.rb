@@ -7,7 +7,7 @@ module Legion
         module Inertia
           module Helpers
             class InertiaEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
               def initialize
                 @beliefs = {}
@@ -15,7 +15,7 @@ module Legion
 
               def form_belief(content:, domain: :factual, conviction: 0.5)
                 prune_if_needed
-                belief = Belief.new(content: content, domain: domain, conviction: conviction)
+                belief = Legion::Extensions::Agentic::Executive::Inertia::Helpers::Belief.new(content: content, domain: domain, conviction: conviction)
                 @beliefs[belief.id] = belief
                 belief
               end
@@ -53,7 +53,7 @@ module Legion
               end
 
               def average_inertia
-                return DEFAULT_INERTIA if @beliefs.empty?
+                return Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::DEFAULT_INERTIA if @beliefs.empty?
 
                 inertias = @beliefs.values.map(&:inertia)
                 (inertias.sum / inertias.size).round(10)
@@ -97,7 +97,7 @@ module Legion
               private
 
               def prune_if_needed
-                return if @beliefs.size < MAX_BELIEFS
+                return if @beliefs.size < Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants::MAX_BELIEFS
 
                 most_flexible = @beliefs.values.min_by(&:inertia)
                 @beliefs.delete(most_flexible.id) if most_flexible

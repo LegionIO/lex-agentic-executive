@@ -48,7 +48,7 @@ module Legion
 
                 step.complete!(result: result)
                 @updated_at = Time.now.utc
-                @status = :completed if progress >= Constants::COMPLETION_THRESHOLD
+                @status = :completed if progress >= Legion::Extensions::Agentic::Executive::Planning::Helpers::Constants::COMPLETION_THRESHOLD
                 step
               end
 
@@ -62,7 +62,7 @@ module Legion
               end
 
               def complete?
-                @status == :completed || progress >= Constants::COMPLETION_THRESHOLD
+                @status == :completed || progress >= Legion::Extensions::Agentic::Executive::Planning::Helpers::Constants::COMPLETION_THRESHOLD
               end
 
               def failed?
@@ -70,7 +70,7 @@ module Legion
               end
 
               def stale?
-                (Time.now.utc - @updated_at) > Constants::STALE_PLAN_THRESHOLD
+                (Time.now.utc - @updated_at) > Legion::Extensions::Agentic::Executive::Planning::Helpers::Constants::STALE_PLAN_THRESHOLD
               end
 
               def increment_replan!

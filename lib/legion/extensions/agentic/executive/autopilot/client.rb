@@ -6,10 +6,10 @@ module Legion
       module Executive
         module Autopilot
           class Client
-            include Runners::CognitiveAutopilot
+            include Legion::Extensions::Agentic::Executive::Autopilot::Runners::CognitiveAutopilot
 
             def initialize(engine: nil)
-              @default_engine = engine || Helpers::AutopilotEngine.new
+              @default_engine = engine || Legion::Extensions::Agentic::Executive::Autopilot::Helpers::AutopilotEngine.new
             end
           end
         end

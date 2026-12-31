@@ -10,12 +10,12 @@ module Legion
       module Executive
         module Load
           class Client
-            include Runners::CognitiveLoad
+            include Legion::Extensions::Agentic::Executive::Load::Runners::CognitiveLoad
 
             attr_reader :load_model
 
             def initialize(load_model: nil, **)
-              @load_model = load_model || Helpers::LoadModel.new
+              @load_model = load_model || Legion::Extensions::Agentic::Executive::Load::Helpers::LoadModel.new
             end
           end
         end

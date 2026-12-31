@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'dwell/version'
-require_relative 'dwell/helpers/constants'
-require_relative 'dwell/helpers/dwell_topic'
-require_relative 'dwell/helpers/dwell_engine'
-require_relative 'dwell/runners/cognitive_dwell'
-require_relative 'dwell/client'
+require 'legion/extensions/agentic/executive/dwell/version'
+require 'legion/extensions/agentic/executive/dwell/helpers/constants'
+require 'legion/extensions/agentic/executive/dwell/helpers/dwell_topic'
+require 'legion/extensions/agentic/executive/dwell/helpers/dwell_engine'
+require 'legion/extensions/agentic/executive/dwell/runners/cognitive_dwell'
+require 'legion/extensions/agentic/executive/dwell/client'
 
 module Legion
   module Extensions

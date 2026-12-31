@@ -14,10 +14,11 @@ module Legion
               end
 
               def create_intention(description:, trigger_type:, trigger_condition:,
-                                   urgency: Constants::DEFAULT_URGENCY, domain: nil, expires_at: nil)
-                evict_oldest! if @intentions.size >= Constants::MAX_INTENTIONS
+                                   urgency: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::DEFAULT_URGENCY,
+                                   domain: nil, expires_at: nil)
+                evict_oldest! if @intentions.size >= Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::MAX_INTENTIONS
 
-                intention = Intention.new(
+                intention = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Intention.new(
                   description:       description,
                   trigger_type:      trigger_type,
                   trigger_condition: trigger_condition,
@@ -120,7 +121,7 @@ module Legion
 
               def intention_report
                 all    = @intentions.values
-                counts = Constants::STATUS_TYPES.to_h do |s|
+                counts = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::STATUS_TYPES.to_h do |s|
                   [s, all.count { |i| i.status == s }]
                 end
                 {

@@ -7,14 +7,14 @@ module Legion
         module Load
           module Helpers
             class LoadModel
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Load::Helpers::Constants
 
               attr_reader :intrinsic, :extraneous, :germane, :capacity, :load_history
 
-              def initialize(capacity: DEFAULT_CAPACITY)
-                @intrinsic     = DEFAULT_INTRINSIC
-                @extraneous    = DEFAULT_EXTRANEOUS
-                @germane       = DEFAULT_GERMANE
+              def initialize(capacity: Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_CAPACITY)
+                @intrinsic     = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_INTRINSIC
+                @extraneous    = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_EXTRANEOUS
+                @germane       = Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_GERMANE
                 @capacity      = capacity.to_f
                 @load_history  = []
               end
@@ -31,19 +31,19 @@ module Legion
               end
 
               def add_intrinsic(amount:, source: :unknown)
-                @intrinsic = ema_update(@intrinsic, amount.to_f.clamp(0.0, 1.0), INTRINSIC_ALPHA)
+                @intrinsic = ema_update(@intrinsic, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::INTRINSIC_ALPHA)
                 record_snapshot(event: :intrinsic_added, source: source)
                 self
               end
 
               def add_extraneous(amount:, source: :unknown)
-                @extraneous = ema_update(@extraneous, amount.to_f.clamp(0.0, 1.0), EXTRANEOUS_ALPHA)
+                @extraneous = ema_update(@extraneous, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::EXTRANEOUS_ALPHA)
                 record_snapshot(event: :extraneous_added, source: source)
                 self
               end
 
               def add_germane(amount:, source: :unknown)
-                @germane = ema_update(@germane, amount.to_f.clamp(0.0, 1.0), GERMANE_ALPHA)
+                @germane = ema_update(@germane, amount.to_f.clamp(0.0, 1.0), Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::GERMANE_ALPHA)
                 record_snapshot(event: :germane_added, source: source)
                 self
               end
@@ -55,9 +55,9 @@ module Legion
               end
 
               def decay
-                @intrinsic  = decay_toward(@intrinsic, DEFAULT_INTRINSIC)
-                @extraneous = decay_toward(@extraneous, DEFAULT_EXTRANEOUS)
-                @germane    = decay_toward(@germane, DEFAULT_GERMANE)
+                @intrinsic  = decay_toward(@intrinsic, Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_INTRINSIC)
+                @extraneous = decay_toward(@extraneous, Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_EXTRANEOUS)
+                @germane    = decay_toward(@germane, Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::DEFAULT_GERMANE)
                 record_snapshot(event: :decay, source: :tick)
                 self
               end
@@ -69,11 +69,11 @@ module Legion
               end
 
               def overloaded?
-                load_ratio >= OVERLOAD_THRESHOLD
+                load_ratio >= Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::OVERLOAD_THRESHOLD
               end
 
               def underloaded?
-                load_ratio <= UNDERLOAD_THRESHOLD
+                load_ratio <= Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::UNDERLOAD_THRESHOLD
               end
 
               def germane_ratio
@@ -83,7 +83,7 @@ module Legion
               end
 
               def load_label
-                LOAD_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::LOAD_LABELS.each do |range, label|
                   return label if range.cover?(load_ratio)
                 end
                 :idle
@@ -122,7 +122,7 @@ module Legion
 
               def decay_toward(current, resting)
                 delta = current - resting
-                (current - (delta * LOAD_DECAY)).clamp(0.0, 1.0)
+                (current - (delta * Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::LOAD_DECAY)).clamp(0.0, 1.0)
               end
 
               def record_snapshot(event:, source:)
@@ -135,7 +135,7 @@ module Legion
                   germane:    @germane.round(4),
                   load_ratio: load_ratio.round(4)
                 }
-                @load_history.shift while @load_history.size > MAX_LOAD_HISTORY
+                @load_history.shift while @load_history.size > Legion::Extensions::Agentic::Executive::Load::Helpers::Constants::MAX_LOAD_HISTORY
               end
             end
           end

@@ -7,15 +7,15 @@ module Legion
         module LoadBalancing
           module Helpers
             class LoadBalancer
-              include Constants
+              include Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants
 
               def initialize
                 @subsystems = {}
               end
 
-              def register_subsystem(name:, subsystem_type: :general, capacity: DEFAULT_CAPACITY)
+              def register_subsystem(name:, subsystem_type: :general, capacity: Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY)
                 prune_if_needed
-                subsystem = Subsystem.new(
+                subsystem = Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Subsystem.new(
                   name:           name,
                   subsystem_type: subsystem_type,
                   capacity:       capacity
@@ -60,7 +60,7 @@ module Legion
                   target = underloaded.min_by(&:utilization)
                   break unless target
 
-                  transfer_amount = [REBALANCE_STEP, over.current_load * 0.2].min
+                  transfer_amount = [Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::REBALANCE_STEP, over.current_load * 0.2].min
                   shed = over.shed_load!(amount: transfer_amount)
                   target.add_load!(amount: shed)
                   transfers += 1
@@ -123,7 +123,7 @@ module Legion
               private
 
               def prune_if_needed
-                return if @subsystems.size < MAX_SUBSYSTEMS
+                return if @subsystems.size < Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::MAX_SUBSYSTEMS
 
                 least_used = @subsystems.values.min_by(&:tasks_processed)
                 @subsystems.delete(least_used.id) if least_used

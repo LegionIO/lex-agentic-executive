@@ -29,7 +29,7 @@ module Legion
               end
 
               def switch_cost_label
-                Constants.label_for(@switch_cost, Constants::SWITCH_COST_LABELS)
+                Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(@switch_cost, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::SWITCH_COST_LABELS)
               end
 
               def to_h

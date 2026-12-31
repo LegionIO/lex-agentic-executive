@@ -7,22 +7,22 @@ module Legion
         module Triage
           module Helpers
             class TriageEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants
 
               attr_reader :capacity
 
               def initialize
                 @demands  = {}
-                @capacity = CAPACITY_DEFAULT
+                @capacity = Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_DEFAULT
               end
 
               def add_demand(description:, domain: :general, severity: :moderate, urgency: :soon)
                 prune_if_needed
-                demand = Demand.new(
+                demand = Legion::Extensions::Agentic::Executive::Triage::Helpers::Demand.new(
                   description: description, domain: domain, severity: severity, urgency: urgency
                 )
                 @demands[demand.id] = demand
-                drain_capacity!(demand.triage_score * CAPACITY_DRAIN)
+                drain_capacity!(demand.triage_score * Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_DRAIN)
                 demand.triage!
                 demand
               end
@@ -40,7 +40,7 @@ module Legion
                 return nil unless demand
 
                 demand.complete!
-                restore_capacity!(CAPACITY_RESTORE)
+                restore_capacity!(Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_RESTORE)
                 demand
               end
 
@@ -49,7 +49,7 @@ module Legion
                 return nil unless demand&.active?
 
                 demand.defer!
-                restore_capacity!(CAPACITY_RESTORE * 0.5)
+                restore_capacity!(Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_RESTORE * 0.5)
                 demand
               end
 
@@ -58,7 +58,7 @@ module Legion
                 return nil unless demand&.active?
 
                 demand.drop!
-                restore_capacity!(CAPACITY_RESTORE)
+                restore_capacity!(Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_RESTORE)
                 demand
               end
 
@@ -81,19 +81,28 @@ module Legion
               end
 
               def overloaded?
-                @capacity <= OVERLOAD_THRESHOLD
+                @capacity <= Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::OVERLOAD_THRESHOLD
               end
 
               def queue_pressure
                 return 0.0 if @demands.empty?
 
-                (active_demands.size.to_f / MAX_QUEUE_SIZE).clamp(0.0, 1.0).round(10)
+                (active_demands.size.to_f / Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::MAX_QUEUE_SIZE).clamp(0.0, 1.0).round(10)
               end
 
-              def capacity_label = Constants.label_for(CAPACITY_LABELS, @capacity)
-              def queue_label = Constants.label_for(QUEUE_LABELS, queue_pressure)
+              def capacity_label
+                Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_LABELS, @capacity
+                )
+              end
 
-              def restore_capacity!(amount = CAPACITY_RESTORE)
+              def queue_label
+                Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::QUEUE_LABELS, queue_pressure
+                )
+              end
+
+              def restore_capacity!(amount = Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::CAPACITY_RESTORE)
                 @capacity = (@capacity + amount).clamp(0.0, 1.0).round(10)
                 self
               end
@@ -131,7 +140,7 @@ module Legion
               end
 
               def prune_if_needed
-                return if @demands.size < MAX_DEMANDS
+                return if @demands.size < Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::MAX_DEMANDS
 
                 oldest_completed = completed_demands.min_by(&:created_at)
                 if oldest_completed

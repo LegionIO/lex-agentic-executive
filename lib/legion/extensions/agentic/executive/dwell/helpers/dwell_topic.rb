@@ -9,7 +9,7 @@ module Legion
         module Dwell
           module Helpers
             class DwellTopic
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants
 
               attr_reader :id, :content, :topic_type, :salience, :novelty,
                           :emotional_intensity, :complexity, :dwell_level,
@@ -31,12 +31,12 @@ module Legion
 
               def engage!
                 @engagement_count += 1
-                @dwell_level = (@dwell_level + ENGAGEMENT_BOOST).clamp(0.0, 1.0).round(10)
+                @dwell_level = (@dwell_level + Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::ENGAGEMENT_BOOST).clamp(0.0, 1.0).round(10)
                 self
               end
 
               def decay!
-                @dwell_level = (@dwell_level - DWELL_DECAY).clamp(0.0, 1.0).round(10)
+                @dwell_level = (@dwell_level - Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::DWELL_DECAY).clamp(0.0, 1.0).round(10)
                 @novelty = (@novelty - 0.02).clamp(0.0, 1.0).round(10)
                 self
               end
@@ -48,15 +48,15 @@ module Legion
               end
 
               def sticky?
-                @dwell_level >= STICKY_THRESHOLD
+                @dwell_level >= Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::STICKY_THRESHOLD
               end
 
               def fleeting?
-                @dwell_level <= FLEETING_THRESHOLD
+                @dwell_level <= Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::FLEETING_THRESHOLD
               end
 
               def ruminating?
-                @dwell_level >= RUMINATION_THRESHOLD
+                @dwell_level >= Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::RUMINATION_THRESHOLD
               end
 
               def disengagement_difficulty
@@ -64,18 +64,18 @@ module Legion
               end
 
               def dwell_label
-                match = DWELL_LABELS.find { |range, _| range.cover?(@dwell_level) }
+                match = Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::DWELL_LABELS.find { |range, _| range.cover?(@dwell_level) }
                 match ? match.last : :fleeting
               end
 
               def engagement_label
                 score = ((@dwell_level * 0.6) + (@salience * 0.4)).round(10)
-                match = ENGAGEMENT_LABELS.find { |range, _| range.cover?(score) }
+                match = Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::ENGAGEMENT_LABELS.find { |range, _| range.cover?(score) }
                 match ? match.last : :disengaged
               end
 
               def disengage_label
-                match = DISENGAGE_LABELS.find { |range, _| range.cover?(disengagement_difficulty) }
+                match = Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::DISENGAGE_LABELS.find { |range, _| range.cover?(disengagement_difficulty) }
                 match ? match.last : :effortless
               end
 
@@ -104,11 +104,11 @@ module Legion
               private
 
               def compute_initial_dwell
-                (BASE_DWELL +
-                 (@salience * SALIENCE_WEIGHT) +
-                 (@novelty * NOVELTY_WEIGHT) +
-                 (@emotional_intensity * EMOTION_WEIGHT) +
-                 (@complexity * COMPLEXITY_WEIGHT)).clamp(0.0, 1.0).round(10)
+                (Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::BASE_DWELL +
+                 (@salience * Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::SALIENCE_WEIGHT) +
+                 (@novelty * Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::NOVELTY_WEIGHT) +
+                 (@emotional_intensity * Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::EMOTION_WEIGHT) +
+                 (@complexity * Legion::Extensions::Agentic::Executive::Dwell::Helpers::Constants::COMPLEXITY_WEIGHT)).clamp(0.0, 1.0).round(10)
               end
             end
           end

@@ -12,12 +12,12 @@ module Legion
       module Executive
         module Planning
           class Client
-            include Runners::Planning
+            include Legion::Extensions::Agentic::Executive::Planning::Runners::Planning
 
             attr_reader :plan_store
 
             def initialize(plan_store: nil, **)
-              @plan_store = plan_store || Helpers::PlanStore.new
+              @plan_store = plan_store || Legion::Extensions::Agentic::Executive::Planning::Helpers::PlanStore.new
             end
           end
         end

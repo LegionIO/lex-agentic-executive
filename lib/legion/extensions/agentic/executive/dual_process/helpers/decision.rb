@@ -17,7 +17,7 @@ module Legion
                 @query              = query
                 @domain             = domain
                 @system_used        = system_used
-                @confidence         = confidence.clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                @confidence         = confidence.clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING)
                 @complexity         = complexity.clamp(0.0, 1.0)
                 @heuristic_id       = opts.fetch(:heuristic_id, nil)
                 @outcome            = nil

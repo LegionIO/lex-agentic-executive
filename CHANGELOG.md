@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.30] - 2026-12-31
+
+### Fixed
+- Resolve existing faculty requires, sibling classes and imported constants through their complete gem-rooted paths while retaining public positional/default-Hash calls and actor behavior.
+
 ## [0.2.29] - 2026-12-31
 
 ### Fixed

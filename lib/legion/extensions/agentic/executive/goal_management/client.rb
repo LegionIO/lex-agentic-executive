@@ -15,7 +15,7 @@ module Legion
       module Executive
         module GoalManagement
           class Client
-            include Runners::GoalManagement
+            include Legion::Extensions::Agentic::Executive::GoalManagement::Runners::GoalManagement
 
             LISTENER_MUTEX = Mutex.new
             private_constant :LISTENER_MUTEX
@@ -26,8 +26,8 @@ module Legion
             end
 
             def initialize(**)
-              @engine = Helpers::GoalEngine.new
-              @feedback_listener = Helpers::FeedbackListener.new(engine: @engine)
+              @engine = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
+              @feedback_listener = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::FeedbackListener.new(engine: @engine)
               start_listener_once
             end
 

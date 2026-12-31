@@ -6,10 +6,10 @@ module Legion
       module Executive
         module LoadBalancing
           class Client
-            include Runners::CognitiveLoadBalancing
+            include Legion::Extensions::Agentic::Executive::LoadBalancing::Runners::CognitiveLoadBalancing
 
             def engine
-              @engine ||= Helpers::LoadBalancer.new
+              @engine ||= Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::LoadBalancer.new
             end
           end
         end

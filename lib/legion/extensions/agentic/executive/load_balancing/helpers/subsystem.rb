@@ -9,12 +9,12 @@ module Legion
         module LoadBalancing
           module Helpers
             class Subsystem
-              include Constants
+              include Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants
 
               attr_reader :id, :name, :subsystem_type, :capacity, :current_load,
                           :tasks_processed, :tasks_shed, :created_at
 
-              def initialize(name:, subsystem_type: :general, capacity: DEFAULT_CAPACITY)
+              def initialize(name:, subsystem_type: :general, capacity: Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY)
                 @id              = SecureRandom.uuid
                 @name            = name
                 @subsystem_type  = subsystem_type.to_sym
@@ -32,28 +32,28 @@ module Legion
               end
 
               def load_label
-                match = LOAD_LABELS.find { |range, _| range.cover?(utilization) }
+                match = Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::LOAD_LABELS.find { |range, _| range.cover?(utilization) }
                 match ? match.last : :overloaded
               end
 
               def overloaded?
-                utilization >= OVERLOAD_THRESHOLD
+                utilization >= Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::OVERLOAD_THRESHOLD
               end
 
               def underloaded?
-                utilization <= UNDERLOAD_THRESHOLD
+                utilization <= Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::UNDERLOAD_THRESHOLD
               end
 
               def health
                 if overloaded?
-                  [1.0 - ((utilization - OVERLOAD_THRESHOLD) * 3), 0.0].max.round(10)
+                  [1.0 - ((utilization - Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::OVERLOAD_THRESHOLD) * 3), 0.0].max.round(10)
                 else
                   1.0
                 end
               end
 
               def health_label
-                match = HEALTH_LABELS.find { |range, _| range.cover?(health) }
+                match = Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::HEALTH_LABELS.find { |range, _| range.cover?(health) }
                 match ? match.last : :failing
               end
 

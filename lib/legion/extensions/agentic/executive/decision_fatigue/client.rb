@@ -11,10 +11,10 @@ module Legion
       module Executive
         module DecisionFatigue
           class Client
-            include Runners::DecisionFatigue
+            include Legion::Extensions::Agentic::Executive::DecisionFatigue::Runners::DecisionFatigue
 
             def initialize(**)
-              @fatigue_engine = Helpers::FatigueEngine.new
+              @fatigue_engine = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::FatigueEngine.new
             end
 
             private

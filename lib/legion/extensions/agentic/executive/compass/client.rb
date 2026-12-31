@@ -6,7 +6,7 @@ module Legion
       module Executive
         module Compass
           class Client
-            include Runners::CognitiveCompass
+            include Legion::Extensions::Agentic::Executive::Compass::Runners::CognitiveCompass
           end
         end
       end

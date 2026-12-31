@@ -3,6 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Agentic::Executive, 'runner logging' do
+  it 'preserves historical keyword-as-positional Hash and explicit Hash calls' do
+    drives = { curiosity: 0.4, corrective: 0.0 }
+    result = Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.weighted_drives(**drives)
+    expect(result).to eq(Legion::Extensions::Agentic::Executive::Volition::Helpers::DriveSynthesizer.weighted_drives(drives))
+    expect(result).to include(curiosity: include(raw: 0.4), corrective: include(raw: 0.0))
+    goal = { content: 'review release', domain: :perception, priority: 0.0 }
+    implicit = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Decomposer.decompose_heuristic(**goal)
+    explicit = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Decomposer.decompose_heuristic(goal)
+    expect(implicit).to eq(explicit)
+    expect(implicit).to all(include(priority: 0.0, domain: :perception))
+  end
+
   {
     Autopilot:            [:register_routine, { pattern: 'private pattern' }],
     Chunking:             [:add_item, { content: 'private item' }],

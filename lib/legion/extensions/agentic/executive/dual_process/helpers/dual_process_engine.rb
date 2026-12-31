@@ -7,17 +7,18 @@ module Legion
         module DualProcess
           module Helpers
             class DualProcessEngine
-              include Constants
+              include Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants
 
               def initialize
-                @effort_budget = MAX_EFFORT_BUDGET
+                @effort_budget = Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_EFFORT_BUDGET
                 @heuristics    = {}
                 @decisions     = []
               end
 
-              def register_heuristic(pattern:, domain:, response:, confidence: DEFAULT_CONFIDENCE)
-                heuristic = Heuristic.new(pattern: pattern, domain: domain, response: response, confidence: confidence)
-                if @heuristics.size >= MAX_HEURISTICS
+              def register_heuristic(pattern:, domain:, response:, confidence: Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE)
+                heuristic = Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Heuristic.new(pattern: pattern, domain: domain, response: response,
+                                                                                                        confidence: confidence)
+                if @heuristics.size >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_HEURISTICS
                   oldest_key = @heuristics.min_by { |_, h| h.last_used_at || h.created_at }.first
                   @heuristics.delete(oldest_key)
                 end
@@ -27,13 +28,13 @@ module Legion
 
               def route_decision(query:, domain:, complexity:)
                 matching = find_matching_heuristic(query, domain)
-                use_system_one = complexity < COMPLEXITY_THRESHOLD &&
+                use_system_one = complexity < Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::COMPLEXITY_THRESHOLD &&
                                  matching &&
-                                 matching.confidence >= SYSTEM_ONE_THRESHOLD
+                                 matching.confidence >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::SYSTEM_ONE_THRESHOLD
 
                 if use_system_one
                   { system: :system_one, reason: :heuristic_match, heuristic_id: matching.id }
-                elsif @effort_budget >= EFFORT_COST
+                elsif @effort_budget >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::EFFORT_COST
                   { system: :system_two, reason: complexity_reason(complexity, matching) }
                 else
                   { system: :system_one, reason: :effort_depleted, fatigue: true }
@@ -49,13 +50,15 @@ module Legion
                   confidence = matching.confidence
                   response   = matching.response
                 else
-                  confidence = (DEFAULT_CONFIDENCE - FATIGUE_PENALTY).clamp(CONFIDENCE_FLOOR, CONFIDENCE_CEILING)
-                  response   = :no_heuristic
+                  confidence = (Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE - Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::FATIGUE_PENALTY).clamp(
+                    Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING
+                  )
+                  response = :no_heuristic
                 end
 
                 elapsed = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - start) * 1000).round
 
-                decision = Decision.new(
+                decision = Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Decision.new(
                   query:              query,
                   domain:             domain,
                   system_used:        :system_one,
@@ -71,20 +74,20 @@ module Legion
 
               def execute_system_two(query:, domain:, deliberation: {})
                 start = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-                @effort_budget = (@effort_budget - EFFORT_COST).clamp(0.0, MAX_EFFORT_BUDGET)
+                @effort_budget = (@effort_budget - Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::EFFORT_COST).clamp(0.0, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_EFFORT_BUDGET)
 
-                confidence = deliberation.fetch(:confidence, DEFAULT_CONFIDENCE + HEURISTIC_BOOST)
-                                         .clamp(CONFIDENCE_FLOOR, CONFIDENCE_CEILING)
+                confidence = deliberation.fetch(:confidence, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DEFAULT_CONFIDENCE + Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::HEURISTIC_BOOST)
+                                         .clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING)
                 response   = deliberation.fetch(:response, :deliberated)
                 elapsed    = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - start) * 1000).round
 
-                decision = Decision.new(
+                decision = Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Decision.new(
                   query:              query,
                   domain:             domain,
                   system_used:        :system_two,
                   confidence:         confidence,
-                  complexity:         deliberation.fetch(:complexity, COMPLEXITY_THRESHOLD),
-                  effort_cost:        EFFORT_COST,
+                  complexity:         deliberation.fetch(:complexity, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::COMPLEXITY_THRESHOLD),
+                  effort_cost:        Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::EFFORT_COST,
                   processing_time_ms: elapsed
                 )
                 store_decision(decision)
@@ -92,7 +95,9 @@ module Legion
               end
 
               def record_outcome(decision_id:, outcome:)
-                return { success: false, reason: :invalid_outcome } unless Constants::DECISION_OUTCOMES.include?(outcome)
+                unless Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DECISION_OUTCOMES.include?(outcome)
+                  return { success: false, reason: :invalid_outcome }
+                end
 
                 decision = @decisions.find { |d| d.id == decision_id }
                 return { success: false, reason: :not_found } unless decision
@@ -108,23 +113,26 @@ module Legion
               end
 
               def effort_level
-                @effort_budget / MAX_EFFORT_BUDGET
+                @effort_budget / Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_EFFORT_BUDGET
               end
 
               def routing_label
-                ROUTING_LABELS.find { |range, _| range.cover?(effort_level) }&.last || :unknown
+                Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::ROUTING_LABELS.find do |range, _|
+                  range.cover?(effort_level)
+                end&.last || :unknown
               end
 
               def recover_effort
-                @effort_budget = (@effort_budget + EFFORT_RECOVERY_RATE).clamp(0.0, MAX_EFFORT_BUDGET)
+                @effort_budget = (@effort_budget + Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::EFFORT_RECOVERY_RATE).clamp(0.0, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_EFFORT_BUDGET)
               end
 
               def decay_heuristics
                 @heuristics.each_value do |h|
                   next unless h.use_count.positive?
 
-                  delta = -DECAY_RATE
-                  h.instance_variable_set(:@confidence, (h.confidence + delta).clamp(CONFIDENCE_FLOOR, CONFIDENCE_CEILING))
+                  delta = -Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::DECAY_RATE
+                  h.instance_variable_set(:@confidence,
+                                          (h.confidence + delta).clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING))
                 end
               end
 
@@ -180,7 +188,7 @@ module Legion
               end
 
               def complexity_reason(complexity, matching)
-                if complexity >= COMPLEXITY_THRESHOLD
+                if complexity >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::COMPLEXITY_THRESHOLD
                   :high_complexity
                 elsif matching.nil?
                   :no_heuristic
@@ -190,7 +198,7 @@ module Legion
               end
 
               def store_decision(decision)
-                @decisions.shift if @decisions.size >= MAX_DECISIONS
+                @decisions.shift if @decisions.size >= Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::MAX_DECISIONS
                 @decisions << decision
               end
             end

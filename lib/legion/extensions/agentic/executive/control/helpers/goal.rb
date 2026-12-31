@@ -7,7 +7,7 @@ module Legion
         module Control
           module Helpers
             class Goal
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
               attr_reader :id, :description, :domain, :priority, :state, :progress, :created_at
 

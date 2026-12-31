@@ -11,10 +11,10 @@ module Legion
       module Executive
         module ProspectiveMemory
           class Client
-            include Runners::ProspectiveMemory
+            include Legion::Extensions::Agentic::Executive::ProspectiveMemory::Runners::ProspectiveMemory
 
             def initialize(**)
-              @prospective_engine = Helpers::ProspectiveEngine.new
+              @prospective_engine = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::ProspectiveEngine.new
             end
 
             private

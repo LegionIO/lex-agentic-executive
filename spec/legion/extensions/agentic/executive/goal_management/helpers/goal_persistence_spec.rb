@@ -58,6 +58,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
       goal_hash = { id: 'g-001', content: 'test', domain: :safety, priority: 0.7,
                     status: :active, progress: 0.0, sub_goal_ids: [] }
       persistence.save_goal(goal_hash)
+      expect(persistence.save_goal(**goal_hash)).to be_truthy
       loaded = persistence.load_goal('g-001')
       expect(loaded[:content]).to eq('test')
       # JSON round-trip: symbol values become strings; Goal.from_h re-symbolizes via to_sym

@@ -11,11 +11,16 @@ module Legion
                 @debts = {}
               end
 
-              def create_debt(label:, debt_type:, principal: Constants::DEFAULT_PRINCIPAL, domain: 'general')
-                return { created: false, reason: :debt_type_invalid } unless Constants::DEBT_TYPES.include?(debt_type.to_sym)
-                return { created: false, reason: :limit_reached } if @debts.size >= Constants::MAX_DEBTS
+              def create_debt(label:, debt_type:, principal: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEFAULT_PRINCIPAL,
+                              domain: 'general')
+                unless Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEBT_TYPES.include?(debt_type.to_sym)
+                  return { created: false, reason: :debt_type_invalid }
+                end
+                if @debts.size >= Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::MAX_DEBTS
+                  return { created: false, reason: :limit_reached }
+                end
 
-                item = DebtItem.new(
+                item = Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::DebtItem.new(
                   label:     label,
                   debt_type: debt_type,
                   principal: principal,
@@ -25,7 +30,7 @@ module Legion
                 { created: true, debt_id: item.id, debt: item.to_h }
               end
 
-              def repay_debt(debt_id:, amount: Constants::REPAYMENT_RATE)
+              def repay_debt(debt_id:, amount: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::REPAYMENT_RATE)
                 item = @debts[debt_id]
                 return { found: false } unless item
                 return { found: true, repaid: false, reason: :already_repaid } if item.repaid?
@@ -78,7 +83,7 @@ module Legion
 
               def debt_report
                 active = @debts.values.reject(&:repaid?)
-                by_type = Constants::DEBT_TYPES.to_h do |type|
+                by_type = Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::DEBT_TYPES.to_h do |type|
                   typed = active.select { |d| d.debt_type == type }
                   [type, { count: typed.size, total_cost: typed.sum(&:total_cost).round(10) }]
                 end

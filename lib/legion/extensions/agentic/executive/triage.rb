@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'triage/version'
-require_relative 'triage/helpers/constants'
-require_relative 'triage/helpers/demand'
-require_relative 'triage/helpers/triage_engine'
-require_relative 'triage/runners/cognitive_triage'
-require_relative 'triage/client'
+require 'legion/extensions/agentic/executive/triage/version'
+require 'legion/extensions/agentic/executive/triage/helpers/constants'
+require 'legion/extensions/agentic/executive/triage/helpers/demand'
+require 'legion/extensions/agentic/executive/triage/helpers/triage_engine'
+require 'legion/extensions/agentic/executive/triage/runners/cognitive_triage'
+require 'legion/extensions/agentic/executive/triage/client'
 
 module Legion
   module Extensions

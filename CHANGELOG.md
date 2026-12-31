@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.28] - 2026-12-31
+
+### Fixed
+- Keep deliberation ownership and goal identities stable across native JSON formatting changes, while retaining exact same-owner historical scopes, withdrawals, vetoes and replay history.
+- Require the published `legion-json >= 1.3.0` native generator APIs used for these identities.
+
 ## [0.2.27] - 2026-12-31
 
 ### Fixed

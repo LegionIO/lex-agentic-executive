@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.27
+**Version**: 0.2.28
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -37,6 +37,13 @@ Domain consolidation gem for executive function, goal management, planning, and 
 | `Executive::CognitiveDebt` | `lex-cognitive-debt` | Accumulated cognitive obligations and deferred processing |
 
 ## Private goals
+
+Deliberation uses the native JSON generator from `legion-json >= 1.3.0` for stable identity hashes. Existing
+compact and pretty JSON identities remain readable only for the exact same
+agent, identity and optional generation tuple. Restoring retains the saved scope,
+goal IDs, withdrawals, vetoes and replay markers without resetting or rewriting
+them. New goals use stable hashes; both historical encodings remain checked when
+honoring a withdrawal after compaction.
 
 `Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` turns independent observations into scoped goals using the existing goal lifecycle. The caller owns the durable snapshot and authorization checks. Deliberation never starts an event listener, writes to the goal cache or dispatches a task.
 

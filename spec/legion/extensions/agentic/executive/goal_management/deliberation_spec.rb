@@ -15,6 +15,61 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement, '.deliber
     Legion::JSON.load(Legion::JSON.dump(result.fetch(:snapshot)))
   end
 
+  describe 'serializer-independent identity' do
+    %i[generate pretty_generate].each do |encoding|
+      it "retains #{encoding} identity and denials across a serializer change" do
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(encoding, value) }
+        # Produce the actual historical pretty encoding before restoring with
+        # the stable generator. No production snapshot is rewritten.
+        allow(Legion::JSON).to receive(:generate) { |value| Legion::JSON.pretty_generate(value) } if encoding == :pretty_generate
+        original = consider(signals: [fact(id: 'a'), fact(id: 'b'), fact(id: 'preference', kind: :preference, domain: :release),
+                                      fact(id: 'withdraw', kind: :revoked, domain: :release),
+                                      fact(id: 'veto', kind: :rejected, veto: true, domain: :deploy)])
+        snapshot = saved(result: original)
+        # Compaction may remove a closed row, but its withdrawal still applies.
+        snapshot[:goals].reject! { |row| row[:domain] == 'release' }
+        allow(Legion::JSON).to receive(:generate).and_call_original
+        alternative = encoding == :generate ? :pretty_generate : :generate
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(alternative, value) }
+
+        restored = consider(snapshot: snapshot)
+        expect(restored[:snapshot]).to eq(snapshot)
+        expect(restored[:selected][:id]).to eq(original[:selected][:id])
+        incoming = [fact(id: 'c'), fact(id: 'renew-a', domain: :release), fact(id: 'renew-b', domain: :release),
+                    fact(id: 'blocked-a', domain: :deploy), fact(id: 'blocked-b', domain: :deploy)]
+        updated = consider(snapshot: saved(result: restored), signals: incoming)
+        expect(updated[:selected]).to include(id: original[:selected][:id], evidence_ids: %w[a b c])
+        expect(updated[:snapshot][:scope]).to eq(snapshot[:scope])
+        expect(updated[:snapshot][:withdrawals]).to eq(snapshot[:withdrawals])
+        expect(updated[:vetoes]).to eq(original[:vetoes])
+        expect(updated[:goals].map { |row| row[:domain] }).to eq(['review'])
+        expect(consider(snapshot: saved(result: updated), signals: incoming)[:changed]).to be(false)
+        mixed = consider(snapshot: saved(result: updated), signals: [fact(id: 'new-question', kind: :question, focus: :audit)])
+        expect(mixed[:goals].first[:id]).to eq(original[:selected][:id])
+        expect(consider(snapshot: saved(result: mixed))[:snapshot]).to eq(mixed[:snapshot])
+        invalid = saved(result: mixed)
+        invalid[:goals].last[:id] = 'f' * 64
+        expect { consider(snapshot: invalid) }.to raise_error(Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot)
+        [{ agent_id: 'other' }, { identity: 'other' }, { generation: 2 }].each do |owner|
+          expect { consider(snapshot: snapshot, **owner) }
+            .to raise_error(Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot)
+        end
+      end
+    end
+
+    it 'creates stable new identities regardless of dump formatting, including Unicode owners' do
+      owner = { agent_id: 'agent-é', identity: 'reader/β', generation: 'project:one' }
+      snapshots = %i[generate pretty_generate].map do |encoding|
+        allow(Legion::JSON).to receive(:dump) { |value, **| Legion::JSON.public_send(encoding, value) }
+        consider(**owner, signals: [fact(id: 'a'), fact(id: 'b')])[:snapshot]
+      end
+      expect(snapshots.first).to eq(snapshots.last)
+      expect(consider(**owner, snapshot: snapshots.first)[:snapshot]).to eq(snapshots.first)
+      expect { consider(**owner, snapshot: snapshots.first.merge(scope: 'f' * 64)) }
+        .to raise_error(Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot)
+    end
+  end
+
   describe 'goal settings' do
     include_context 'with Executive goal settings'
 

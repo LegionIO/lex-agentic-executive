@@ -4,7 +4,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
-        VERSION = '0.2.27'
+        VERSION = '0.2.33'
       end
     end
   end

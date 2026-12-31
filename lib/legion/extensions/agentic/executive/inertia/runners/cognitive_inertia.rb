@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Inertia
           module Runners
+            # Local callable operations for belief strength, inertia and revision.
             module CognitiveInertia
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Inertia::Helpers
               include Legion::Extensions::Agentic::Executive::Inertia::Helpers::Constants
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
@@ -72,12 +74,6 @@ module Legion
                 report = eng.inertia_report
                 log.debug { "[inertia] action=inertia_report beliefs=#{report[:total_beliefs]} entrenched=#{report[:entrenched_count]}" }
                 { success: true, report: report }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::Inertia::Helpers::InertiaEngine.new
               end
             end
           end

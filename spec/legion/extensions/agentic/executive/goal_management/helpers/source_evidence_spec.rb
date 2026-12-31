@@ -43,7 +43,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   end
 
   describe '.authored_quotes?' do
-    def authored?(text, *excerpts, scope: 'item', bindings: spans, ordered: [])
+    def authored?(text, *excerpts, scope: 'item', bindings: spans, ordered: [], **)
       described_class.authored_quotes?(body: text, scope: scope, sources: [source], spans: bindings, quotes: excerpts, ordered: ordered)
     end
 

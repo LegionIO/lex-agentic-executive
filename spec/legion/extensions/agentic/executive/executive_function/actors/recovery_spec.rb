@@ -10,6 +10,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::ExecutiveFunction::Actor:
     expect(actor.runner_class).to eq(Legion::Extensions::Agentic::Executive::ExecutiveFunction::Runners::ExecutiveFunction)
     expect(actor.runner_function).to eq('executive_function_stats')
     expect(actor.run_now?).to be(false)
+    expect(actor.remote_invocable?).to be(false)
     expect(actor.use_runner?).to be(false)
     expect(actor.generate_task?).to be(false)
     expect(actor.check_subtask?).to be(false)

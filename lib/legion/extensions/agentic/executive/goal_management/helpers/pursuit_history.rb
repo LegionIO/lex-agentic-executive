@@ -11,8 +11,6 @@ module Legion
             # The working list owns plans and drafts. A tried approach can
             # outlive the work only while its exact scoped need remains.
             module PursuitHistory
-              private
-
               def graded
                 @state.fetch(:graded, [])
               end

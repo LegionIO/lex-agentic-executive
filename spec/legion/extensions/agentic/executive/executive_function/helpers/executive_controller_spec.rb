@@ -6,6 +6,24 @@ require 'legion/extensions/agentic/executive/executive_function/helpers/executiv
 RSpec.describe Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController do
   subject(:ctrl) { described_class.new }
 
+  it 'bounds completed update history while keeping successful updates and their count cumulative' do
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { executive_function: { max_update_history: 2 } } } }) do
+      3.times { |value| expect(ctrl.update_wm(slot: :context, old_value: nil, new_value: value)[:success]).to be(true) }
+      expect(ctrl.update_log.map { |entry| entry[:new_value] }).to eq([1, 2])
+      expect(ctrl.to_h[:update_count]).to eq(3)
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { executive_function: { max_update_history: 0 } } } }) do
+        expect(ctrl.update_wm(slot: :context, old_value: 2, new_value: 3)[:success]).to be(true)
+        expect(ctrl.update_log).to be_empty
+        expect(ctrl.to_h[:update_count]).to eq(4)
+      end
+      before = ctrl.to_h
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { executive_function: { max_update_history: -1 } } } }) do
+        expect { ctrl.update_wm(slot: :context, old_value: 3, new_value: 4) }.to raise_error(ArgumentError, /max_update_history/)
+        expect(ctrl.to_h).to eq(before)
+      end
+    end
+  end
+
   describe '#initialize' do
     it 'has all three EF components' do
       described_class::EF_COMPONENTS.each do |name|

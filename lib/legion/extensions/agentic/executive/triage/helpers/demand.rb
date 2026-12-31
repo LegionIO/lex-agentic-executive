@@ -8,18 +8,19 @@ module Legion
       module Executive
         module Triage
           module Helpers
+            # Tracks the severity, urgency and state of a demand.
             class Demand
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants
 
               attr_reader :id, :description, :domain, :severity, :urgency,
                           :triage_score, :status, :created_at, :triaged_at
 
-              def initialize(description:, domain: :general, severity: :moderate, urgency: :soon)
+              def initialize(description:, domain: :general, severity: :moderate, urgency: :soon, **)
                 @id           = SecureRandom.uuid
                 @description  = description
                 @domain       = domain.to_sym
-                @severity     = validate_level(severity, SEVERITY_LEVELS, :moderate)
-                @urgency      = validate_level(urgency, URGENCY_LEVELS, :soon)
+                @severity     = validate_level(severity, Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::SEVERITY_LEVELS, :moderate)
+                @urgency      = validate_level(urgency, Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::URGENCY_LEVELS, :soon)
                 @triage_score = compute_triage_score
                 @status       = :pending
                 @created_at   = Time.now.utc
@@ -57,7 +58,9 @@ module Legion
               end
 
               def triage_label
-                Constants.label_for(TRIAGE_LABELS, @triage_score)
+                Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::TRIAGE_LABELS, @triage_score
+                )
               end
 
               def red?
@@ -80,16 +83,14 @@ module Legion
                 }
               end
 
-              private
-
               def validate_level(level, valid_levels, default)
                 sym = level.to_sym
                 valid_levels.include?(sym) ? sym : default
               end
 
               def compute_triage_score
-                sev = SEVERITY_WEIGHTS.fetch(@severity, 0.5)
-                urg = URGENCY_WEIGHTS.fetch(@urgency, 0.5)
+                sev = Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::SEVERITY_WEIGHTS.fetch(@severity, 0.5)
+                urg = Legion::Extensions::Agentic::Executive::Triage::Helpers::Constants::URGENCY_WEIGHTS.fetch(@urgency, 0.5)
                 ((sev * 0.6) + (urg * 0.4)).round(10)
               end
             end

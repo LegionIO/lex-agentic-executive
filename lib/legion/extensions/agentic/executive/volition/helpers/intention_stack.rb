@@ -8,7 +8,14 @@ module Legion
     module Agentic
       module Executive
         module Volition
+          # Creates state for accepted intentions and their source context when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def intention_stack
+              @intention_stack ||= Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new
+            end
+
+            # Admits, ranks and updates active intentions.
             class IntentionStack
               attr_reader :intentions
 
@@ -125,8 +132,6 @@ module Legion
                   top_intention: top&.slice(:intention_id, :drive, :domain, :goal, :salience)
                 }
               end
-
-              private
 
               def sort!
                 @intentions.sort_by! { |i| -(i[:salience] || 0) }

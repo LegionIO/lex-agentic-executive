@@ -7,11 +7,12 @@ module Legion
     module Agentic
       module Executive
         module Chunking
+          # Local receiver for grouping and retrieving related information.
           class Client
-            include Runners::CognitiveChunking
+            include Legion::Extensions::Agentic::Executive::Chunking::Runners::CognitiveChunking
 
             def initialize(**)
-              @chunking_engine = Helpers::ChunkingEngine.new
+              @chunking_engine = Legion::Extensions::Agentic::Executive::Chunking::Helpers::ChunkingEngine.new
             end
           end
         end

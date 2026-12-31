@@ -10,14 +10,13 @@ module Legion
     module Agentic
       module Executive
         module ProspectiveMemory
+          # Local receiver for future intentions and their triggers.
           class Client
-            include Runners::ProspectiveMemory
+            include Legion::Extensions::Agentic::Executive::ProspectiveMemory::Runners::ProspectiveMemory
 
             def initialize(**)
-              @prospective_engine = Helpers::ProspectiveEngine.new
+              @prospective_engine = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::ProspectiveEngine.new
             end
-
-            private
 
             attr_reader :prospective_engine
           end

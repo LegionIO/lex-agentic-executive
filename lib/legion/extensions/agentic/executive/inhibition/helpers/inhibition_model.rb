@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Inhibition
           module Helpers
+            # Evaluates inhibitory demand and records applied strategies.
             class InhibitionModel
               attr_reader :willpower, :inhibition_log, :suppressed_count, :failed_count, :redirected_count
 
@@ -20,7 +21,7 @@ module Legion
               def evaluate_impulse(impulse)
                 if impulse.auto_suppressible?
                   :auto_suppress
-                elsif @willpower < Constants::WILLPOWER_THRESHOLD
+                elsif @willpower < Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::WILLPOWER_THRESHOLD
                   :failed
                 else
                   select_strategy(impulse)
@@ -51,19 +52,19 @@ module Legion
                 }
 
                 @inhibition_log << entry
-                @inhibition_log.shift while @inhibition_log.size > Constants::MAX_INHIBITION_LOG
+                @inhibition_log.shift while @inhibition_log.size > Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::MAX_INHIBITION_LOG
 
                 entry
               end
 
               def recover_willpower
-                @willpower = [@willpower + Constants::FATIGUE_RECOVERY_RATE, 1.0].min
+                @willpower = [@willpower + Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::FATIGUE_RECOVERY_RATE, 1.0].min
               end
 
               def willpower_status
                 if @willpower >= 0.6
                   :healthy
-                elsif @willpower >= Constants::WILLPOWER_THRESHOLD
+                elsif @willpower >= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::WILLPOWER_THRESHOLD
                   :depleted
                 else
                   :exhausted
@@ -78,15 +79,13 @@ module Legion
               end
 
               def delay_discount(reward_value, delay_ticks)
-                reward_value / (1.0 + (Constants::DELAY_DISCOUNT_RATE * delay_ticks))
+                reward_value / (1.0 + (Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::DELAY_DISCOUNT_RATE * delay_ticks))
               end
 
               def stroop_conflict?(automatic_response, controlled_response)
                 automatic_response != controlled_response &&
-                  automatic_strength(automatic_response) >= Constants::STROOP_CONFLICT_THRESHOLD
+                  automatic_strength(automatic_response) >= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::STROOP_CONFLICT_THRESHOLD
               end
-
-              private
 
               def select_strategy(impulse)
                 case impulse.type
@@ -104,14 +103,14 @@ module Legion
               end
 
               def deplete_willpower(strength)
-                depletion  = Constants::FATIGUE_PER_INHIBITION * strength
+                depletion  = Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::FATIGUE_PER_INHIBITION * strength
                 @willpower = [@willpower - depletion, 0.0].max
               end
 
               def automatic_strength(response)
                 return response[:strength] if response.is_a?(Hash) && response.key?(:strength)
 
-                Constants::STROOP_CONFLICT_THRESHOLD
+                Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::STROOP_CONFLICT_THRESHOLD
               end
             end
           end

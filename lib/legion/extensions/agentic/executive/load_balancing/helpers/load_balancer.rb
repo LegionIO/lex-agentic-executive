@@ -6,16 +6,18 @@ module Legion
       module Executive
         module LoadBalancing
           module Helpers
+            # Tracks subsystem utilization and proposes load transfers.
             class LoadBalancer
-              include Constants
+              include Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants
 
               def initialize
                 @subsystems = {}
               end
 
-              def register_subsystem(name:, subsystem_type: :general, capacity: DEFAULT_CAPACITY)
+              def register_subsystem(name:, subsystem_type: :general,
+                                     capacity: Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::DEFAULT_CAPACITY, **)
                 prune_if_needed
-                subsystem = Subsystem.new(
+                subsystem = Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Subsystem.new(
                   name:           name,
                   subsystem_type: subsystem_type,
                   capacity:       capacity
@@ -24,21 +26,21 @@ module Legion
                 subsystem
               end
 
-              def assign_load(subsystem_id:, amount:)
+              def assign_load(subsystem_id:, amount:, **)
                 subsystem = @subsystems[subsystem_id]
                 return nil unless subsystem
 
                 subsystem.add_load!(amount: amount)
               end
 
-              def shed_load(subsystem_id:, amount:)
+              def shed_load(subsystem_id:, amount:, **)
                 subsystem = @subsystems[subsystem_id]
                 return nil unless subsystem
 
                 subsystem.shed_load!(amount: amount)
               end
 
-              def auto_assign(amount:, subsystem_type: nil)
+              def auto_assign(amount:, subsystem_type: nil, **)
                 candidates = if subsystem_type
                                @subsystems.values.select { |s| s.subsystem_type == subsystem_type.to_sym }
                              else
@@ -60,7 +62,7 @@ module Legion
                   target = underloaded.min_by(&:utilization)
                   break unless target
 
-                  transfer_amount = [REBALANCE_STEP, over.current_load * 0.2].min
+                  transfer_amount = [Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::REBALANCE_STEP, over.current_load * 0.2].min
                   shed = over.shed_load!(amount: transfer_amount)
                   target.add_load!(amount: shed)
                   transfers += 1
@@ -77,12 +79,12 @@ module Legion
                 @subsystems.values.select(&:underloaded?)
               end
 
-              def subsystems_by_type(subsystem_type:)
+              def subsystems_by_type(subsystem_type:, **)
                 st = subsystem_type.to_sym
                 @subsystems.values.select { |s| s.subsystem_type == st }
               end
 
-              def most_loaded(limit: 5)
+              def most_loaded(limit: 5, **)
                 @subsystems.values.sort_by { |s| -s.utilization }.first(limit)
               end
 
@@ -120,10 +122,8 @@ module Legion
                 }
               end
 
-              private
-
               def prune_if_needed
-                return if @subsystems.size < MAX_SUBSYSTEMS
+                return if @subsystems.size < Legion::Extensions::Agentic::Executive::LoadBalancing::Helpers::Constants::MAX_SUBSYSTEMS
 
                 least_used = @subsystems.values.min_by(&:tasks_processed)
                 @subsystems.delete(least_used.id) if least_used

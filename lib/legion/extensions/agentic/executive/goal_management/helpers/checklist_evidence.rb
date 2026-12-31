@@ -53,7 +53,7 @@ module Legion
                 | (?<![\p{N}_.])#{NUMBER}[[:blank:]]*[%％‰٪]
               }x
 
-              module_function
+              extend self
 
               # A draft-only limit does not justify changing an otherwise
               # supported plan. Leave primary evidence and mandatory reviews
@@ -84,7 +84,6 @@ module Legion
               def symbolic_bound?(artifact)
                 artifact.is_a?(Hash) && (BOUND.match?(artifact[:body]) || BOUND.match?(artifact[:title]))
               end
-              private_class_method :symbolic_bound?
 
               def supported?(need:, artifact:, sources: [], **)
                 return true unless applies?(need: need, artifact: artifact)
@@ -118,7 +117,6 @@ module Legion
               def title_supported?(text, inputs, typed)
                 bounds_supported?(text, inputs) && (!typed || covered?(text, inputs))
               end
-              private_class_method :title_supported?
 
               def row_supported?(line, inputs, typed)
                 return false unless bounds_supported?(line, inputs)
@@ -127,7 +125,6 @@ module Legion
                 action, separator, condition = line.partition(' — ')
                 !separator.empty? && covered?(action, inputs) && covered?(condition, inputs, CONDITION)
               end
-              private_class_method :row_supported?
 
               def bounds_supported?(text, inputs)
                 limits = text.scan(BOUND)
@@ -136,7 +133,6 @@ module Legion
                 cited = inputs.flat_map { |source| source.scan(BOUND) }.map { |value| value.gsub(/[[:blank:]]+/, '') }
                 limits.all? { |value| cited.include?(value.gsub(/[[:blank:]]+/, '')) }
               end
-              private_class_method :bounds_supported?
 
               def covered?(text, inputs, pattern = LITERAL)
                 return false if text.count('`').odd?
@@ -148,7 +144,6 @@ module Legion
                   !token.strip.empty? && inputs.any? { |source| exact.match?(source) }
                 end
               end
-              private_class_method :covered?
             end
           end
         end

@@ -85,8 +85,6 @@ module Legion
                 { snapshot: snapshot, goals: goals, selected: preferred_goal(active), vetoes: active_vetoes, changed: changed }
               end
 
-              private
-
               # Apply any pending human decisions against their saved revisions
               # before a policy change can move a goal between active and blocked.
               def refresh_priorities!
@@ -107,7 +105,14 @@ module Legion
               end
 
               def digest(parts)
-                Digest::SHA256.hexdigest(json_dump(parts)).freeze
+                Digest::SHA256.hexdigest(json_generate(parts)).freeze
+              end
+
+              # Historical JSON adapters emitted either compact or pretty JSON.
+              # Admit only these exact encodings of the current tuple, never a
+              # scope supplied by another owner or an arbitrary serializer.
+              def digest_encodings(parts)
+                [digest(parts), Digest::SHA256.hexdigest(json_pretty_generate(parts)).freeze].uniq
               end
 
               # Legacy callers can supply string keys. Keep only declared fields
@@ -126,9 +131,11 @@ module Legion
                 data = fields(raw: snapshot, keys: %i[version scope recent_ids goals withdrawals vetoes])
                 raise Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot, 'invalid goal snapshot' unless data
 
-                unless data[:version] == SCHEMA_VERSION && data[:scope] == @scope
+                unless data[:version] == SCHEMA_VERSION && digest_encodings(@owner.values).include?(data[:scope])
                   raise Legion::Extensions::Agentic::Executive::GoalManagement::InvalidSnapshot, 'wrong goal snapshot version or owner'
                 end
+
+                @scope = data[:scope].dup.freeze
 
                 recent = data[:recent_ids]
                 rows = data[:goals]
@@ -211,7 +218,7 @@ module Legion
                 return false unless goal[:kind] == 'skill_gap' ? label?(goal[:method]) : goal[:method].nil?
                 return false unless valid_status?(goal)
 
-                goal[:id] == goal_id(goal)
+                goal_ids(goal).include?(goal[:id])
               end
 
               def valid_status?(goal)
@@ -317,11 +324,19 @@ module Legion
               end
 
               def goal_id(record)
-                digest([@scope, record[:kind], record[:domain], record[:focus], record[:method], record[:evidence_ids].first])
+                goal_ids(record).first
+              end
+
+              def goal_ids(record)
+                digest_encodings([@scope, record[:kind], record[:domain], record[:focus], record[:method], record[:evidence_ids].first])
               end
 
               def withdrawal_key(goal)
-                digest([@scope, goal[:kind], goal[:domain], goal[:focus], goal[:method]])
+                withdrawal_keys(goal).first
+              end
+
+              def withdrawal_keys(goal)
+                digest_encodings([@scope, goal[:kind], goal[:domain], goal[:focus], goal[:method]])
               end
 
               def stale?(record, signal)
@@ -409,7 +424,7 @@ module Legion
 
                 # A durable veto survives compaction. At capacity, wait for explicit
                 # direction instead of silently dropping the oldest withdrawal.
-                @withdrawals.size < MAX_WITHDRAWALS && !@withdrawals.include?(withdrawal_key(key))
+                @withdrawals.size < MAX_WITHDRAWALS && !@withdrawals.intersect?(withdrawal_keys(key))
               end
 
               def reconcile_choice(key, signal, preferred)

@@ -3,14 +3,24 @@
 require 'legion/logging'
 require 'legion/extensions/agentic/executive/settings'
 
+require 'legion/extensions/agentic/executive/goal_management/helpers/constants'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_persistence'
+require 'legion/extensions/agentic/executive/goal_management/helpers/goal_engine'
+require 'legion/extensions/agentic/executive/goal_management/helpers/task_dispatcher'
+require 'legion/extensions/agentic/executive/goal_management/helpers/feedback_listener'
+require 'legion/extensions/agentic/executive/goal_management/helpers/decomposer'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module GoalManagement
           module Runners
+            # Local callable operations for goal hierarchies and scoped work.
             module GoalManagement
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers
               extend self
 
               def add_goal(content:, parent_id: nil, domain: :general,
@@ -146,16 +156,6 @@ module Legion
                 listening = feedback_listener.listening?
                 log.debug { "[goal_management] action=start_feedback_listener listening=#{listening}" } unless started
                 { success: true, listening: listening }
-              end
-
-              private
-
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
-              end
-
-              def feedback_listener
-                @feedback_listener ||= Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::FeedbackListener.new(engine: engine)
               end
             end
           end

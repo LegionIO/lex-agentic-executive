@@ -12,6 +12,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for heuristic and deliberate processing.
         module DualProcess
         end
       end

@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module FlexibilityTraining
+          # Creates state for practice tasks and measured switching trials when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def flexibility_engine
+              @flexibility_engine ||= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::FlexibilityEngine.new
+            end
+
+            # Tracks practice tasks and measured switching trials.
             class FlexibilityEngine
               attr_reader :tasks, :trials, :sessions
 
@@ -16,17 +23,19 @@ module Legion
                 @current_session = nil
               end
 
-              def register_task(name:, domain:, difficulty: 0.5)
-                return { error: :max_tasks_reached } if @tasks.size >= Constants::MAX_TASKS
-                return { error: :invalid_domain } unless Constants::TASK_DOMAINS.include?(domain)
+              def register_task(name:, domain:, difficulty: 0.5, **)
+                return { error: :max_tasks_reached } if @tasks.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TASKS
+                unless Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::TASK_DOMAINS.include?(domain)
+                  return { error: :invalid_domain }
+                end
 
-                task = TrainingTask.new(name: name, domain: domain, difficulty: difficulty)
+                task = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::TrainingTask.new(name: name, domain: domain, difficulty: difficulty)
                 @tasks[task.id] = task
                 task
               end
 
-              def perform_switch(from_task_id:, to_task_id:)
-                return { error: :max_trials_reached } if @trials.size >= Constants::MAX_TRIALS
+              def perform_switch(from_task_id:, to_task_id:, **)
+                return { error: :max_trials_reached } if @trials.size >= Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_TRIALS
 
                 from_task = @tasks[from_task_id]
                 to_task   = @tasks[to_task_id]
@@ -37,7 +46,7 @@ module Legion
                 cost     = compute_switch_cost(from_task, to_task)
                 accuracy = compute_accuracy(to_task, cost)
 
-                trial = SwitchTrial.new(
+                trial = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::SwitchTrial.new(
                   from_task_id: from_task_id,
                   to_task_id:   to_task_id,
                   switch_cost:  cost,
@@ -63,19 +72,19 @@ module Legion
 
                 session = @current_session.dup
                 @sessions << session
-                @sessions.shift while @sessions.size > Constants::MAX_SESSIONS
+                @sessions.shift while @sessions.size > Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::MAX_SESSIONS
                 @current_session = nil
                 session
               end
 
-              def average_switch_cost(window: 50)
+              def average_switch_cost(window: 50, **)
                 recent = @trials.last(window)
                 return 0.0 if recent.empty?
 
                 (recent.sum(&:switch_cost) / recent.size).round(10)
               end
 
-              def switch_cost_between(from_id:, to_id:)
+              def switch_cost_between(from_id:, to_id:, **)
                 pair_trials = @trials.select { |t| t.from_task_id == from_id && t.to_task_id == to_id }
                 return 0.0 if pair_trials.empty?
 
@@ -99,13 +108,13 @@ module Legion
                 (1.0 - average_switch_cost).round(10)
               end
 
-              def hardest_switches(limit: 5)
+              def hardest_switches(limit: 5, **)
                 pair_averages.sort_by { |_, cost| -cost }.first(limit).map do |pair, cost|
                   { from_task_id: pair[0], to_task_id: pair[1], average_switch_cost: cost.round(10) }
                 end
               end
 
-              def easiest_switches(limit: 5)
+              def easiest_switches(limit: 5, **)
                 pair_averages.sort_by { |_, cost| cost }.first(limit).map do |pair, cost|
                   { from_task_id: pair[0], to_task_id: pair[1], average_switch_cost: cost.round(10) }
                 end
@@ -119,8 +128,8 @@ module Legion
                   average_switch_cost:    average_switch_cost,
                   flexibility_score:      flexibility_score,
                   improvement_rate:       improvement_rate,
-                  flexibility_label:      Constants.label_for(flexibility_score, Constants::FLEXIBILITY_LABELS),
-                  progress_label:         Constants.label_for(1.0 - average_switch_cost, Constants::PROGRESS_LABELS),
+                  flexibility_label:      Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(flexibility_score, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::FLEXIBILITY_LABELS),
+                  progress_label:         Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants.label_for(1.0 - average_switch_cost, Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::PROGRESS_LABELS),
                   costly_trial_ratio:     costly_ratio,
                   successful_trial_ratio: success_ratio
                 }
@@ -135,15 +144,14 @@ module Legion
                 }
               end
 
-              private
-
               def compute_switch_cost(from_task, to_task)
                 domain_penalty    = from_task.domain == to_task.domain ? 0.0 : 0.2
                 difficulty_gap    = (to_task.difficulty - from_task.difficulty).abs * 0.3
                 practice_discount = [from_task.practice_count * 0.005, 0.15].min
-                fatigue_penalty   = [@trials.size * Constants::FATIGUE_RATE * 0.01, 0.1].min
+                fatigue_penalty   = [@trials.size * Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::FATIGUE_RATE * 0.01, 0.1].min
 
-                raw = Constants::DEFAULT_SWITCH_COST + domain_penalty + difficulty_gap - practice_discount + fatigue_penalty
+                base = Legion::Extensions::Agentic::Executive::FlexibilityTraining::Helpers::Constants::DEFAULT_SWITCH_COST
+                raw = base + domain_penalty + difficulty_gap - practice_discount + fatigue_penalty
                 raw.clamp(0.0, 1.0).round(10)
               end
 

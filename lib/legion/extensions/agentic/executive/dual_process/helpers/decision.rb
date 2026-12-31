@@ -8,6 +8,7 @@ module Legion
       module Executive
         module DualProcess
           module Helpers
+            # Records a heuristic or deliberate processing decision and its outcome.
             class Decision
               attr_accessor :outcome
               attr_reader :id, :query, :domain, :system_used, :confidence, :complexity, :heuristic_id, :effort_cost, :processing_time_ms, :created_at
@@ -17,7 +18,7 @@ module Legion
                 @query              = query
                 @domain             = domain
                 @system_used        = system_used
-                @confidence         = confidence.clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                @confidence         = confidence.clamp(Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Executive::DualProcess::Helpers::Constants::CONFIDENCE_CEILING)
                 @complexity         = complexity.clamp(0.0, 1.0)
                 @heuristic_id       = opts.fetch(:heuristic_id, nil)
                 @outcome            = nil

@@ -8,30 +8,31 @@ module Legion
       module Executive
         module Disengagement
           module Helpers
+            # Tracks goal investment, attainability and disengagement state.
             class Goal
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants
 
               attr_reader :id, :label, :domain, :state, :progress, :investment,
                           :progress_history, :created_at, :last_checked_at, :disengage_reason
 
-              def initialize(label:, domain:)
+              def initialize(label:, domain:, **)
                 @id               = SecureRandom.uuid
                 @label            = label
                 @domain           = domain
                 @state            = :active
-                @progress         = DEFAULT_PROGRESS
-                @investment       = DEFAULT_INVESTMENT
+                @progress         = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DEFAULT_PROGRESS
+                @investment       = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::DEFAULT_INVESTMENT
                 @progress_history = []
                 @created_at       = Time.now.utc
                 @last_checked_at  = Time.now.utc
                 @disengage_reason = nil
               end
 
-              def check_progress!(new_progress:, effort:)
+              def check_progress!(new_progress:, effort:, **)
                 clamped = new_progress.clamp(0.0, 1.0)
                 delta   = clamped - @progress
                 @progress_history << delta
-                @progress_history.shift while @progress_history.size > MAX_HISTORY
+                @progress_history.shift while @progress_history.size > Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::MAX_HISTORY
                 @progress         = clamped
                 @investment      += effort
                 @last_checked_at  = Time.now.utc
@@ -41,7 +42,7 @@ module Legion
               def stalled?
                 return false if @progress_history.size < 3
 
-                @progress_history.last(3).all? { |d| d < STALL_THRESHOLD }
+                @progress_history.last(3).all? { |d| d < Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::STALL_THRESHOLD }
               end
 
               def recommend_disengage?
@@ -49,9 +50,9 @@ module Legion
               end
 
               def disengagement_score
-                raw = ((1.0 - recent_progress_rate) * PROGRESS_WEIGHT) +
-                      (opportunity_cost_estimate * OPPORTUNITY_COST_WEIGHT) -
-                      (sunk_cost_resistance * SUNK_COST_WEIGHT)
+                raw = ((1.0 - recent_progress_rate) * Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::PROGRESS_WEIGHT) +
+                      (opportunity_cost_estimate * Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::OPPORTUNITY_COST_WEIGHT) -
+                      (sunk_cost_resistance * Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::SUNK_COST_WEIGHT)
                 raw.clamp(0.0, 1.0)
               end
 
@@ -70,7 +71,7 @@ module Legion
                 last.sum / last.size.to_f
               end
 
-              def disengage!(reason:)
+              def disengage!(reason:, **)
                 @state            = :disengaged
                 @disengage_reason = reason
               end
@@ -81,7 +82,7 @@ module Legion
                   label:                @label,
                   domain:               @domain,
                   state:                @state,
-                  state_label:          STATE_LABELS[@state],
+                  state_label:          Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::STATE_LABELS[@state],
                   progress:             @progress.round(4),
                   investment:           @investment.round(4),
                   stalled:              stalled?,

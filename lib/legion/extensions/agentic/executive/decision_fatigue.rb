@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for decision costs and fatigue recovery.
         module DecisionFatigue
         end
       end

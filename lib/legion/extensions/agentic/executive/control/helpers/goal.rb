@@ -6,12 +6,13 @@ module Legion
       module Executive
         module Control
           module Helpers
+            # Represents a prioritized control objective and its progress.
             class Goal
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Control::Helpers::Constants
 
               attr_reader :id, :description, :domain, :priority, :state, :progress, :created_at
 
-              def initialize(id:, description:, domain: :general, priority: 0.5)
+              def initialize(id:, description:, domain: :general, priority: 0.5, **)
                 @id          = id
                 @description = description
                 @domain      = domain
@@ -21,7 +22,7 @@ module Legion
                 @created_at  = Time.now.utc
               end
 
-              def advance(amount: 0.1)
+              def advance(amount: 0.1, **)
                 return nil unless @state == :active
 
                 @progress = [@progress + amount, 1.0].min

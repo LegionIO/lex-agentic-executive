@@ -12,13 +12,14 @@ module Legion
     module Agentic
       module Executive
         module Volition
+          # Local receiver for accepted intentions and their source context.
           class Client
-            include Runners::Volition
+            include Legion::Extensions::Agentic::Executive::Volition::Runners::Volition
 
             attr_reader :intention_stack
 
             def initialize(stack: nil, goal_bridge: nil, **)
-              @intention_stack = stack || Helpers::IntentionStack.new
+              @intention_stack = stack || Legion::Extensions::Agentic::Executive::Volition::Helpers::IntentionStack.new
               @goal_bridge = goal_bridge
             end
           end

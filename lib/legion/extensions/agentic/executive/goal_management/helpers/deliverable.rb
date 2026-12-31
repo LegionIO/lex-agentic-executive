@@ -28,7 +28,7 @@ module Legion
               MARKED_BOX = /\[[[:blank:]]*[xX✓✔][[:blank:]]*\]|[☑☒✅✓✔]/
               CHECKBOX_PREFIX = /^[[:blank:]]*(?:(?:[-*+][[:blank:]]+)?(?:\[[[:blank:]]+\]|☐|#{MARKED_BOX})[\uFE0E\uFE0F]?[[:blank:]]*)+/
 
-              module_function
+              extend self
 
               def valid?(item:, **)
                 return false unless item.is_a?(Hash) && item.size == 2 && PURPOSE.key?(item[:format])
@@ -78,7 +78,6 @@ module Legion
                   field[:items].is_a?(Hash) && field.dig(:items, :type) == 'string' &&
                   field.dig(:items, :minLength).is_a?(Integer) && field.dig(:items, :maxLength).is_a?(Integer)
               end
-              private_class_method :text_list?
 
               def unpack_items(data:, schema:, **)
                 return unless data.is_a?(Hash) && data.size == 2 && data.key?(:title) && data.key?(:items)
@@ -110,7 +109,6 @@ module Legion
 
                 text.delete_prefix(prefix)
               end
-              private_class_method :unmarked_check
 
               def complete_row?(row, shape)
                 row.is_a?(Hash) && row.size == shape.size && shape.all? do |key, field|
@@ -118,7 +116,6 @@ module Legion
                   value.is_a?(String) && value.valid_encoding? && value.size.between?(field[:minLength], field[:maxLength])
                 end
               end
-              private_class_method :complete_row?
 
               # These assessments belong to one live verification. They never
               # change the stored verdict or become additional source material.
@@ -160,7 +157,6 @@ module Legion
                 row.is_a?(Hash) && row.size == shape.size && source.is_a?(Hash) &&
                   row[:source_quote].is_a?(String) && row[:source_quote] == source[:excerpt]
               end
-              private_class_method :matches_source?
 
               def instruction(item:, stage:, item_scope: false, **)
                 product = item.fetch(:format)
@@ -248,7 +244,6 @@ module Legion
                     .gsub(CHECKBOX_PREFIX, '')
                     .gsub(/[[:blank:]]+—[[:blank:]]+/, ' ').gsub(/[[:space:]]+/, ' ').strip
               end
-              private_class_method :checklist_content
 
               def items?(values:, rule:, **)
                 return false unless values.size.between?(rule[:minItems], rule[:maxItems])

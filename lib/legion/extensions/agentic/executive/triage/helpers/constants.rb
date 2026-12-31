@@ -6,6 +6,7 @@ module Legion
       module Executive
         module Triage
           module Helpers
+            # Shared vocabulary and numeric values for demands, urgency and available capacity.
             module Constants
               MAX_DEMANDS      = 500
               MAX_QUEUE_SIZE   = 100

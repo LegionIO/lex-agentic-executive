@@ -148,7 +148,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::WorkCycle
       end
     end
 
-    def stage(name, need: nil)
+    def stage(name, need: nil, **)
       step = request[:input].merge(stage: name, plan: plan, artifact: draft)
       request.replace(Legion::Extensions::Agentic::Executive::GoalManagement.pursuit_request(step: step))
       claim[:step][:stage] = name

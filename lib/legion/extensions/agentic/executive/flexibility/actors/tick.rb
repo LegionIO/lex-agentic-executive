@@ -8,7 +8,12 @@ module Legion
       module Executive
         module Flexibility
           module Actor
+            # Advances local flexibility state on the configured interval.
             class Tick < Legion::Extensions::Actors::Every
+              def remote_invocable?
+                false
+              end
+
               def time
                 seconds = Legion::Extensions::Agentic::Executive.settings[:flexibility][:tick_seconds]
                 raise ArgumentError, 'flexibility.tick_seconds must be a positive integer' unless seconds.is_a?(Integer) && seconds.positive?

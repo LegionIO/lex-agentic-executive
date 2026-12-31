@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Chunking
           module Runners
+            # Local callable operations for grouping and retrieving related information.
             module CognitiveChunking
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Chunking::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -99,12 +101,6 @@ module Legion
                 items = eng.unchunked_items
                 log.debug { "[chunking] action=unchunked_items count=#{items.size}" }
                 { success: true, items: items }
-              end
-
-              private
-
-              def chunking_engine
-                @chunking_engine ||= Legion::Extensions::Agentic::Executive::Chunking::Helpers::ChunkingEngine.new
               end
             end
           end

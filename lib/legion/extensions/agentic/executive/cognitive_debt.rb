@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for deferred cognitive work and repayment.
         module CognitiveDebt
         end
       end

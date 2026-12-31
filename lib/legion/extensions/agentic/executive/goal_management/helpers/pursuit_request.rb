@@ -15,7 +15,7 @@ module Legion
             # Only the host can invoke a model. These three schemas describe private text,
             # never callable tools. The verifier receives no earlier assistant messages.
             module PursuitRequest
-              module_function
+              extend self
 
               PLAN = 'plan'
               WORK = 'work'
@@ -211,7 +211,6 @@ module Legion
                 system += CHECKLIST_SCOPE if input[:approach] == 'checklist' && stage != PLAN && !need[:evidence_requirement]
                 system + evidence_instructions(need: need)
               end
-              private_class_method :task_instructions
 
               def checked_plan(step:, **)
                 plan = step[:plan]
@@ -219,7 +218,6 @@ module Legion
 
                 plan.slice(:objective, :benefit, :steps, :criteria)
               end
-              private_class_method :checked_plan
 
               def review_guidance(plan:, limits:, **)
                 count = plan.fetch(:criteria).size
@@ -232,7 +230,6 @@ module Legion
                   cannot satisfy a request for comparison or explanation. Reject unsupported or missing checks.
                 TEXT
               end
-              private_class_method :review_guidance
 
               def evidence_instructions(need:, **)
                 proof = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::SourceEvidence
@@ -360,7 +357,6 @@ module Legion
 
                 "#{guidance}The host will display the exact verified excerpt beside its item. Quote only authored text when testing criteria.\n"
               end
-              private_class_method :item_review_guidance
 
               def with_challenge(request:, assessment:, **)
                 input = request.fetch(:input).merge(confirmed_review: assessment)
@@ -424,7 +420,6 @@ module Legion
 
                 "#{line} “#{quote}”"
               end
-              private_class_method :quoted_line
 
               def reviewed_artifact(artifact:, review:, **)
                 reports = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ResearchReview
@@ -499,7 +494,6 @@ module Legion
 
                 condition != check && criteria.none? { |text| text.include?(check) }
               end
-              private_class_method :conditional_check?
 
               def delivery(limits:, **)
                 fields = schema(stage: WORK, limits: limits)[:properties]

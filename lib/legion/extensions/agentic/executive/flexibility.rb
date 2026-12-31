@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for task sets and switching costs.
         module Flexibility
         end
       end

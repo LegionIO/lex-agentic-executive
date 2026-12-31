@@ -5,11 +5,12 @@ module Legion
     module Agentic
       module Executive
         module Autopilot
+          # Local receiver for automatic routines and deliberate control.
           class Client
-            include Runners::CognitiveAutopilot
+            include Legion::Extensions::Agentic::Executive::Autopilot::Runners::CognitiveAutopilot
 
-            def initialize(engine: nil)
-              @default_engine = engine || Helpers::AutopilotEngine.new
+            def initialize(engine: nil, **)
+              @default_engine = engine || Legion::Extensions::Agentic::Executive::Autopilot::Helpers::AutopilotEngine.new
             end
           end
         end

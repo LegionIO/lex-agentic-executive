@@ -8,6 +8,7 @@ module Legion
       module Executive
         module DissonanceResolution
           module Runners
+            # Local callable operations for competing beliefs and resolution strategies.
             module CognitiveDissonanceResolution
               include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)

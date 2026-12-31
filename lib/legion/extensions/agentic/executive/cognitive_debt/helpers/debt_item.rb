@@ -8,11 +8,12 @@ module Legion
       module Executive
         module CognitiveDebt
           module Helpers
+            # Represents deferred cognitive work and its accumulated cost.
             class DebtItem
               attr_reader :id, :label, :debt_type, :principal, :accrued_interest,
                           :domain, :created_at, :repaid_at
 
-              def initialize(label:, debt_type:, principal:, domain:)
+              def initialize(label:, debt_type:, principal:, domain:, **)
                 @id               = SecureRandom.uuid
                 @label            = label
                 @debt_type        = debt_type.to_sym
@@ -30,10 +31,11 @@ module Legion
               def accrue!
                 return if repaid?
 
-                @accrued_interest = (@accrued_interest + (Constants::INTEREST_RATE * @principal)).round(10)
+                rate = Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::INTEREST_RATE
+                @accrued_interest = (@accrued_interest + (rate * @principal)).round(10)
               end
 
-              def repay!(amount: Constants::REPAYMENT_RATE)
+              def repay!(amount: Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::REPAYMENT_RATE, **)
                 return if repaid?
 
                 @accrued_interest = [0.0, @accrued_interest - amount].max.round(10)
@@ -47,7 +49,7 @@ module Legion
 
               def severity_label
                 cost = total_cost
-                Constants::SEVERITY_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Executive::CognitiveDebt::Helpers::Constants::SEVERITY_LABELS.each do |range, label|
                   return label if range.cover?(cost)
                 end
                 :critical

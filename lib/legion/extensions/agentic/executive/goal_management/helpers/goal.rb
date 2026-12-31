@@ -11,6 +11,7 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Represents a hierarchical goal, its task binding and lifecycle progress.
             class Goal
               attr_reader :id, :content, :parent_id, :sub_goal_ids, :status,
                           :priority, :progress, :domain, :deadline,
@@ -113,7 +114,7 @@ module Legion
                 @updated_at = Time.now
               end
 
-              def assign_task!(task_id:, runner_mapping:)
+              def assign_task!(task_id:, runner_mapping:, **)
                 @task_id        = task_id
                 @runner_mapping = runner_mapping
                 @updated_at     = Time.now

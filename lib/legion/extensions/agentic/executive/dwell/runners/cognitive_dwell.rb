@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Dwell
           module Runners
+            # Local callable operations for topic engagement, dwell and rumination.
             module CognitiveDwell
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Dwell::Helpers
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def add_topic(content:, topic_type: :concept, salience: 0.5,
@@ -89,12 +91,6 @@ module Legion
                 stats = eng.to_h
                 log.debug { "[dwell] action=status topics=#{stats[:total_topics]} focused=#{!stats[:current_topic_id].nil?}" }
                 { success: true, **stats }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::Dwell::Helpers::DwellEngine.new
               end
             end
           end

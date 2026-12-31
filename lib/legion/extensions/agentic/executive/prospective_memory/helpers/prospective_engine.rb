@@ -5,7 +5,14 @@ module Legion
     module Agentic
       module Executive
         module ProspectiveMemory
+          # Creates state for future intentions and their triggers when a receiving client or runner first needs it.
           module Helpers
+            # Constructs receiver-owned faculty state lazily and preserves client injection.
+            def prospective_engine
+              @prospective_engine ||= Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::ProspectiveEngine.new
+            end
+
+            # Retains future intentions and evaluates their existing triggers.
             class ProspectiveEngine
               attr_reader :intentions
 
@@ -14,10 +21,11 @@ module Legion
               end
 
               def create_intention(description:, trigger_type:, trigger_condition:,
-                                   urgency: Constants::DEFAULT_URGENCY, domain: nil, expires_at: nil)
-                evict_oldest! if @intentions.size >= Constants::MAX_INTENTIONS
+                                   urgency: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::DEFAULT_URGENCY,
+                                   domain: nil, expires_at: nil, **)
+                evict_oldest! if @intentions.size >= Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::MAX_INTENTIONS
 
-                intention = Intention.new(
+                intention = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Intention.new(
                   description:       description,
                   trigger_type:      trigger_type,
                   trigger_condition: trigger_condition,
@@ -29,7 +37,7 @@ module Legion
                 intention
               end
 
-              def monitor_intention(intention_id:)
+              def monitor_intention(intention_id:, **)
                 intention = fetch(intention_id)
                 return nil unless intention
 
@@ -37,7 +45,7 @@ module Legion
                 intention
               end
 
-              def trigger_intention(intention_id:)
+              def trigger_intention(intention_id:, **)
                 intention = fetch(intention_id)
                 return nil unless intention
 
@@ -45,7 +53,7 @@ module Legion
                 intention
               end
 
-              def execute_intention(intention_id:)
+              def execute_intention(intention_id:, **)
                 intention = fetch(intention_id)
                 return nil unless intention
 
@@ -53,7 +61,7 @@ module Legion
                 intention
               end
 
-              def cancel_intention(intention_id:)
+              def cancel_intention(intention_id:, **)
                 intention = fetch(intention_id)
                 return nil unless intention
 
@@ -84,15 +92,15 @@ module Legion
                 by_status(:triggered)
               end
 
-              def by_domain(domain:)
+              def by_domain(domain:, **)
                 @intentions.values.select { |i| i.domain == domain }
               end
 
-              def by_urgency(min_urgency: 0.5)
+              def by_urgency(min_urgency: 0.5, **)
                 @intentions.values.select { |i| i.urgency >= min_urgency }
               end
 
-              def most_urgent(limit: 5)
+              def most_urgent(limit: 5, **)
                 active = @intentions.values.reject { |i| %i[executed expired cancelled].include?(i.status) }
                 active.sort_by { |i| -i.urgency }.first(limit)
               end
@@ -120,7 +128,7 @@ module Legion
 
               def intention_report
                 all    = @intentions.values
-                counts = Constants::STATUS_TYPES.to_h do |s|
+                counts = Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::STATUS_TYPES.to_h do |s|
                   [s, all.count { |i| i.status == s }]
                 end
                 {
@@ -138,8 +146,6 @@ module Legion
                   execution_rate:  execution_rate
                 }
               end
-
-              private
 
               def fetch(intention_id)
                 @intentions[intention_id]

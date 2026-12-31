@@ -5,11 +5,12 @@ module Legion
     module Agentic
       module Executive
         module Control
+          # Local receiver for prioritized control goals and control demand.
           class Client
-            include Runners::CognitiveControl
+            include Legion::Extensions::Agentic::Executive::Control::Runners::CognitiveControl
 
-            def initialize(controller: nil)
-              @controller = controller || Helpers::Controller.new
+            def initialize(controller: nil, **)
+              @controller = controller || Legion::Extensions::Agentic::Executive::Control::Helpers::Controller.new
             end
           end
         end

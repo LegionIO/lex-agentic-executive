@@ -10,6 +10,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for executive resources and control operations.
         module ExecutiveFunction
         end
       end

@@ -5,7 +5,7 @@ require 'legion/extensions/agentic/executive/goal_management/client'
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Runners::GoalManagement do
   let(:client) { Legion::Extensions::Agentic::Executive::GoalManagement::Client.new }
 
-  def add_active(content: 'active goal', domain: :general, priority: 0.5)
+  def add_active(content: 'active goal', domain: :general, priority: 0.5, **)
     result = client.add_goal(content: content, domain: domain, priority: priority)
     client.activate_goal(goal_id: result[:goal][:id])
     result[:goal][:id]

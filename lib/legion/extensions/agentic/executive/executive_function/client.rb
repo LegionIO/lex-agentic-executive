@@ -9,14 +9,13 @@ module Legion
     module Agentic
       module Executive
         module ExecutiveFunction
+          # Local receiver for executive resources and control operations.
           class Client
-            include Runners::ExecutiveFunction
+            include Legion::Extensions::Agentic::Executive::ExecutiveFunction::Runners::ExecutiveFunction
 
             def initialize(**)
-              @controller = Helpers::ExecutiveController.new
+              @controller = Legion::Extensions::Agentic::Executive::ExecutiveFunction::Helpers::ExecutiveController.new
             end
-
-            private
 
             attr_reader :controller
           end

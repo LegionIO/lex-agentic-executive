@@ -5,13 +5,14 @@ module Legion
     module Agentic
       module Executive
         module WorkingMemory
+          # Local receiver for working memory items, rehearsal and retrieval.
           class Client
-            include Runners::WorkingMemory
+            include Legion::Extensions::Agentic::Executive::WorkingMemory::Runners::WorkingMemory
 
             attr_reader :buffer
 
             def initialize(buffer: nil, **)
-              @buffer = buffer || Helpers::Buffer.new
+              @buffer = buffer || Legion::Extensions::Agentic::Executive::WorkingMemory::Helpers::Buffer.new
             end
           end
         end

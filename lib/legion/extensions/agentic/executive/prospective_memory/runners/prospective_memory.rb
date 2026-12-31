@@ -2,14 +2,20 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/prospective_memory/helpers/constants'
+require 'legion/extensions/agentic/executive/prospective_memory/helpers/intention'
+require 'legion/extensions/agentic/executive/prospective_memory/helpers/prospective_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module ProspectiveMemory
           module Runners
+            # Local callable operations for future intentions and their triggers.
             module ProspectiveMemory
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -135,12 +141,6 @@ module Legion
                 report = prospective_engine.intention_report
                 log.debug { "[prospective_memory] action=intention_report total=#{report[:total]}" }
                 { success: true }.merge(report)
-              end
-
-              private
-
-              def prospective_engine
-                @prospective_engine ||= Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::ProspectiveEngine.new
               end
             end
           end

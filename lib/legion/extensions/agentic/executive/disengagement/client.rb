@@ -10,11 +10,12 @@ module Legion
     module Agentic
       module Executive
         module Disengagement
+          # Local receiver for goal investment, progress and disengagement.
           class Client
-            include Runners::CognitiveDisengagement
+            include Legion::Extensions::Agentic::Executive::Disengagement::Runners::CognitiveDisengagement
 
             def initialize(**)
-              @engine = Helpers::DisengagementEngine.new
+              @engine = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::DisengagementEngine.new
             end
           end
         end

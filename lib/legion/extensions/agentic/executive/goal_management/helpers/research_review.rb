@@ -187,15 +187,13 @@ module Legion
                   end
                 end
 
-                private
-
-                def call_metadata(rows:, tools:, policy:, reference_revision:)
+                def call_metadata(rows:, tools:, policy:, reference_revision:, **)
                   permitted_rows(rows: rows, tools: tools, policy: policy, reference_revision: reference_revision).filter_map do |row|
                     row.slice(:id, :stage, :attempt, :round, :tool, :status, :outcome) if row[:action] == 'tool'
                   end
                 end
 
-                def permitted_rows(rows:, policy:, tools:, reference_revision:)
+                def permitted_rows(rows:, policy:, tools:, reference_revision:, **)
                   return [] unless policy[:enabled]
 
                   rows.last(policy[:max_turns_per_goal]).select do |row|
@@ -340,7 +338,7 @@ module Legion
                   (score.is_a?(Integer) || score.is_a?(Float)) && score.finite? && score.between?(0, 1)
                 end
 
-                def confidence(entries:, rows:)
+                def confidence(entries:, rows:, **)
                   entries.filter_map do |entry|
                     next unless entry.is_a?(Hash) && rows.any? { |row| entry[:id] == row[:id] && entry[:content] == row[:content] }
 
@@ -349,7 +347,7 @@ module Legion
                   end.max
                 end
 
-                def empty_status(tool:, result:)
+                def empty_status(tool:, result:, **)
                   case tool
                   when Legion::Extensions::Agentic::Executive::KNOWLEDGE_RETRIEVE
                     metadata = result[:metadata]
@@ -363,7 +361,7 @@ module Legion
                   'rejected'
                 end
 
-                def summary(row:, match:)
+                def summary(row:, match:, **)
                   case row[:status]
                   when 'done' then 'No further check was requested.'
                   when 'failed' then 'The research decision failed.'
@@ -376,7 +374,7 @@ module Legion
                   end
                 end
 
-                def observation(row:, match:)
+                def observation(row:, match:, **)
                   count = row[:sources].size
                   case row[:tool]
                   when Legion::Extensions::Agentic::Executive::PLEXUS_REVIEW

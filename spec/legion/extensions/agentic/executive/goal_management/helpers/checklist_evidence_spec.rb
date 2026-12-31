@@ -6,7 +6,7 @@ require 'legion/extensions/agentic/executive/goal_management/helpers/pursuit_req
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::ChecklistEvidence do
   let(:need) { { topic: 'Overnight handoff', value: 'Check the next delivery', deliverable_requirement: { format: 'checklist', criteria: [] } } }
 
-  def supported?(action: 'Inspect the handoff', condition: 'Parent and child records match.', title: 'Delivery check')
+  def supported?(action: 'Inspect the handoff', condition: 'Parent and child records match.', title: 'Delivery check', **)
     artifact = { title: title, body: "- [ ] #{action} — #{condition}" }
     described_class.supported?(need: need, artifact: artifact)
   end
@@ -76,7 +76,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   context 'with a free-form product' do
     let(:request) { need.except(:deliverable_requirement) }
 
-    def supplied?(text, evidence: nil, title: 'Comparación')
+    def supplied?(text, evidence: nil, title: 'Comparación', **)
       fact = evidence ? request.merge(value: evidence) : request
       described_class.supported?(need: fact, artifact: { title: title, body: text })
     end

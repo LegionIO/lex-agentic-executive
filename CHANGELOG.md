@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.2.33] - 2026-12-31
+
+### Fixed
+- Preserve original native cache exceptions and backtraces at the normal warning boundary while retaining nil/empty recovery; remove fabricated replacement errors and provide useful goal lifecycle diagnostics without logging raw goal buffers.
+- Keep both existing periodic actors explicitly local under the native actor policy, preserving their schedules and direct runner behavior.
+- Move runner implementation support onto public faculty Helpers and existing state owners without expanding the registered operation inventory.
+- Accept trailing metadata on actual keyword interfaces while retaining positional/default-Hash calls and existing Volition/Planning result contracts.
+- Coordinate GoalBridge creation per legacy intention key outside application locks, preserve duplicate/failure/recursive behavior, and guard completed cache snapshots against stale writes.
+- Recheck the existing goal admission limit at commit so concurrent construction cannot overfill it.
+- Enable the previously disabled lint checks with an explicit narrow command-name policy, document native owners, and keep development tools in the Gemfile.
+
+## [0.2.32] - 2026-12-31
+
+### Fixed
+- Keep synchronous goal persistence outside the goal engine mutex while validating the current owner object and accepted state in native cache atomic updates.
+- Preserve concurrent goal index admissions with one bounded recheck after a proven nonwrite; report failed or superseded writes and retain malformed index bytes through the existing recovery decoder.
+- Require `legion-cache >= 1.4.10` for the native namespaced atomic helper and callback-error cleanup, using the published artifact through normal dependency resolution and CI.
+
+## [0.2.31] - 2026-12-31
+
+### Fixed
+- Enforce the existing Disengagement goal capacity through native settings, reclaiming only disengaged history and refusing intake without evicting active goals.
+- Bound completed executive update history to a new default of 200 while retaining cumulative counts and ongoing updates.
+- Bound retained inhibition inputs to a new default of 200, reclaiming evaluated inputs only; preserve pending signals and evaluate the actual newly admitted object after capacity checks.
+
+## [0.2.30] - 2026-12-31
+
+### Fixed
+- Resolve existing faculty requires, sibling classes and imported constants through their complete gem-rooted paths while retaining public positional/default-Hash calls and actor behavior.
+
+## [0.2.29] - 2026-12-31
+
+### Fixed
+- Preserve the exact historical Pursuit owner scope and its native JSON encoding for goal IDs, fingerprints, attempts, seals, retirement and replay hashes across formatter changes. New scopes use the stable native generator without changing existing records or admission rules.
+
+## [0.2.28] - 2026-12-31
+
+### Fixed
+- Keep deliberation ownership and goal identities stable across native JSON formatting changes, while retaining exact same-owner historical scopes, withdrawals, vetoes and replay history.
+- Require the published `legion-json >= 1.3.0` native generator APIs used for these identities.
+
 ## [0.2.27] - 2026-12-31
 
 ### Fixed

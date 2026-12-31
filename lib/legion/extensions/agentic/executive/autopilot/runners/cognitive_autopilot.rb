@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Autopilot
           module Runners
+            # Local callable operations for automatic routines and deliberate control.
             module CognitiveAutopilot
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Autopilot::Helpers
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def register_routine(pattern:, domain: :routine, familiarity: 0.0, engine: nil, **)
@@ -95,12 +97,6 @@ module Legion
                 report = eng.autopilot_report
                 log.debug { "[autopilot] action=autopilot_status routines=#{report[:total_routines]} ready=#{report[:autopilot_ready]}" }
                 { success: true, **report }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::Autopilot::Helpers::AutopilotEngine.new
               end
             end
           end

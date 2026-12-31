@@ -29,6 +29,7 @@ require 'legion/extensions/agentic/executive/cognitive_debt'
 module Legion
   module Extensions
     module Agentic
+      # Local executive faculties for goals, memory and cognitive control.
       module Executive
         extend Legion::Extensions::Core if Legion::Extensions.const_defined?(:Core, false)
 

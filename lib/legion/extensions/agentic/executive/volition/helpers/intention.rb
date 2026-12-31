@@ -10,8 +10,9 @@ module Legion
       module Executive
         module Volition
           module Helpers
+            # Builds and validates intention data and copied source context.
             module Intention
-              module_function
+              extend self
 
               def valid_source?(source:, **)
                 return false unless source.is_a?(Hash) && source.size == 4 && (source.keys - %i[kind wonder_id domain source_trace_ids]).empty?
@@ -25,14 +26,11 @@ module Legion
               def wonder_id?(id:, **)
                 id.is_a?(String) && id.ascii_only? && id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/)
               end
-              private_class_method :wonder_id?
 
               def trace_ids?(refs:, **)
                 refs.is_a?(Array) && refs.size <= 64 && refs.uniq.size == refs.size &&
                   refs.all? { |ref| ref.is_a?(String) && ref.ascii_only? && ref.bytesize.between?(1, 128) && !ref.strip.empty? }
               end
-
-              private_class_method :trace_ids?
 
               def copy_source(source:, **)
                 return unless valid_source?(source: source)
@@ -77,6 +75,30 @@ module Legion
 
               def drive_label(drive)
                 Legion::Extensions::Agentic::Executive::Volition::Helpers::Constants::DRIVE_LABELS[drive.to_sym] || drive.to_s
+              end
+
+              def accepted_sources(pushed, current)
+                (pushed + [current]).compact.uniq { |entry| entry[:intention_id] }.each_with_object({}) do |entry, sources|
+                  next unless Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.active?(entry)
+
+                  source = Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.copy_source(source: entry.dig(:context, :source))
+                  sources[entry[:intention_id].dup.freeze] = source if source
+                end.freeze
+              end
+
+              def format_intention(intention)
+                return nil unless intention
+
+                {
+                  intention_id: intention[:intention_id],
+                  drive:        intention[:drive],
+                  drive_label:  Legion::Extensions::Agentic::Executive::Volition::Helpers::Intention.drive_label(intention[:drive]),
+                  domain:       intention[:domain],
+                  goal:         intention[:goal],
+                  salience:     intention[:salience].round(3),
+                  state:        intention[:state],
+                  age_ticks:    intention[:age_ticks]
+                }
               end
             end
           end

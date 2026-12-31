@@ -12,7 +12,7 @@ RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::
   let(:second) { 'A later failure can still stop the entire scan.' }
   let(:records) { [{ source_label: 'Reader.md', content: first }, { source_label: 'Audit.md', content: second }] }
 
-  def packet(rows, size: maximum)
+  def packet(rows, size: maximum, **)
     described_class.packet(question: question, claim: claim, documents: rows, limit: size)
   end
 

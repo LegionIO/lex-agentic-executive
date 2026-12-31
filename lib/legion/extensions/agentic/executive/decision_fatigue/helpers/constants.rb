@@ -6,6 +6,7 @@ module Legion
       module Executive
         module DecisionFatigue
           module Helpers
+            # Shared vocabulary and numeric values for decision costs and fatigue recovery.
             module Constants
               MAX_DECISIONS = 500
               DEFAULT_WILLPOWER = 1.0
@@ -31,7 +32,7 @@ module Legion
                 { range: (0.8..1.0),  label: :overwhelming }
               ].freeze
 
-              module_function
+              extend self
 
               def quality_label_for(value)
                 entry = QUALITY_LABELS.find { |e| e[:range].cover?(value) }

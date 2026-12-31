@@ -11,6 +11,7 @@ module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for goal investment, progress and disengagement.
         module Disengagement
         end
       end

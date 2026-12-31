@@ -12,6 +12,7 @@ module Legion
       module Executive
         module GoalManagement
           module Helpers
+            # Packages the local APIs for goal hierarchies and scoped work.
             module PursuitSnapshot
               include Legion::JSON::Helper
               include Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::PursuitRequest
@@ -30,13 +31,28 @@ module Legion
 
               def valid?(snapshot:, **)
                 return false unless @scope
+                return false unless bind_identity_encoding(snapshot)
                 return true if snapshot.nil?
                 return false unless valid_context?(snapshot)
 
                 valid_goals?(snapshot[:goals], snapshot[:sequence], snapshot[:retired]) && valid_grades?(snapshot)
               end
 
-              private
+              # All pursuit identities (including seals and replay/retirement
+              # hashes) retain the native encoding of their exact owner scope.
+              # A formatter change cannot create a new owner or rewrite history.
+              def bind_identity_encoding(snapshot)
+                return false unless snapshot.nil? || snapshot.is_a?(Hash)
+
+                compact = Digest::SHA256.hexdigest(json_generate(@owner.values))
+                pretty = Digest::SHA256.hexdigest(json_pretty_generate(@owner.values))
+                scope = snapshot ? snapshot[:scope] : compact
+                return false unless [compact, pretty].include?(scope)
+
+                @scope = scope.dup.freeze
+                @pretty_identity = scope == pretty
+                true
+              end
 
               def valid_context?(snapshot)
                 return false unless snapshot.is_a?(Hash) && snapshot.except(:graded).size == 6 && snapshot[:scope] == @scope && [1, 2].include?(snapshot[:version])
@@ -111,7 +127,8 @@ module Legion
               end
 
               def digest(parts)
-                Digest::SHA256.hexdigest(json_dump(parts))
+                encoded = @pretty_identity ? json_pretty_generate(parts) : json_generate(parts)
+                Digest::SHA256.hexdigest(encoded)
               end
 
               def digest?(id)

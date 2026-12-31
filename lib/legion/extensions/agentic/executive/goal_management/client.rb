@@ -14,8 +14,9 @@ module Legion
     module Agentic
       module Executive
         module GoalManagement
+          # Local receiver for goal hierarchies and scoped work.
           class Client
-            include Runners::GoalManagement
+            include Legion::Extensions::Agentic::Executive::GoalManagement::Runners::GoalManagement
 
             LISTENER_MUTEX = Mutex.new
             private_constant :LISTENER_MUTEX
@@ -26,12 +27,10 @@ module Legion
             end
 
             def initialize(**)
-              @engine = Helpers::GoalEngine.new
-              @feedback_listener = Helpers::FeedbackListener.new(engine: @engine)
+              @engine = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine.new
+              @feedback_listener = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::FeedbackListener.new(engine: @engine)
               start_listener_once
             end
-
-            private
 
             attr_reader :engine
 

@@ -10,6 +10,7 @@ module Legion
       module Executive
         module WorkingMemory
           module Helpers
+            # Retains working memory items and applies rehearsal, decay and interference.
             class Buffer
               attr_reader :items
 
@@ -113,8 +114,6 @@ module Legion
                   available:  available_slots
                 }
               end
-
-              private
 
               def evict_if_over_capacity
                 return unless @items.size > capacity

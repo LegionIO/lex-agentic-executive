@@ -1,33 +1,188 @@
 # frozen_string_literal: true
 
+require 'timeout'
+
 RSpec.describe Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalEngine do
   subject(:engine) { described_class.new }
 
-  it 'reports an unavailable cache without retaining the payload or a synthetic driver backtrace' do
-    failure = IOError.new('private caching failure')
-    failure.set_backtrace(['/private/unsafe-origin.rb:1'])
-    failure.instance_variable_set(:@data, 'private-cache-data')
+  it 'reports the original cache failure and backtrace while retaining empty recovery' do
+    failure = IOError.new('synthetic caching failure')
+    failure.set_backtrace(['/synthetic/cache-origin.rb:1'])
+    original_backtrace = failure.backtrace.dup
     persistence = instance_double(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence)
     allow(persistence).to receive(:load_all).and_raise(failure)
     allow(Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::GoalPersistence).to receive(:new).and_return(persistence)
     expect_any_instance_of(described_class).to receive(:handle_exception) do |_engine, error, level:, operation:, **|
-      expect(error).to be_a(IOError)
-      expect(error.cause).to be_nil
-      expect(error.backtrace).not_to be_empty
-      expect(Marshal.dump(error)).not_to include('private-cache-data', 'unsafe-origin')
+      expect(error).to equal(failure)
+      expect(error.backtrace).to eq(original_backtrace)
       expect(level).to eq(:warn)
       expect(operation).to eq(:rehydrate_from_cache)
     end
     expect(engine.goals).to be_empty
   end
 
-  def add_active_goal(content: 'goal', domain: :general, priority: 0.5)
+  def add_active_goal(content: 'goal', domain: :general, priority: 0.5, **)
     result = engine.add_goal(content: content, domain: domain, priority: priority)
     engine.activate_goal(goal_id: result[:goal][:id])
     result[:goal][:id]
   end
 
+  context 'with the native isolated goal cache' do
+    around do |example|
+      previous = ENV.fetch('LEGION_MODE', nil)
+      ENV['LEGION_MODE'] = 'lite'
+      Legion::Cache.setup
+      raise 'Expected isolated in-memory cache' unless Legion::Cache.using_memory?
+
+      example.run
+    ensure
+      Legion::Cache.shutdown
+      ENV['LEGION_MODE'] = previous
+    end
+
+    it 'persists assignment, terminal outcome and parent progress without cache I/O under the owner mutex' do
+      parent = engine.add_goal(content: 'parent')[:goal][:id]
+      child = engine.add_goal(content: 'child', parent_id: parent)[:goal][:id]
+      engine.activate_goal(goal_id: child)
+      owner_mutex = engine.instance_variable_get(:@mutex)
+      %i[get set cas delete].each do |operation|
+        allow(Legion::Cache).to receive(operation).and_wrap_original do |original, *args, **kwargs, &block|
+          expect(owner_mutex.owned?).to be(false)
+          original.call(*args, **kwargs, &block)
+        end
+      end
+
+      expect(engine.assign_task_to_goal(goal_id: child, task_id: 9, runner_mapping: 'Example::Runner'))
+        .to include(success: true, task_id: 9)
+      expect(engine.update_from_task_event(task_id: 9, status: 'task.completed', result: { success: true }, runner_class: 'Example::Runner'))
+        .to include(found: true, new_status: :completed)
+      restored = described_class.new
+      expect(restored.goals.fetch(child).status).to eq(:completed)
+      expect(restored.goals.fetch(parent).progress).to eq(1.0)
+    end
+
+    it 'retains the latest accepted state when an earlier prepared save reaches the cache later' do
+      id = add_active_goal
+      interleaved = false
+      dispositions = []
+      allow(engine.instance_variable_get(:@persistence)).to receive(:save_goal).and_wrap_original do |original, snapshot, &accepted|
+        original.call(snapshot, &accepted).tap { |committed| dispositions << [snapshot[:status], committed] }
+      end
+      %i[set cas].each do |operation|
+        allow(Legion::Cache).to receive(operation).and_wrap_original do |original, key, *args, **kwargs, &block|
+          if key.end_with?("goal:#{id}") && !interleaved
+            interleaved = true
+            expect(engine.block_goal(goal_id: id)).to include(success: true)
+          end
+          original.call(key, *args, **kwargs, &block)
+        end
+      end
+
+      expect(engine.advance_progress(goal_id: id, amount: 0.3)).to include(success: true)
+      expect(interleaved).to be(true)
+      restored = described_class.new.goals.fetch(id)
+      expect(restored.status).to eq(:blocked)
+      expect(restored.progress).to eq(0.3)
+      expect(dispositions).to include([:blocked, true], [:active, false])
+    end
+
+    it 'does not restore a goal removed from the owner while its prepared save waits' do
+      id = add_active_goal
+      persistence = engine.instance_variable_get(:@persistence)
+      interleaved = false
+      %i[set cas].each do |operation|
+        allow(Legion::Cache).to receive(operation).and_wrap_original do |original, key, *args, **kwargs, &block|
+          if key.end_with?("goal:#{id}") && !interleaved
+            interleaved = true
+            engine.instance_variable_get(:@mutex).synchronize { engine.goals.delete(id) }
+            expect(persistence.delete_goal(id)).to be_truthy
+          end
+          original.call(key, *args, **kwargs, &block)
+        end
+      end
+
+      engine.advance_progress(goal_id: id, amount: 0.3)
+      expect(interleaved).to be(true)
+      expect(persistence.load_goal(id)).to be_nil
+      expect(persistence.load_all).to be_empty
+    end
+
+    it 'does not replace the current same-ID object with a prior object snapshot' do
+      id = add_active_goal
+      persistence = engine.instance_variable_get(:@persistence)
+      interleaved = false
+      %i[set cas].each do |operation|
+        allow(Legion::Cache).to receive(operation).and_wrap_original do |original, key, *args, **kwargs, &block|
+          if key.end_with?("goal:#{id}") && !interleaved
+            interleaved = true
+            replacement = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal.from_h(
+              hash: engine.goals.fetch(id).to_h.merge(content: 'replacement')
+            )
+            engine.instance_variable_get(:@mutex).synchronize { engine.goals[id] = replacement }
+            expect(persistence.save_goal(replacement.to_h)).to be_truthy
+          end
+          original.call(key, *args, **kwargs, &block)
+        end
+      end
+
+      engine.advance_progress(goal_id: id, amount: 0.3)
+      expect(interleaved).to be(true)
+      expect(described_class.new.goals.fetch(id).content).to eq('replacement')
+    end
+
+    it 'rechecks deleted ownership at the index callback after the record write' do
+      id = add_active_goal
+      persistence = engine.instance_variable_get(:@persistence)
+      interleaved = false
+      dispositions = []
+      allow(persistence).to receive(:save_goal).and_wrap_original do |original, snapshot, &accepted|
+        original.call(snapshot, &accepted).tap { |committed| dispositions << committed }
+      end
+      allow(Legion::Cache).to receive(:cas).and_wrap_original do |original, key, **kwargs, &block|
+        if key.end_with?(':index') && !interleaved
+          interleaved = true
+          engine.instance_variable_get(:@mutex).synchronize { engine.goals.delete(id) }
+          expect(persistence.delete_goal(id)).to be_truthy
+        end
+        original.call(key, **kwargs, &block)
+      end
+
+      engine.advance_progress(goal_id: id, amount: 0.3)
+      expect(interleaved).to be(true)
+      expect(dispositions).to eq([false])
+      expect(persistence.load_goal(id)).to be_nil
+      expect(persistence.load_all).to be_empty
+    end
+  end
+
   describe '#add_goal' do
+    it 'keeps the configured admission limit when unrelated goal construction overlaps' do
+      capacity = Legion::Extensions::Agentic::Executive.settings[:goal_management][:max_goals]
+      (capacity - 1).times { engine.add_goal(content: 'synthetic occupied slot') }
+      entered = Queue.new
+      release = Queue.new
+      goal_class = Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Goal
+      allow(goal_class).to receive(:new).and_wrap_original do |original, **arguments|
+        if arguments[:content] == 'synthetic first candidate'
+          entered << true
+          release.pop
+        end
+        original.call(**arguments)
+      end
+
+      first = Thread.new { engine.add_goal(content: 'synthetic first candidate') }
+      Timeout.timeout(5) { entered.pop }
+      second = Thread.new { engine.add_goal(content: 'synthetic second candidate') }
+      expect(second.join(5)).to equal(second)
+      release << true
+      expect(first.join(5)).to equal(first)
+      expect([first.value, second.value].count { |result| result[:success] }).to eq(1)
+      expect(engine.goals.size).to eq(capacity)
+    ensure
+      release << true if release
+      [first, second].compact.each { |thread| thread.kill unless thread.join(5) }
+    end
+
     it 'adds a root goal' do
       result = engine.add_goal(content: 'root goal')
       expect(result[:success]).to be true

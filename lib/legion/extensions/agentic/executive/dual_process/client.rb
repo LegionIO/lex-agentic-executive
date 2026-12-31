@@ -11,11 +11,12 @@ module Legion
     module Agentic
       module Executive
         module DualProcess
+          # Local receiver for heuristic and deliberate processing.
           class Client
-            include Runners::DualProcess
+            include Legion::Extensions::Agentic::Executive::DualProcess::Runners::DualProcess
 
-            def initialize(engine: nil)
-              @engine = engine || Helpers::DualProcessEngine.new
+            def initialize(engine: nil, **)
+              @engine = engine || Legion::Extensions::Agentic::Executive::DualProcess::Helpers::DualProcessEngine.new
             end
           end
         end

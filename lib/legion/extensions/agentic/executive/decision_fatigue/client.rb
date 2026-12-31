@@ -10,14 +10,13 @@ module Legion
     module Agentic
       module Executive
         module DecisionFatigue
+          # Local receiver for decision costs and fatigue recovery.
           class Client
-            include Runners::DecisionFatigue
+            include Legion::Extensions::Agentic::Executive::DecisionFatigue::Runners::DecisionFatigue
 
             def initialize(**)
-              @fatigue_engine = Helpers::FatigueEngine.new
+              @fatigue_engine = Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::FatigueEngine.new
             end
-
-            private
 
             attr_reader :fatigue_engine
           end

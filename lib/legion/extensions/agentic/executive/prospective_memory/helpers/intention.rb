@@ -8,14 +8,15 @@ module Legion
       module Executive
         module ProspectiveMemory
           module Helpers
+            # Tracks a future action, its trigger and completion state.
             class Intention
               attr_reader :id, :description, :trigger_type, :trigger_condition,
                           :domain, :created_at, :triggered_at, :executed_at, :expires_at, :status
 
               attr_accessor :urgency
 
-              def initialize(description:, trigger_type:, trigger_condition:, urgency: Constants::DEFAULT_URGENCY,
-                             domain: nil, expires_at: nil)
+              def initialize(description:, trigger_type:, trigger_condition:, urgency: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::DEFAULT_URGENCY,
+                             domain: nil, expires_at: nil, **)
                 @id                = SecureRandom.uuid
                 @description       = description
                 @trigger_type      = trigger_type
@@ -57,16 +58,18 @@ module Legion
                 Time.now.utc > @expires_at
               end
 
-              def boost_urgency!(amount: Constants::URGENCY_BOOST)
+              def boost_urgency!(amount: Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::URGENCY_BOOST, **)
                 @urgency = (@urgency + amount).clamp(0.0, 1.0).round(10)
               end
 
               def decay_urgency!
-                @urgency = (@urgency - Constants::URGENCY_DECAY).clamp(0.0, 1.0).round(10)
+                @urgency = (@urgency - Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::URGENCY_DECAY).clamp(0.0, 1.0).round(10)
               end
 
               def urgency_label
-                Constants::URGENCY_LABELS.find { |range, _label| range.cover?(@urgency) }&.last || :deferred
+                Legion::Extensions::Agentic::Executive::ProspectiveMemory::Helpers::Constants::URGENCY_LABELS.find do |range, _label|
+                  range.cover?(@urgency)
+                end&.last || :deferred
               end
 
               def to_h

@@ -8,8 +8,10 @@ module Legion
       module Executive
         module Triage
           module Runners
+            # Local callable operations for demands, urgency and available capacity.
             module CognitiveTriage
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Triage::Helpers
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def add_demand(description:, domain: :general, severity: :moderate, urgency: :soon, engine: nil, **)
@@ -113,12 +115,6 @@ module Legion
                 report = eng.triage_report
                 log.debug { "[triage] action=triage_report active=#{report[:active_count]} deferred=#{report[:deferred]}" }
                 { success: true, report: report }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Executive::Triage::Helpers::TriageEngine.new
               end
             end
           end

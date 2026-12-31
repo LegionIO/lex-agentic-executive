@@ -6,44 +6,45 @@ module Legion
       module Executive
         module Chunking
           module Helpers
+            # Groups related information items under a shared label.
             class Chunk
-              include Constants
+              include Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants
 
               attr_reader :id, :label, :item_ids, :sub_chunk_ids, :coherence, :recall_strength,
                           :access_count, :created_at
 
-              def initialize(label:, item_ids: [])
+              def initialize(label:, item_ids: [], **)
                 @id             = ::SecureRandom.uuid
                 @label          = label
                 @item_ids       = item_ids.dup
                 @sub_chunk_ids  = []
-                @coherence      = DEFAULT_COHERENCE
+                @coherence      = Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::DEFAULT_COHERENCE
                 @recall_strength = 0.8
                 @access_count   = 0
                 @created_at     = Time.now.utc
               end
 
-              def add_item!(item_id:)
+              def add_item!(item_id:, **)
                 @item_ids << item_id unless @item_ids.include?(item_id)
               end
 
-              def remove_item!(item_id:)
+              def remove_item!(item_id:, **)
                 @item_ids.delete(item_id)
               end
 
-              def add_sub_chunk!(chunk_id:)
+              def add_sub_chunk!(chunk_id:, **)
                 @sub_chunk_ids << chunk_id unless @sub_chunk_ids.include?(chunk_id)
               end
 
               def reinforce!
                 @access_count   += 1
-                @coherence       = [(@coherence + COHERENCE_BOOST).round(10), 1.0].min
-                @recall_strength = [(@recall_strength + RECALL_BOOST).round(10), 1.0].min
+                @coherence       = [(@coherence + Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::COHERENCE_BOOST).round(10), 1.0].min
+                @recall_strength = [(@recall_strength + Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::RECALL_BOOST).round(10), 1.0].min
               end
 
               def decay!
-                @recall_strength = [(@recall_strength - RECALL_DECAY).round(10), 0.0].max
-                @coherence       = [(@coherence - COHERENCE_DECAY).round(10), 0.0].max
+                @recall_strength = [(@recall_strength - Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::RECALL_DECAY).round(10), 0.0].max
+                @coherence       = [(@coherence - Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::COHERENCE_DECAY).round(10), 0.0].max
               end
 
               def size
@@ -55,15 +56,19 @@ module Legion
               end
 
               def coherence_label
-                COHERENCE_LABELS.find { |range, _| range.cover?(@coherence) }&.last || :unchunked
+                Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::COHERENCE_LABELS.find do |range, _|
+                  range.cover?(@coherence)
+                end&.last || :unchunked
               end
 
               def recall_label
-                RECALL_LABELS.find { |range, _| range.cover?(@recall_strength) }&.last || :forgotten
+                Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::RECALL_LABELS.find do |range, _|
+                  range.cover?(@recall_strength)
+                end&.last || :forgotten
               end
 
               def size_label
-                CHUNK_SIZE_LABELS.find { |range, _| range.cover?(size) }&.last || :micro
+                Legion::Extensions::Agentic::Executive::Chunking::Helpers::Constants::CHUNK_SIZE_LABELS.find { |range, _| range.cover?(size) }&.last || :micro
               end
 
               def to_h

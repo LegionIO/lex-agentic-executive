@@ -2,19 +2,30 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/disengagement/helpers/constants'
+require 'legion/extensions/agentic/executive/disengagement/helpers/goal'
+require 'legion/extensions/agentic/executive/disengagement/helpers/disengagement_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module Disengagement
           module Runners
+            # Local callable operations for goal investment, progress and disengagement.
             module CognitiveDisengagement
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::Disengagement::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
               def create_disengagement_goal(label:, domain:, **)
                 goal = engine.create_goal(label: label, domain: domain)
+                unless goal
+                  log.debug { '[disengagement] action=create_disengagement_goal status=refused reason=limit_reached' }
+                  return { success: false, reason: :limit_reached }
+                end
+
                 log.debug { '[disengagement] action=create_disengagement_goal status=accepted' }
                 { success: true, goal: goal.to_h }
               end
@@ -81,12 +92,6 @@ module Legion
                 stats = engine.to_h
                 log.debug { "[disengagement] action=cognitive_disengagement_stats goals=#{stats[:total_goals]} stalled=#{stats[:stalled_goals]}" }
                 { success: true, stats: stats }
-              end
-
-              private
-
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Executive::Disengagement::Helpers::DisengagementEngine.new
               end
             end
           end

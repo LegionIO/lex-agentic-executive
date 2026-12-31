@@ -6,7 +6,7 @@ module Legion
       module Executive
         module Inertia
           class Client
-            include Runners::CognitiveInertia
+            include Legion::Extensions::Agentic::Executive::Inertia::Runners::CognitiveInertia
           end
         end
       end

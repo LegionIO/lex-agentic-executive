@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
-require_relative 'dissonance_resolution/version'
-require_relative 'dissonance_resolution/helpers/constants'
-require_relative 'dissonance_resolution/helpers/dissonance_conflict'
-require_relative 'dissonance_resolution/helpers/resolution_engine'
-require_relative 'dissonance_resolution/runners/cognitive_dissonance_resolution'
-require_relative 'dissonance_resolution/client'
+require 'legion/extensions/agentic/executive/dissonance_resolution/version'
+require 'legion/extensions/agentic/executive/dissonance_resolution/helpers/constants'
+require 'legion/extensions/agentic/executive/dissonance_resolution/helpers/dissonance_conflict'
+require 'legion/extensions/agentic/executive/dissonance_resolution/helpers/resolution_engine'
+require 'legion/extensions/agentic/executive/dissonance_resolution/runners/cognitive_dissonance_resolution'
+require 'legion/extensions/agentic/executive/dissonance_resolution/client'
 
 module Legion
   module Extensions
     module Agentic
       module Executive
+        # Packages the local APIs for competing beliefs and resolution strategies.
         module DissonanceResolution
         end
       end

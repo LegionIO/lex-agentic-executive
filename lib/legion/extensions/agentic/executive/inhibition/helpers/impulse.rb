@@ -8,10 +8,11 @@ module Legion
       module Executive
         module Inhibition
           module Helpers
+            # Records an impulse, its strength and the action under consideration.
             class Impulse
               attr_reader :id, :type, :action, :strength, :source, :context, :created_at
 
-              def initialize(type:, action:, strength:, source: nil, context: {})
+              def initialize(type:, action:, strength:, source: nil, context: {}, **)
                 @id         = SecureRandom.uuid
                 @type       = type
                 @action     = action
@@ -22,11 +23,11 @@ module Legion
               end
 
               def overwhelming?
-                @strength >= Constants::IMPULSE_STRENGTHS[:strong]
+                @strength >= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_STRENGTHS[:strong]
               end
 
               def auto_suppressible?
-                @strength <= Constants::AUTOMATIC_SUPPRESS_THRESHOLD
+                @strength <= Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::AUTOMATIC_SUPPRESS_THRESHOLD
               end
             end
           end

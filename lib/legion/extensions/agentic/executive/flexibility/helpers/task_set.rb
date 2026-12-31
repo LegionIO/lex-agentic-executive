@@ -9,6 +9,7 @@ module Legion
       module Executive
         module Flexibility
           module Helpers
+            # Groups rules and activation state for a cognitive task set.
             class TaskSet
               attr_reader :id, :name, :domain, :rules, :created_at, :use_count
               attr_accessor :activation

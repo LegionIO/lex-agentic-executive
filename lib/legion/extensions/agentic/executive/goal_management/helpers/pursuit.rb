@@ -103,8 +103,6 @@ module Legion
                 result(reason, &)
               end
 
-              private
-
               # A departure may expire before the reviewer answers. Retain the
               # criterion only for this pending draft, including schema retries.
               def reconcile_review
@@ -135,7 +133,7 @@ module Legion
                 json_load(json_dump(value))
               end
 
-              def subject_reader_unavailable?(subjects:, snapshot:)
+              def subject_reader_unavailable?(subjects:, snapshot:, **)
                 subjects.nil? && snapshot && (snapshot[:goals] + snapshot.fetch(:graded, [])).any? { |goal| goal.key?(:subject) }
               end
 
@@ -152,7 +150,7 @@ module Legion
                 question_text?(row[:question]) && (priority.is_a?(Integer) || priority.is_a?(Float)) && priority.finite? && priority.between?(0, 1)
               end
 
-              def question_records(subjects:)
+              def question_records(subjects:, **)
                 return {} if subjects.nil?
                 raise ArgumentError, 'invalid question collection' unless subjects.is_a?(Array) && subjects.size <= 32
 
@@ -169,7 +167,7 @@ module Legion
                 records.to_h { |row| [row[:id], row] }
               end
 
-              def record_for(goal:)
+              def record_for(goal:, **)
                 return @facts[goal[:need_id]] unless goal.key?(:subject)
 
                 record = @questions[goal[:need_id]]
@@ -220,7 +218,7 @@ module Legion
                 fact[:kind] == 'need' && Legion::Extensions::Agentic::Executive::GoalManagement::Helpers::Deliverable.valid?(item: fact[:deliverable_requirement])
               end
 
-              def supported?(fact, policy: @goal_settings)
+              def supported?(fact, policy: @goal_settings, **)
                 confidence = fact[:confidence]
                 return false unless (confidence.is_a?(Integer) || confidence.is_a?(Float)) && confidence.finite? && confidence.between?(0, 1)
 
@@ -233,7 +231,7 @@ module Legion
 
               # Memory retains weaker observations for withdrawal. Only its
               # qualifying votes can justify adoption. Legacy facts carry one list.
-              def supporting_ids(fact:)
+              def supporting_ids(fact:, **)
                 retained = fact[:evidence_ids]
                 return retained unless fact[:source] == 'inferred' && fact.key?(:support_ids)
 
@@ -477,7 +475,7 @@ module Legion
                 record_for(goal: goal).key?(:review_requirement) && @reviewed_goal_id != goal[:id]
               end
 
-              def missing_review_stop(goal:)
+              def missing_review_stop(goal:, **)
                 return unless goal[:stage] == 'verify' && unreviewed?(goal)
 
                 :missing_review

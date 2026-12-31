@@ -2,14 +2,20 @@
 
 require 'legion/logging'
 
+require 'legion/extensions/agentic/executive/decision_fatigue/helpers/constants'
+require 'legion/extensions/agentic/executive/decision_fatigue/helpers/decision_record'
+require 'legion/extensions/agentic/executive/decision_fatigue/helpers/fatigue_engine'
+
 module Legion
   module Extensions
     module Agentic
       module Executive
         module DecisionFatigue
           module Runners
+            # Local callable operations for decision costs and fatigue recovery.
             module DecisionFatigue
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex)
 
@@ -78,12 +84,6 @@ module Legion
                 result = fatigue_engine.should_rest?
                 log.debug { "[decision_fatigue] action=should_rest recommended=#{result}" }
                 { should_rest: result, willpower: fatigue_engine.willpower.round(4) }
-              end
-
-              private
-
-              def fatigue_engine
-                @fatigue_engine ||= Legion::Extensions::Agentic::Executive::DecisionFatigue::Helpers::FatigueEngine.new
               end
             end
           end

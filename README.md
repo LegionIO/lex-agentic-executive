@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.27
+**Version**: 0.2.31
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -37,6 +37,60 @@ Domain consolidation gem for executive function, goal management, planning, and 
 | `Executive::CognitiveDebt` | `lex-cognitive-debt` | Accumulated cognitive obligations and deferred processing |
 
 ## Private goals
+
+The ordinary goal engine persists synchronously through `legion-cache >= 1.4.10`
+without holding its state mutex during cache I/O. Atomic callbacks verify the
+current goal object and accepted state; index updates compare prevalidated bytes
+and recheck once after a proven conflict. Failed or superseded persistence returns
+false. Goal records and their index remain separate writes, so a failed index
+write does not imply that its goal record was rolled back. Malformed index bytes
+remain intact and use the existing safe recovery warning outside atomic callbacks.
+Cache recovery passes the original exception and backtrace to native warning
+handling while preserving the existing nil/empty recovery results. Cache 1.4.10
+is resolved from RubyGems through the normal Gemfile and CI, without a Cache
+source substitution.
+
+GoalBridge reserves creation per legacy intention key within its existing owner.
+Unrelated intentions may proceed concurrently; duplicate, failed-creation retry
+and recursive-call behavior remain explicit. Goal creation and synchronous cache
+writes run outside the application mutex. Only completed mappings enter the cache,
+and a newer accepted mapping prevents an older snapshot from overwriting it.
+
+Runners retain their registered operation inventory, with implementation support
+on public faculty Helpers and existing domain owners. Both periodic actors remain
+local with their original schedules. Declared keyword interfaces accept trailing
+metadata; historical positional/default-Hash calls and the existing Volition and
+Planning result formats remain compatible.
+
+Compass retains every bearing and its lifetime views. Previously returned bearings
+retain mutable confidence, which still participates in subsequent weighted results.
+No new retention cap or silent eviction is applied to that domain state.
+
+Local faculty retention uses native settings under `extensions.agentic.executive`.
+`disengagement.max_goals` defaults to the existing 100-goal capacity: admission
+reclaims oldest explicitly disengaged records and refuses excess intake while
+retaining every active goal. `executive_function.max_update_history` is a new
+completed-history limit, default 200; updates continue and `update_count` remains
+cumulative even when older detail is removed. `inhibition.max_retained_impulses`
+is a new retained-input budget, default 200: evaluated inputs can be reclaimed,
+pending inputs remain intact, and intake reports non-admission when pending
+signals fill the budget. `total_impulses` remains cumulative. All three settings
+accept nonnegative integers; zero history does not stop executive updates, and
+lowering intake capacity never evicts active goals or pending signals.
+
+Deliberation uses the native JSON generator from `legion-json >= 1.3.0` for stable identity hashes. Existing
+compact and pretty JSON identities remain readable only for the exact same
+agent, identity and optional generation tuple. Restoring retains the saved scope,
+goal IDs, withdrawals, vetoes and replay markers without resetting or rewriting
+them. New goals use stable hashes; both historical encodings remain checked when
+honoring a withdrawal after compaction.
+
+Pursuit snapshots likewise retain their exact owner scope. The reader binds the
+native compact or pretty encoding of that same owner tuple for every dependent
+goal ID, fingerprint, attempt, seal, retirement and replay hash. Existing records
+remain unchanged; new scopes use native compact JSON. Unknown encodings and
+different owners remain invalid. Typed subject readers stay optional and their
+host activation requirements remain in place.
 
 `Legion::Extensions::Agentic::Executive::GoalManagement.deliberate` turns independent observations into scoped goals using the existing goal lifecycle. The caller owns the durable snapshot and authorization checks. Deliberation never starts an event listener, writes to the goal cache or dispatches a task.
 

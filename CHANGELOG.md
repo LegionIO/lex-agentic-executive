@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.31] - 2026-12-31
+
+### Fixed
+- Enforce the existing Disengagement goal capacity through native settings, reclaiming only disengaged history and refusing intake without evicting active goals.
+- Bound completed executive update history to a new default of 200 while retaining cumulative counts and ongoing updates.
+- Bound retained inhibition inputs to a new default of 200, reclaiming evaluated inputs only; preserve pending signals and evaluate the actual newly admitted object after capacity checks.
+
 ## [0.2.30] - 2026-12-31
 
 ### Fixed

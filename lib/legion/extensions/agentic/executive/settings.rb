@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/settings'
+require 'legion/extensions/agentic/executive/disengagement/helpers/constants'
 
 module Legion
   module Extensions
@@ -36,7 +37,9 @@ module Legion
 
         def self.default_settings(**)
           {
-            executive_function: { recovery_seconds: 30 },
+            executive_function: { recovery_seconds: 30, max_update_history: 200 },
+            disengagement:      { max_goals: Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Constants::MAX_GOALS },
+            inhibition:         { max_retained_impulses: 200 },
             flexibility:        {
               tick_seconds: 10, max_task_sets: 30, max_rules_per_set: 20, max_switch_history: 200,
               switch_cost_base: 0.15, switch_cost_decay: 0.02, adaptation_alpha: 0.1, flexibility_floor: 0.1, default_flexibility: 0.6,
@@ -66,9 +69,7 @@ module Legion
               progress_thresholds: { complete: 0.9, nearly_done: 0.7, in_progress: 0.4, started: 0.1 },
               conflict_thresholds: { severe: 0.8, significant: 0.6, moderate: 0.4, minor: 0.2 },
               base_priority:           { prevention: 0.65, skill_gap: 0.60, inquiry: 0.55, preparation: 0.50 },
-              explicit_priority:       0.95,
-              support_boost:           0.04,
-              min_support:             2,
+              explicit_priority: 0.95, support_boost: 0.04, min_support: 2,
               max_open: 16, max_closed: 16, max_prior_grades: 16, max_evidence: 8,
               **EVIDENCE_FLOORS,
               max_waiting:             4,

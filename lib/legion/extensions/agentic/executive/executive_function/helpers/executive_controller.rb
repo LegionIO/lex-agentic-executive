@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -25,6 +27,7 @@ module Legion
                 @task_history    = []
                 @inhibition_log  = []
                 @update_log      = []
+                @update_count    = 0
               end
 
               def inhibit(target:, reason:)
@@ -58,6 +61,9 @@ module Legion
               end
 
               def update_wm(slot:, old_value:, new_value:)
+                limit = Legion::Extensions::Agentic::Executive.settings[:executive_function][:max_update_history]
+                raise ArgumentError, 'executive_function.max_update_history must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
+
                 comp = @components[:updating]
                 return { success: false, reason: :insufficient_capacity } unless can_update?
 
@@ -66,6 +72,8 @@ module Legion
                 entry = { slot: slot, old_value: old_value, new_value: new_value,
                           updated_at: Time.now.utc, remaining_capacity: comp.effective_capacity }
                 @update_log << entry
+                @update_count += 1
+                @update_log.shift(@update_log.size - limit) if @update_log.size > limit
                 { success: true, slot: slot, old_value: old_value, new_value: new_value,
                   remaining_capacity: comp.effective_capacity }
               end
@@ -104,7 +112,7 @@ module Legion
                   components:        @components.transform_values(&:to_h),
                   task_history_size: @task_history.size,
                   inhibition_count:  @inhibition_log.size,
-                  update_count:      @update_log.size
+                  update_count:      @update_count
                 }
               end
 

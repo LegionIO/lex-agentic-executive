@@ -5,6 +5,23 @@ require 'spec_helper'
 RSpec.describe Legion::Extensions::Agentic::Executive::Disengagement::Runners::CognitiveDisengagement do
   let(:client) { Legion::Extensions::Agentic::Executive::Disengagement::Client.new }
 
+  it 'refuses excess active goals and reclaims only explicitly disengaged records' do
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { disengagement: { max_goals: 1 } } } }) do
+      first = client.create_disengagement_goal(label: 'Retain current work', domain: 'work')[:goal]
+      expect(client.create_disengagement_goal(label: 'Excess work', domain: 'work')).to eq(success: false, reason: :limit_reached)
+      expect(client.active_goals_report[:goals].map { |goal| goal[:id] }).to eq([first[:id]])
+      client.disengage_from_goal(goal_id: first[:id], reason: :external_block)
+      next_goal = client.create_disengagement_goal(label: 'New work', domain: 'work')[:goal]
+      expect(next_goal[:id]).not_to eq(first[:id])
+      expect(client.active_goals_report[:goals].map { |goal| goal[:id] }).to eq([next_goal[:id]])
+      expect(client.cognitive_disengagement_stats[:stats][:total_goals]).to eq(1)
+      Legion::Settings.with_overlay(extensions: { agentic: { executive: { disengagement: { max_goals: 0 } } } }) do
+        expect(client.create_disengagement_goal(label: 'Held intake', domain: 'work')).to eq(success: false, reason: :limit_reached)
+        expect(client.active_goals_report[:goals].map { |goal| goal[:id] }).to eq([next_goal[:id]])
+      end
+    end
+  end
+
   describe '#create_disengagement_goal' do
     it 'returns success: true' do
       result = client.create_disengagement_goal(label: 'Write book', domain: 'creative')

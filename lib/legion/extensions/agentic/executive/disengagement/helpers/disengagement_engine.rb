@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -14,6 +16,13 @@ module Legion
               end
 
               def create_goal(label:, domain:)
+                limit = Legion::Extensions::Agentic::Executive.settings[:disengagement][:max_goals]
+                raise ArgumentError, 'disengagement.max_goals must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
+
+                needed = @goals.size - limit + 1
+                disengaged_goals.first(needed).each { |goal| @goals.delete(goal.id) } if needed.positive?
+                return nil if @goals.size >= limit
+
                 goal = Legion::Extensions::Agentic::Executive::Disengagement::Helpers::Goal.new(label: label, domain: domain)
                 @goals[goal.id] = goal
                 goal

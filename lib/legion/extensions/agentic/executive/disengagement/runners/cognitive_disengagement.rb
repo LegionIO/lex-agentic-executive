@@ -15,6 +15,11 @@ module Legion
 
               def create_disengagement_goal(label:, domain:, **)
                 goal = engine.create_goal(label: label, domain: domain)
+                unless goal
+                  log.debug { '[disengagement] action=create_disengagement_goal status=refused reason=limit_reached' }
+                  return { success: false, reason: :limit_reached }
+                end
+
                 log.debug { '[disengagement] action=create_disengagement_goal status=accepted' }
                 { success: true, goal: goal.to_h }
               end

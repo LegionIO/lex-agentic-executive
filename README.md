@@ -5,7 +5,7 @@ Domain consolidation gem for executive function, goal management, planning, and 
 ## Overview
 
 **Gem**: `lex-agentic-executive`
-**Version**: 0.2.30
+**Version**: 0.2.31
 **Namespace**: `Legion::Extensions::Agentic::Executive`
 
 ## Sub-Modules
@@ -37,6 +37,18 @@ Domain consolidation gem for executive function, goal management, planning, and 
 | `Executive::CognitiveDebt` | `lex-cognitive-debt` | Accumulated cognitive obligations and deferred processing |
 
 ## Private goals
+
+Local faculty retention uses native settings under `extensions.agentic.executive`.
+`disengagement.max_goals` defaults to the existing 100-goal capacity: admission
+reclaims oldest explicitly disengaged records and refuses excess intake while
+retaining every active goal. `executive_function.max_update_history` is a new
+completed-history limit, default 200; updates continue and `update_count` remains
+cumulative even when older detail is removed. `inhibition.max_retained_impulses`
+is a new retained-input budget, default 200: evaluated inputs can be reclaimed,
+pending inputs remain intact, and intake reports non-admission when pending
+signals fill the budget. `total_impulses` remains cumulative. All three settings
+accept nonnegative integers; zero history does not stop executive updates, and
+lowering intake capacity never evicts active goals or pending signals.
 
 Deliberation uses the native JSON generator from `legion-json >= 1.3.0` for stable identity hashes. Existing
 compact and pretty JSON identities remain readable only for the exact same

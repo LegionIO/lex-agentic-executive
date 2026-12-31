@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/executive/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -12,10 +14,25 @@ module Legion
               def initialize
                 @model = Legion::Extensions::Agentic::Executive::Inhibition::Helpers::InhibitionModel.new
                 @impulses = []
+                @evaluated_impulses = {}
+                @total_impulses = 0
               end
 
               def create_impulse(type:, action:, strength:, source: nil, context: {})
                 return nil unless Legion::Extensions::Agentic::Executive::Inhibition::Helpers::Constants::IMPULSE_TYPES.include?(type.to_sym)
+
+                limit = Legion::Extensions::Agentic::Executive.settings[:inhibition][:max_retained_impulses]
+                raise ArgumentError, 'inhibition.max_retained_impulses must be a nonnegative integer' unless limit.is_a?(Integer) && !limit.negative?
+
+                @evaluated_impulses.select! { |id, _| @impulses.any? { |impulse| impulse.id == id } }
+                needed = @impulses.size - limit + 1
+                if needed.positive?
+                  @impulses.select { |impulse| @evaluated_impulses.key?(impulse.id) }.first(needed).each do |impulse|
+                    @impulses.delete(impulse)
+                    @evaluated_impulses.delete(impulse.id)
+                  end
+                end
+                return nil if @impulses.size >= limit
 
                 resolved_strength = resolve_strength(strength)
 
@@ -28,12 +45,14 @@ module Legion
                 )
 
                 @impulses << impulse
+                @total_impulses += 1
                 impulse
               end
 
               def evaluate_and_apply(impulse)
                 strategy = @model.evaluate_impulse(impulse)
                 entry    = @model.apply_strategy(impulse, strategy)
+                @evaluated_impulses[impulse.id] = true if @impulses.include?(impulse)
                 { strategy: strategy, log_entry: entry }
               end
 
@@ -50,7 +69,7 @@ module Legion
                   redirected:       @model.redirected_count,
                   success_rate:     @model.success_rate.round(4),
                   log_size:         @model.inhibition_log.size,
-                  total_impulses:   @impulses.size
+                  total_impulses:   @total_impulses
                 }
               end
 

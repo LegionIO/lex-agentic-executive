@@ -42,6 +42,11 @@ module Legion
                   context:  context
                 )
 
+                unless impulse
+                  log.debug { '[inhibition] action=evaluate_impulse status=refused reason=limit_reached' }
+                  return { success: false, reason: :limit_reached }
+                end
+
                 result = inhibition_store.evaluate_and_apply(impulse)
 
                 log.info "[inhibition] action=evaluate_impulse type=#{type} strategy=#{result[:strategy]}"
@@ -127,8 +132,10 @@ module Legion
                 return unless arousal && arousal > 0.8
 
                 strength = arousal > 0.95 ? :strong : :moderate
-                inhibition_store.create_impulse(type: :emotional, action: :emotional_reaction, strength: strength)
-                result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
+                impulse = inhibition_store.create_impulse(type: :emotional, action: :emotional_reaction, strength: strength)
+                return unless impulse
+
+                result = inhibition_store.evaluate_and_apply(impulse)
                 log.debug { "[inhibition] action=detect_emotional_impulse strategy=#{result[:strategy]}" }
               end
 
@@ -137,8 +144,10 @@ module Legion
                 return unless conflict_severity && conflict_severity >= 3
 
                 strength = conflict_severity >= 4 ? :strong : :moderate
-                inhibition_store.create_impulse(type: :competitive, action: :conflict_escalation, strength: strength)
-                result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
+                impulse = inhibition_store.create_impulse(type: :competitive, action: :conflict_escalation, strength: strength)
+                return unless impulse
+
+                result = inhibition_store.evaluate_and_apply(impulse)
                 log.debug { "[inhibition] action=detect_competitive_impulse strategy=#{result[:strategy]}" }
               end
 
@@ -146,8 +155,10 @@ module Legion
                 error_rate = tick_results.dig(:prediction_engine, :error_rate)
                 return unless error_rate && error_rate > 0.75
 
-                inhibition_store.create_impulse(type: :reactive, action: :reactive_correction, strength: :mild)
-                result = inhibition_store.evaluate_and_apply(inhibition_store.impulses.last)
+                impulse = inhibition_store.create_impulse(type: :reactive, action: :reactive_correction, strength: :mild)
+                return unless impulse
+
+                result = inhibition_store.evaluate_and_apply(impulse)
                 log.debug { "[inhibition] action=detect_reactive_impulse strategy=#{result[:strategy]}" }
               end
             end

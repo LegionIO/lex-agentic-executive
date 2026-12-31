@@ -5,6 +5,29 @@ require 'spec_helper'
 RSpec.describe Legion::Extensions::Agentic::Executive::Inhibition::Runners::Inhibition do
   let(:client) { Legion::Extensions::Agentic::Executive::Inhibition::Client.new }
 
+  it 'protects pending signals, explicitly refuses intake, then evaluates each newly admitted object' do
+    Legion::Settings.with_overlay(extensions: { agentic: { executive: { inhibition: { max_retained_impulses: 1 } } } }) do
+      store = client.inhibition_store
+      pending = store.create_impulse(type: :reactive, action: :pending, strength: :mild)
+      before = store.model.willpower
+      expect(client.evaluate_impulse(action: :excess)).to eq(success: false, reason: :limit_reached)
+      expect(store.model.willpower).to eq(before)
+      [high_arousal_tick, conflict_tick, error_tick].each { |tick| client.update_inhibition(tick_results: tick) }
+      expect(store.impulses).to eq([pending])
+      expect(store.model.inhibition_log).to be_empty
+      store.evaluate_and_apply(pending)
+      admitted = client.evaluate_impulse(action: :next)
+      expect(admitted[:success]).to be(true)
+      expect(admitted[:impulse_id]).not_to eq(pending.id)
+      expect(store.impulses.map(&:id)).to eq([admitted[:impulse_id]])
+      expect(store.model.inhibition_log.last[:impulse_id]).to eq(admitted[:impulse_id])
+      [high_arousal_tick, conflict_tick, error_tick].each { |tick| client.update_inhibition(tick_results: tick) }
+      expect(store.model.inhibition_log.last(3).map { |entry| entry[:impulse_id] }.uniq.size).to eq(3)
+      expect(store.impulses.size).to eq(1)
+      expect(store.stats[:total_impulses]).to eq(5)
+    end
+  end
+
   let(:normal_tick) do
     {
       emotional_evaluation: { arousal: 0.4 },
